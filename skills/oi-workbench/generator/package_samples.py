@@ -17,6 +17,8 @@ import json
 import os
 import zipfile
 
+import spec_support
+
 
 def load_stem(problem_dir):
     with open(os.path.join(problem_dir, "spec.json"), encoding="utf-8") as f:
@@ -112,7 +114,7 @@ def build_per_problem(problem_dir, stem, big_points):
     add_dir = os.path.join(problem_dir, "additional_file")
     os.makedirs(add_dir, exist_ok=True)
     zip_path = os.path.join(add_dir, "%s_samples.zip" % stem)
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         for f in ("1.in", "1.out", "2.in", "2.out"):
             src = os.path.join(problem_dir, "sample", f)
             if os.path.exists(src):
@@ -127,7 +129,7 @@ def build_per_problem(problem_dir, stem, big_points):
 
 
 def build_combined(problems, big_points, out_zip):
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         for problem_dir, stem in problems:
             for f in ("1.in", "1.out", "2.in", "2.out"):
                 src = os.path.join(problem_dir, "sample", f)

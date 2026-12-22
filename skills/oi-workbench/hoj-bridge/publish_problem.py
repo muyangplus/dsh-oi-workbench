@@ -31,6 +31,9 @@ import sys
 import tempfile
 import zipfile
 
+# 与 generator/spec_support.py 的 ZIP_LEVEL 一致
+ZIP_LEVEL = 4
+
 
 def build_hoj_zip(problem_dir, out_zip):
     script = os.path.join(os.path.dirname(__file__), "..", "generator", "build_hoj_package.py")
@@ -55,7 +58,7 @@ def read_json_from_zip(zip_path):
 
 def make_testcase_zip(problem_dir, out_zip):
     data_dir = os.path.join(problem_dir, "data")
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=ZIP_LEVEL) as z:
         for root, _, files in os.walk(data_dir):
             for f in files:
                 full = os.path.join(root, f)

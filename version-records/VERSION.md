@@ -6,8 +6,8 @@
 
 | 项 | 值 |
 |---|---|
-| 当前版本（dev 仓库） | 0.4.2 |
-| 最近一次发布 | 0.4.1（2026-12-22，npm `latest`，GitHub Release 与标签 `v0.4.1`） |
+| 当前版本（dev 仓库） | 0.4.3 |
+| 最近一次发布 | 0.4.2（2026-12-22，npm `latest`，GitHub Release 与标签 `v0.4.2`） |
 | 兼容 DeepSeek Harness | >= 0.1.5-rc.3，见下节 |
 
 ## DeepSeek Harness 兼容范围
@@ -29,7 +29,8 @@
 
 | 版本 | 状态 | 摘要 |
 |---|---|---|
-| [0.4.2](changelog/v0.4.2.md) | 待发布 | 项目改名为 oi-workbench |
+| [0.4.3](changelog/v0.4.3.md) | 待发布 | 加快打包、整场构建、评测与面板刷新 |
+| [0.4.2](changelog/v0.4.2.md) | 已发布，2026-12-22 | 项目改名为 oi-workbench |
 | [0.4.1](changelog/v0.4.1.md) | 已发布，2026-12-22 | 放宽支持的 DeepSeek Harness 版本范围，修复与预发布版同装时的依赖冲突 |
 | [0.4.0](changelog/v0.4.0.md) | 已发布，2026-12-22 | MCP 服务、独立面板与六种 agent 环境，面板内登录与发布，出题进度，新增六种 OJ 的题目包 |
 | [0.3.0](changelog/v0.3.0.md) | 已发布，2026-10-18 | 适配 DeepSeek Harness 0.2.1，管理面板正式版 |

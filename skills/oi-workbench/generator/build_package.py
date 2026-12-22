@@ -232,7 +232,7 @@ def main():
     config_yaml = build_config_yaml(spec, [f for f, _ in pairs],
                                      spec.get("subtasks"))
 
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         z.writestr("problem.yaml", problem_yaml)
         # 题面
         md = os.path.join(pdir, "problem.md")
