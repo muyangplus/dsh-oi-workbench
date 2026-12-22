@@ -22,6 +22,8 @@ import re
 import sys
 import zipfile
 
+from build_hoj_package import total_score
+
 VALID_JUDGE_MODES = {"default", "spj", "interactive"}
 VALID_CASE_MODES = {"default", "subtask_lowest", "subtask_average"}
 REQUIRED_PROBLEM_KEYS = ["isGroup", "isUploadCase", "hint", "problemId", "title"]
@@ -81,7 +83,6 @@ def main():
             samples = payload.get("samples") or []
             if not samples:
                 warnings.append(f"{jn}: samples 为空")
-            total = 0
             score_seen = False
             for s in samples:
                 inp, out = s.get("input"), s.get("output")
@@ -94,9 +95,8 @@ def main():
                     errors.append(f"{jn}: 输出文件不存在: {folder}{out}")
                 if type_oi:
                     score = s.get("score")
-                    if score is not None:
-                        score_seen = True
-                        total += int(score)
+                    score_seen = score_seen or score is not None
+            total = total_score(samples, jcm)
             if type_oi and score_seen and total != 100:
                 errors.append(f"{jn}: OI 总分 = {total}（应为 100）：{pid} {title}")
 
@@ -118,8 +118,8 @@ def main():
                         errors.append(f"{info_name}: {out} md5 不匹配（info={exp} 实际={real}）")
 
             if jm in ("spj", "interactive"):
-                if not problem.get("spjCode") and not payload.get("judgeExtraFile"):
-                    warnings.append(f"{jn}: {jm} 未提供 spjCode/judgeExtraFile，需在 HOJ 后台补充")
+                if not problem.get("spjCode"):
+                    errors.append(f"{jn}: {jm} 题缺少评测程序源码 spjCode")
 
             print(f"[info] {jn}: {pid} {title}  type={'OI' if type_oi else 'ACM'} "
                   f"judge={jm} caseMode={jcm} samples={len(samples)} infoCases={len(tc_list)}")

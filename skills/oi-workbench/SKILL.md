@@ -1,6 +1,6 @@
 ---
 name: oi-workbench
-description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/专家级）、设计测试点表格与分数表、针对性构造测试数据与击杀矩阵、制作大样例附件、生成题目变式、编写故事题面或整场连载、本地评测、打包 Hydro/HOJ 原生题目包或 HUSTOJ/QDUOJ/洛谷/UOJ/DOMjudge/DMOJ 题目包、把题目/比赛/团队发布到 Hydro 与 HOJ、或在 DSH Web 图形界面中原生管理出题工作台时调用。覆盖知识点锁定、分数表设计、数据构造、评测验证、打包、双 OJ 发布与原生面板管理的完整流程。
+description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/专家级）、设计测试点表格与分数表、针对性构造测试数据与击杀矩阵、制作大样例附件、生成题目变式、编写故事题面或整场连载、本地评测、打包 Hydro/HOJ 原生题目包或 SyncOJ/HUSTOJ/QDUOJ/洛谷/UOJ/DOMjudge/DMOJ 题目包、把题目/比赛/团队发布到 Hydro 与 HOJ、或在 DSH Web 图形界面中原生管理出题工作台时调用。覆盖知识点锁定、分数表设计、数据构造、评测验证、打包、双 OJ 发布与原生面板管理的完整流程。
 ---
 
 # 角色
@@ -31,7 +31,9 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
   （文件名一律英文小写，约定见 `templates/problem.yaml`）。
 - 评测模式（`spec.json` 的 `judge.mode`）：`traditional` 逐点 / `subtask` 捆绑 / `acm` 逐点即时；
   特殊评测 `judge.spj` 配 `checker`，checker 源码放 `data/` 或 `checker/`；
-  交互题配 `judge.interactor`（interactor 源码同样放 `data/` 或 `checker/`）。
+  交互题配 `judge.interactor`（interactor 源码同样放 `data/` 或 `checker/`）；
+  函数交互题用 `judge.type=grader` 配 `judge.grader`，提交答案题用 `judge.type=answer_only`，
+  没有 checker 时的比较方式用 `judge.compare`；这三项只能打包到 SyncOJ（函数交互题还支持 LemonLime）。
 - `generator/local_judge.py` 支持 testlib checker 与交互题 interactor 本地真机评测：
   自动加 `-I generator/testlib`（内置 testlib.h v0.9.41，MIT，见 `generator/testlib/README.md`）。
 
@@ -144,7 +146,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 2. **HOJ 原生包**：`python generator/build_hoj_package.py <题目目录> --out <ID>-hoj.zip`；
    校验 `python generator/verify_hoj_package.py <ID>-hoj.zip`。
 3. **其他 OJ**：`python generator/build_oj_package.py <题目目录> --target <OJ> --out <ID>-<OJ>.zip`，
-   `<OJ>` 为 `hustoj` / `qduoj` / `luogu` / `uoj` / `domjudge` / `dmoj`，生成时自动校验。
+   `<OJ>` 为 `syncoj` / `hustoj` / `qduoj` / `luogu` / `uoj` / `domjudge` / `dmoj`，生成时自动校验。
    输出中的 `[note]` 是导入后要手动处理的事项，必须转告用户；`[error]` 表示目标 OJ 不能正确评测这道题，
    不要通过删减 checker 或 subtask 绕过。各 OJ 的支持范围见 `generator/README.md`。这些 OJ 由用户在网页上导入，没有发布脚本。
 4. 包内布局：
@@ -199,7 +201,7 @@ DeepSeek Harness 的会话工具只有 `oiwb_status`，其余操作使用脚本�
 进度取自题目目录中的文件，不代表评测、击杀矩阵与盲审已通过，这些结果要另外说明。
 
 面板六个标签页：**总览** 显示工作台根目录、插件版本、题目数与
-`oi-workbench` 技能注册状态；**题目** 扫描含 `spec.json` 的题目目录，提供检查、构建（Hydro、HOJ 与其他六种 OJ）、
+`oi-workbench` 技能注册状态；**题目** 扫描含 `spec.json` 的题目目录，提供检查、构建（Hydro、HOJ 与其他七种 OJ）、
 本地评测、发布与打开目录，并显示每道题的出题进度；**OJ** 管理 Hydro/HOJ 档案（`id`/`kind`/`name`/`base`/`user`/`credentialEnv`）、凭据、连接测试与登录检查；
 **比赛** 保存比赛计划并一键构建；**环境** 把技能与 MCP 服务接入各个 agent；**帮助** 给出用法与安全边界。
 

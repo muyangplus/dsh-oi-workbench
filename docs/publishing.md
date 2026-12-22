@@ -8,12 +8,13 @@
 |---|---|---|
 | Hydro | 支持 | 面板或脚本 |
 | HOJ | 支持 | 面板或脚本 |
+| SyncOJ | 支持，原生格式 | 在 SyncOJ 后台手动导入 |
 | HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ | 支持，有功能差异 | 在 OJ 网页上手动导入 |
 
 后六种 OJ 对题面、分值、捆绑测试点、checker 与交互题的支持各不相同，
 见[生成器说明中的对照表](../skills/oi-workbench/generator/README.md#其他-ojbuild_oj_packagepy)。
 
-目前还没有在真实的 OJ 实例上验收，首次使用请先用一道隐藏题目试验。
+除 SyncOJ 外，目前还没有在真实的 OJ 实例上验收，首次使用请先用一道隐藏题目试验。
 
 ## 打包
 
@@ -28,7 +29,7 @@ python <技能目录>/generator/verify_package.py apple.zip
 python <技能目录>/generator/build_hoj_package.py apple --out apple-hoj.zip
 python <技能目录>/generator/verify_hoj_package.py apple-hoj.zip
 
-# 其他 OJ：hustoj、qduoj、luogu、uoj、domjudge、dmoj
+# 其他 OJ：syncoj、hustoj、qduoj、luogu、uoj、domjudge、dmoj
 python <技能目录>/generator/build_oj_package.py apple --target luogu --out apple-luogu.zip
 ```
 
@@ -36,6 +37,20 @@ python <技能目录>/generator/build_oj_package.py apple --target luogu --out a
 
 - `[note]` 是导入后需要手动处理的事项，例如粘贴题面；
 - `[error]` 表示目标 OJ 不能正确评测这道题，此时不会生成文件。
+
+### SyncOJ
+
+```bash
+# 一道题
+python <技能目录>/generator/build_oj_package.py apple --target syncoj --out apple-syncoj.zip
+
+# 整场比赛合为一个包，按给出的顺序导入
+python <技能目录>/generator/build_oj_package.py apple pear plum --target syncoj --out contest-syncoj.zip
+```
+
+在 SyncOJ 后台的比赛中导入这个 zip，格式会自动识别。传统题需要 SyncOJ 0.2.0 或更高版本；
+交互题、函数交互题、提交答案题与非默认的比较方式需要 0.5.0 或更高版本，打包时会给出提示。
+各项设置的对应关系见[生成器说明](../skills/oi-workbench/generator/README.md#syncoj)。
 
 ## 发布到 Hydro
 

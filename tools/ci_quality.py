@@ -9,7 +9,7 @@ ci_quality.py —— CI 代码质量检查（仅 Python 标准库，无需 g++�
      且 version-records/changelog/v<version>.md 存在；
   2. spec_support：io（新字段 / 旧 fileIO / 缺省）、judge（special→spj、interactive、
      checker）、mode（显式 / type=acm / subtasks / 缺省）解析断言；
-  3. build_package 的 config.yaml 映射（纯函数）：file IO 输出 inputFile/outputFile；
+  3. build_package 的 config.yaml 映射（纯函数）：file IO 输出 filename；
      spj 输出 checker/testlib；subtasks 输出 subtasks；
   4. generator 打包器 --check 一个内置参考题（build_package / build_hoj_package）；
   5. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档。
@@ -89,7 +89,7 @@ def config_mapping_check():
     import build_package
     cfg = build_package.build_config_yaml(
         {"title": "t", "io": {"type": "file", "input": "a.in", "output": "a.out"}}, ["1.in", "2.in"], None)
-    assert "inputFile: a.in" in cfg and "outputFile: a.out" in cfg, cfg
+    assert "filename: a" in cfg.splitlines(), cfg
     cfg2 = build_package.build_config_yaml(
         {"title": "t", "judge": {"spj": True, "checker": "spj.cpp"}}, ["1.in", "2.in"], None)
     assert "checker_type: testlib" in cfg2 and "checker: spj.cpp" in cfg2, cfg2

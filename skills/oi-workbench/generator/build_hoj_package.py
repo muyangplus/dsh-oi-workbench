@@ -107,17 +107,57 @@ def data_pairs(data_dir):
     return pairs
 
 
+def resolve_case_mode(spec):
+    """返回 HOJ 的 judgeCaseMode。
+
+    HOJ 整题只有一种分组方式；同时存在捆绑与求和的 subtask 时用 subtask_lowest，求和的拆成单点。
+    """
+    mode = spec_support.resolve_mode(spec)
+    if mode == "acm":
+        return "default"
+    case_mode = str(spec.get("judgeCaseMode") or "").lower()
+    subtasks = spec.get("subtasks")
+    if subtasks:
+        average = case_mode == "subtask_average" and all((st.get("type") or "sum") == "sum" for st in subtasks)
+        return "subtask_average" if average else "subtask_lowest"
+    if case_mode in VALID_CASE_MODES and case_mode != "default":
+        return case_mode
+    return "subtask_lowest" if mode == "subtask" else "default"
+
+
+def total_score(cases, case_mode):
+    """HOJ 实际给出的满分：subtask_lowest 取每组最低分，subtask_average 取每组平均分，再相加。"""
+    scores = [int(c.get("score") or 0) for c in cases]
+    if case_mode == "default":
+        return sum(scores)
+    groups = {}
+    for index, (case, score) in enumerate(zip(cases, scores)):
+        groups.setdefault(case.get("groupNum") or "case-%d" % index, []).append(score)
+    if case_mode == "subtask_lowest":
+        return sum(min(group) for group in groups.values())
+    return sum(int(sum(group) / len(group) + 0.5) for group in groups.values())
+
+
 def build_case_list(spec, pairs):
     """把 spec 的 cases/subtasks 展开为统一 case 列表。
 
     每个 case: {input, output, score?, groupNum?}
+    捆绑的 subtask 中每点都写整组的分值，因为 HOJ 按组内最低分（或平均分）计分；求和的 subtask 每点一组。
     """
     cases = []
     subtasks = spec.get("subtasks")
     if subtasks:
-        for idx, st in enumerate(subtasks, 1):
+        average = str(spec.get("judgeCaseMode") or "").lower() == "subtask_average"
+        by_average = resolve_case_mode(spec) == "subtask_average"
+        group = 0
+        for st in subtasks:
             st_cases = st.get("cases") or []
             total = int(st.get("score") or 0)
+            if by_average or (st.get("type") or ("sum" if average else "min")) != "sum":
+                group += 1
+                cases += [{"input": c["input"], "output": c["output"], "score": total, "groupNum": group}
+                          for c in st_cases]
+                continue
             n = max(1, len(st_cases))
             base = total // n
             rem = total % n
@@ -127,7 +167,8 @@ def build_case_list(spec, pairs):
                     entry["score"] = int(c["score"])
                 else:
                     entry["score"] = base + (1 if j < rem else 0)
-                entry["groupNum"] = idx
+                group += 1
+                entry["groupNum"] = group
                 cases.append(entry)
         return cases
 
@@ -261,7 +302,7 @@ def stripped_eof(b):
     return b.rstrip()
 
 
-def build_info(ordered_cases, data_dir):
+def build_info(ordered_cases, data_dir, judge_mode="default", case_mode="default"):
     """生成 HOJ 题目目录内的 info 文件内容（与官方导出一致）。"""
     test_cases = []
     for i, c in enumerate(ordered_cases, 1):
@@ -281,13 +322,32 @@ def build_info(ordered_cases, data_dir):
             "allStrippedOutputMd5": md5_bytes(stripped_all(out_bytes)),
             "EOFStrippedOutputMd5": md5_bytes(stripped_eof(out_bytes)),
         })
+        if c.get("groupNum") is not None:
+            test_cases[-1]["groupNum"] = int(c["groupNum"])
     return {
-        "mode": "default",
-        "judgeCaseMode": "default",
+        "mode": judge_mode,
+        "judgeCaseMode": case_mode,
         "version": str(int(time.time() * 1000)),
         "testCasesSize": len(test_cases),
         "testCases": test_cases,
     }
+
+
+def judge_source_name(spec):
+    """写进 spjCode 的源码文件名：交互题是 interactor，其余是 checker。"""
+    judge = spec_support.resolve_judge(spec)
+    if judge["interactor"] or judge["type"] == "interactive":
+        return judge["interactor"]
+    return (spec.get("judge") or {}).get("spjCode") or judge["checker"]
+
+
+def find_judge_source(spec, pdir):
+    name = judge_source_name(spec)
+    for folder in ("data", "checker"):
+        path = os.path.join(pdir, folder, name or "")
+        if name and os.path.isfile(path):
+            return path
+    return None
 
 
 def build_hoj_payload(spec, cases, pdir):
@@ -328,13 +388,14 @@ def build_hoj_payload(spec, cases, pdir):
     elif judge.get("spj") or judge.get("checker"):
         judge_mode = "spj"
 
-    jcm = spec.get("judgeCaseMode", "").lower()
-    if jcm not in VALID_CASE_MODES:
-        jcm = "default"
-    if mode == "subtask" and jcm == "default":
-        jcm = "subtask_lowest"
-    if mode == "acm":
-        jcm = "default"
+    jcm = resolve_case_mode(spec)
+    if jcm != "default":
+        # HOJ 把没有组号的测试点归为同一组，这里让它们各自成组。
+        used = max([int(c.get("groupNum") or 0) for c in ordered_cases] + [0])
+        for c in ordered_cases:
+            if c.get("groupNum") is None:
+                used += 1
+                c["groupNum"] = used
 
     for c in ordered_cases:
         if type_oi:
@@ -344,7 +405,7 @@ def build_hoj_payload(spec, cases, pdir):
             c.pop("score", None)
             c.pop("groupNum", None)
 
-    total_score = sum(int(c.get("score") or 0) for c in ordered_cases) if type_oi else None
+    full_score = total_score(ordered_cases, jcm) if type_oi else None
 
     desc, inp, out, data_range = parse_problem_md(pdir)
     sample_dir = os.path.join(pdir, "sample")
@@ -373,7 +434,7 @@ def build_hoj_payload(spec, cases, pdir):
         "output": spec.get("output", out),
         "examples": spec.get("examples", examples),
         "difficulty": int(spec.get("difficulty", 0) or 0),
-        "ioScore": total_score if total_score is not None else spec.get("ioScore", 100),
+        "ioScore": full_score if full_score is not None else spec.get("ioScore", 100),
         "codeShare": bool(spec.get("codeShare", True)),
         "isRemoveEndBlank": bool(spec.get("isRemoveEndBlank", True)),
         "openCaseResult": bool(spec.get("openCaseResult", True)),
@@ -389,12 +450,10 @@ def build_hoj_payload(spec, cases, pdir):
     }
 
     if judge_mode in ("spj", "interactive"):
-        spj_file = judge_spec.get("spjCode") or judge.get("checker")
-        if spj_file:
-            spj_path = os.path.join(pdir, "data", spj_file)
-            if os.path.exists(spj_path):
-                with open(spj_path, encoding="utf-8") as f:
-                    problem["spjCode"] = f.read()
+        spj_path = find_judge_source(spec, pdir)
+        if spj_path:
+            with open(spj_path, encoding="utf-8") as f:
+                problem["spjCode"] = f.read()
         problem["spjLanguage"] = judge_spec.get("language", "C++")
         if judge_spec.get("userExtraFile"):
             problem["userExtraFile"] = judge_spec["userExtraFile"]
@@ -426,7 +485,8 @@ def build_hoj_payload(spec, cases, pdir):
 
 
 def validate_spec(spec, cases, data_dir):
-    errors = []
+    reason = spec_support.unsupported_reason(spec)
+    errors = [reason] if reason else []
     if not cases:
         errors.append("samples 为空：data/ 下没有可用测试数据")
     for c in cases:
@@ -441,9 +501,17 @@ def validate_spec(spec, cases, data_dir):
             errors.append(f"case 输出不存在: {out}")
     type_oi = str(spec.get("type", "oi")).lower() in ("1", "oi", "true")
     if type_oi and cases and all(c.get("score") is not None for c in cases):
-        total = sum(int(c.get("score") or 0) for c in cases)
+        total = total_score(cases, resolve_case_mode(spec))
         if total != 100:
-            errors.append(f"OI 测试点分值之和 = {total}（应为 100）")
+            errors.append(f"HOJ 计出的满分 = {total}（应为 100）")
+    if any(st.get("type") == "max" and len(st.get("cases") or []) > 1 for st in spec.get("subtasks") or []):
+        errors.append("HOJ 不支持取最高分（max）的 subtask")
+    judge = spec_support.resolve_judge(spec)
+    name = judge_source_name(spec)
+    if judge["type"] == "interactive" and not name:
+        errors.append("交互题未指定 judge.interactor")
+    elif name and not find_judge_source(spec, os.path.dirname(os.path.abspath(data_dir))):
+        errors.append(f"评测程序源码不存在: {name}（应放在 data/ 或 checker/）")
     return errors
 
 
@@ -487,7 +555,7 @@ def main():
     if not os.path.isdir(data_dir):
         sys.exit(f"缺少 data/ 目录: {data_dir}")
 
-    info = build_info(ordered, data_dir)
+    info = build_info(ordered, data_dir, payload["judgeMode"], payload["problem"]["judgeCaseMode"])
 
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         z.writestr(f"{base}.json", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
@@ -509,6 +577,8 @@ def main():
     print("     导入: HOJ 后台『题目管理 → 导入题目』选择本 zip，或 POST /api/file/import-problem")
     if payload["problem"]["type"] == 1:
         print(f"     OI 总分: {payload['problem']['ioScore']}")
+    if any(st.get("if") for st in spec.get("subtasks") or []):
+        print("[note] HOJ 不支持 subtask 依赖，依赖未写入包内，得分可能偏高")
 
 
 if __name__ == "__main__":

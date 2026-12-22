@@ -15,6 +15,7 @@ export declare const PLUGIN_NAME = "@muyangplus/oi-workbench";
 export declare const PACKAGE_LABELS: {
     readonly hydro: "Hydro";
     readonly hoj: "HOJ";
+    readonly syncoj: "SyncOJ";
     readonly hustoj: "HUSTOJ";
     readonly qduoj: "QDUOJ";
     readonly luogu: "洛谷";
@@ -130,6 +131,57 @@ export interface EnvironmentEntry {
     /** Version installed through the agent's own plugin or extension mechanism. */
     readonly native?: string;
 }
+/** Release notes of one version, in Markdown; `text` is empty when that release carries none. */
+export interface ReleaseNote {
+    readonly version: string;
+    readonly text: string;
+}
+/** User settings of the self-update. */
+export interface UpdateSettings {
+    /** Look for new versions once a day. */
+    readonly check: boolean;
+    /** Install a new version once it is found; has no effect without `check`. */
+    readonly auto: boolean;
+    /** `auto`, `npm-config`, `npm`, `npmmirror`, `github`, or the URL of an npm registry. */
+    readonly source: string;
+    /** How to reach GitHub when `source` is `github`: `auto`, `direct`, a named mirror, or a mirror URL. */
+    readonly mirror: string;
+    /** Proxy URL; empty follows the npm configuration and the environment. */
+    readonly proxy: string;
+}
+/** Self-update facts shown by the panel and the command line. */
+export interface UpdateState {
+    readonly settings: UpdateSettings;
+    /** Version this process started with. */
+    readonly running: string;
+    /** The files on disk are newer than the running process. */
+    readonly restart: boolean;
+    /** What this process is doing right now. */
+    readonly active?: 'check' | 'install';
+    /** ISO timestamp of the last attempt, successful or not. */
+    readonly checkedAt?: string;
+    readonly latest?: string;
+    /** Display name of the source that answered the last successful check. */
+    readonly via?: string;
+    /** `latest` carries a valid signature of the npm registry. */
+    readonly verified?: boolean;
+    readonly error?: string;
+    /** Something installed is older than `latest`. */
+    readonly available: boolean;
+    /** At least one outdated part can be installed from here. */
+    readonly installable: boolean;
+    /** Commands for the outdated parts the user has to update. */
+    readonly manual: readonly string[];
+    /** Notes of the versions between the installed one and `latest`, newest first. */
+    readonly notes: readonly ReleaseNote[];
+    /** The most recent update installed from here. */
+    readonly last?: {
+        readonly from: string;
+        readonly to: string;
+        readonly at: string;
+        readonly notes: readonly ReleaseNote[];
+    };
+}
 /** What serves the panel: the DSH Web GUI, or the system's own local server. */
 export type PanelHost = 'dsh' | 'standalone';
 /** Full snapshot the panel renders. */
@@ -148,6 +200,7 @@ export interface WorkbenchState {
     readonly contests: readonly ContestEntry[];
     readonly host: PanelHost;
     readonly environments: readonly EnvironmentEntry[];
+    readonly update: UpdateState;
 }
 /** Result of one spawned Python tool run. */
 export interface CommandResult {
@@ -230,6 +283,13 @@ export type WorkbenchAction = {
     readonly kind: 'env-uninstall';
     readonly agent: AgentId;
     readonly scope: EnvironmentScope;
+} | {
+    readonly kind: 'update-check';
+} | {
+    readonly kind: 'update-install';
+} | {
+    readonly kind: 'update-settings';
+    readonly settings: Partial<UpdateSettings>;
 };
 /** Payload of a successful `/action` response. */
 export interface ActionOutcome {

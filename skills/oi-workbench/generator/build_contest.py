@@ -9,7 +9,7 @@ build_contest.py —— 一键构建一场比赛的全部交付产物。
   3. export_lemon.py        Lemon 评测机数据（含 <contest>.cdf 与 std 选手）
   4. build_package.py       每题 Hydro 原生包
   5. build_hoj_package.py   每题 HOJ 原生包
-  6. build_oj_package.py    每题其他 OJ 的题目包（--also 指定，默认不生成）
+  6. build_oj_package.py    每题其他 OJ 的题目包（--also 指定，默认不生成；syncoj 整场合为一个包）
 
 用法：
   python generator/build_contest.py \
@@ -112,9 +112,14 @@ def main():
             steps.append(("build_hoj_package.py", [
                 p, "--out", os.path.join(args.out, "%s-%s-hoj.zip" % (args.contest, stem))]))
         for target in args.also:
+            if target == "syncoj":
+                continue
             steps.append(("build_oj_package.py", [
                 p, "--target", target, "--out",
                 os.path.join(args.out, "%s-%s-%s.zip" % (args.contest, stem, target))]))
+    if "syncoj" in args.also:
+        steps.append(("build_oj_package.py", args.problems + [
+            "--target", "syncoj", "--out", os.path.join(args.out, "%s-syncoj.zip" % args.contest)]))
     run_all(steps)
 
     print("\n[ok] 比赛构建完成：%s" % args.contest)

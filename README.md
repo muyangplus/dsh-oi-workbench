@@ -4,7 +4,7 @@ OI 出题工作台：帮助你和 AI agent 一起完成从选知识点到发布�
 
 - **出题**：锁定知识点，设计测试点与分数表，编写题面、标程和数据，并用错误解法检验数据强度。
 - **评测**：在本机逐点运行标程或任意源码，支持 testlib checker 与交互题。
-- **打包**：生成 Hydro、HOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包。
+- **打包**：生成 Hydro、HOJ、SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包。
 - **发布**：把题目发布到你自己的 Hydro 或 HOJ，并管理比赛与团队。
 - **整场比赛**：一次生成样例包、整卷 PDF、Lemon 数据和每题的题目包。
 
@@ -49,7 +49,7 @@ npx @muyangplus/oi-workbench panel
 |---|---|
 | [安装与更新](docs/installation.md) | 各环境的安装、更新、卸载与写入位置 |
 | [出题指南](docs/authoring.md) | 出题流程、题目目录结构、自定义知识库、整场比赛 |
-| [管理面板](docs/panel.md) | 六个标签页的用法与安全限制 |
+| [管理面板](docs/panel.md) | 七个标签页的用法与安全限制 |
 | [打包与发布](docs/publishing.md) | 八种 OJ 的支持范围，发布到 Hydro 与 HOJ |
 | [命令与工具参考](docs/reference.md) | `oiwb` 命令、MCP 工具、环境变量、数据位置、脚本索引 |
 | [常见问题](docs/faq.md) | 安装、评测、打包与发布中的常见报错 |
@@ -58,6 +58,7 @@ npx @muyangplus/oi-workbench panel
 ## 已知限制
 
 - Hydro 与 HOJ 的登录和发布只用模拟服务验证过，尚未在真实实例上验收。
+- SyncOJ 生成原生题目包，在它的后台导入，已在 0.6.0 的测试实例上验收；还不能一键发布。
 - HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 只生成题目包，需要你在网页上导入，尚未在真实 OJ 上验收。
 - Cursor、Windows 与 macOS 没有实测。
 

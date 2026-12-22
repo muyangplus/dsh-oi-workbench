@@ -1,5 +1,6 @@
 import type { ActionOutcome, PanelHost, ProblemEntry, PublishJob, WorkbenchAction, WorkbenchState } from './contract.js';
 import { type CredentialStore } from './credentials.js';
+import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
 export declare class BadRequestError extends Error {
     constructor(message: string);
@@ -60,6 +61,8 @@ export declare class WorkbenchService {
     readonly openDir: string | undefined;
     /** What serves the panel. */
     readonly host: PanelHost;
+    /** Self-update of this system; the host decides whether it runs in the background. */
+    readonly updater: Updater;
     private readonly environments;
     private readonly credentials;
     private job;
@@ -125,6 +128,8 @@ export declare class WorkbenchService {
     private contestBuild;
     /** Connect or disconnect one agent environment. */
     private changeEnvironment;
+    /** Check for, install, or configure updates of this system. */
+    private update;
     /**
      * Walk the root for directories holding `spec.json`.
      * @returns absolute paths, ordered by relative name.

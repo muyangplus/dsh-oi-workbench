@@ -54,3 +54,11 @@ export declare function TrophyIcon(props: GlyphProps): ReactElement;
 export declare function DashboardIcon(props: GlyphProps): ReactElement;
 /** Stats tile glyph: problem list. */
 export declare function ListIcon(props: GlyphProps): ReactElement;
+/** Return from a detail pane to its list. */
+export declare function BackIcon(props: GlyphProps): ReactElement;
+/** Overview. */
+export declare function HomeIcon(props: GlyphProps): ReactElement;
+/** Publish to an OJ. */
+export declare function UploadIcon(props: GlyphProps): ReactElement;
+/** Software update. */
+export declare function DownloadIcon(props: GlyphProps): ReactElement;
