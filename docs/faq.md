@@ -6,9 +6,13 @@
 
 ### DeepSeek Harness 侧边栏没有「OI 工作台」
 
-先重启 DeepSeek Harness。仍然没有时，查看启动输出是否包含 `skipping profile bundle "@muyangplus/dsh-oi-workbench"`。
-有这行说明 DeepSeek Harness 的版本不在插件支持的范围内，请把两者都更新到最新版本。
+先重启 DeepSeek Harness。仍然没有时，查看启动输出是否包含 `skipping profile bundle "@muyangplus/dsh-oi-workbench"`，
+或安装时是否提示 `is incompatible with dsh`。有其中一种说明 DeepSeek Harness 的版本不在插件支持的范围内，请把两者都更新到最新版本。
 版本要求见[仓库首页](../README.md#运行环境)。
+
+### 用 npm 安装时提示 `ERESOLVE`
+
+插件 0.4.0 及更早版本与 DeepSeek Harness 的预发布版装在同一目录时会出现，更新到 0.4.1 即可。
 
 ### 安装命令提示内容来源不明，没有做任何改动
 
