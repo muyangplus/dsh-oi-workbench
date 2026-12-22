@@ -1,0 +1,69 @@
+import type { AgentId, EnvironmentEntry, EnvironmentScope } from './contract.js';
+/** 包根目录，从 `lib/api/environments.js` 推出。 */
+export declare const PACKAGE_ROOT: string;
+/** 可以直接展示给用户的失败；其余异常视为程序错误。 */
+export declare class EnvironmentError extends Error {
+    constructor(message: string);
+}
+export declare const AGENT_IDS: readonly AgentId[];
+/** agent 的显示名。 */
+export declare function agentLabel(id: AgentId): string;
+export interface EnvironmentManagerOptions {
+    /** 项目级安装的根目录。 */
+    readonly projectDir: string;
+    /** 用户主目录；仅测试需要覆盖。 */
+    readonly userDir?: string;
+    /** 系统数据目录，默认 `~/.dsh-oi-workbench`（环境变量 `OIWB_HOME` 优先）。 */
+    readonly homeDir?: string;
+}
+export interface InstallOptions {
+    /** 只安装技能，不写 MCP 配置。 */
+    readonly skillOnly?: boolean;
+    /** 覆盖来源不明的同名目录或服务。 */
+    readonly force?: boolean;
+    /** 用链接指向当前包，并让 MCP 直接运行当前包，适合开发。 */
+    readonly link?: boolean;
+    readonly dryRun?: boolean;
+}
+/** 当前包的版本号。 */
+export declare function packageVersion(): string;
+/** 查询并修改各 agent 环境的接入状态。 */
+export declare class EnvironmentManager {
+    private readonly projectDir;
+    private readonly userDir;
+    private readonly appDir;
+    constructor(options: EnvironmentManagerOptions);
+    /** 两个范围内全部 agent 的接入状态；项目就是用户主目录时只返回用户级。 */
+    list(): EnvironmentEntry[];
+    /** 单个环境的接入状态。 */
+    entry(agent: AgentId, scope: EnvironmentScope): EnvironmentEntry;
+    /**
+     * 安装或更新若干环境。全部前置检查通过后才开始写入。
+     * @returns 逐条可读的结果。
+     */
+    install(agents: readonly AgentId[], scope: EnvironmentScope, options?: InstallOptions): string[];
+    /** 把已接入但版本落后的环境更新到当前版本。 */
+    update(scope: EnvironmentScope): string[];
+    /**
+     * 卸载若干环境。多个 agent 共用的落点，只要还有未被选中的 agent 在用就保留。
+     * @returns 逐条可读的结果。
+     */
+    uninstall(agents: readonly AgentId[], scope: EnvironmentScope, options?: {
+        readonly dryRun?: boolean;
+    }): string[];
+    private target;
+    /**
+     * 启动 MCP 服务的命令。用户级指向本机的系统副本，离线可用；项目级配置会随仓库
+     * 共享，不能含本机路径，因此用固定版本的 npx。
+     */
+    private launch;
+    private markerVersion;
+    private skillStatus;
+    private mcpStatus;
+    /** agent 自带的插件或扩展机制已安装的版本。 */
+    private nativeVersion;
+    private writeSkill;
+    /** 没有任何用户级环境再指向系统副本时把它一并移除；用户数据在同级其他目录，不受影响。 */
+    private removeUnusedApp;
+    private installApp;
+}

@@ -16,6 +16,9 @@ publish_problem.py —— 把 OI 工作台题目发布到 HOJ（HimitZH/HOJ）�
     python hoj-bridge\\publish_problem.py --base ... --user ... --password ... \
         --problem-dir examples\\demo --direct
 
+    # 只确认能否登录，不发布
+    python hoj-bridge\\publish_problem.py --base ... --user ... --check-login
+
 安全提示：
     - 不要明文把密码写进聊天/脚本；建议用环境变量 HOJ_PASSWORD 或 --cookie。
     - 登录凭据只经命令行参数/环境变量/网页 Cookie。
@@ -74,6 +77,8 @@ def direct_publish(oj, problem_dir, args):
             print(f"[error] {e}", file=sys.stderr)
         sys.exit("spec/数据校验失败")
     payload, ordered = build_hoj_payload(spec, cases, pdir)
+    if args.hidden:
+        payload["problem"]["auth"] = 2  # 1 公开 / 2 私有 / 3 比赛
     if getattr(args, "problem_id", None):
         # 用外部指定 ID（例如整卷批量上传时统一编号）覆盖 spec 里的 pid
         payload["problem"]["problemId"] = str(args.problem_id)
@@ -85,10 +90,12 @@ def direct_publish(oj, problem_dir, args):
                           "type": "OI" if payload["problem"]["type"] == 1 else "ACM",
                           "judgeMode": payload["judgeMode"],
                           "judgeCaseMode": payload["problem"]["judgeCaseMode"],
+                          "visibility": {1: "公开", 2: "私有", 3: "仅比赛"}.get(payload["problem"]["auth"]),
                           "samples": len(ordered)}, ensure_ascii=False, indent=2))
         return None
 
     with tempfile.TemporaryDirectory(prefix="hoj-tc-") as tmp:
+        print("[step 3/4] 上传测试数据")
         tc_zip = os.path.join(tmp, "testcase.zip")
         make_testcase_zip(pdir, tc_zip)
         upload = oj.upload_testcase_zip(tc_zip, mode=payload["problem"]["judgeCaseMode"], gid=args.gid)
@@ -97,6 +104,7 @@ def direct_publish(oj, problem_dir, args):
         if not file_dir:
             sys.exit("HOJ 未返回 fileListDir，上传测试数据失败")
 
+        print("[step 4/4] 创建题目")
         # 语言名称 -> id
         languages = []
         lang_map = {x.get("name"): x for x in (oj.get_languages() or [])}
@@ -120,6 +128,15 @@ def direct_publish(oj, problem_dir, args):
 
         problem = dict(payload["problem"])
         problem.pop("id", None)
+        # 直传接口不补全 author，也只认语言 id（lid）
+        if not problem.get("author"):
+            me = oj.me or oj.login_with_token(attempts=1) or {}
+            problem["author"] = me.get("username") or args.user
+        code_templates = []
+        for template in payload.get("codeTemplates") or []:
+            lid = template.get("lid") or (lang_map.get(template.get("language")) or {}).get("id")
+            if lid:
+                code_templates.append({"lid": lid, "code": template.get("code", ""), "status": template.get("status", True)})
         # 与 uploadTestcaseZip 返回的 fileList 对齐，保证文件名一致
         samples = []
         for fl in file_list:
@@ -143,7 +160,7 @@ def direct_publish(oj, problem_dir, args):
             "changeJudgeCaseMode": False,
             "languages": languages,
             "tags": tags,
-            "codeTemplates": payload.get("codeTemplates") or [],
+            "codeTemplates": code_templates,
         }
         oj.add_problem(dto)
         print(f"[ok] 已创建题目（direct API）: {problem.get('problemId')} -> {oj.base}")
@@ -164,23 +181,43 @@ def main():
     ap.add_argument("--direct", action="store_true", help="不用后台导入接口，改用 admin API 直传")
     ap.add_argument("--problem-id", default=None, help="覆盖题目 ID（如 X1241）")
     ap.add_argument("--gid", type=int, default=None, help="团队 ID（可选）")
+    ap.add_argument("--hidden", action="store_true", help="创建为私有题目（仅 --direct）")
+    ap.add_argument("--check-login", action="store_true", help="只确认能否登录，不发布")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
     password = args.password or os.environ.get("HOJ_PASSWORD")
     token = args.token or os.environ.get("HOJ_TOKEN")
-    if not token and not args.cookie and not (args.user and password):
+    if not args.dry_run and not token and not args.cookie and not (args.user and password):
         sys.exit("需要 --token（或环境变量 HOJ_TOKEN）/ --user+--password / --cookie 之一")
     if args.hydro_zip and args.zip:
         sys.exit("--zip 与 --hydro-zip 不能同时使用")
-    if not (args.zip or args.hydro_zip or args.problem_dir):
+    if not (args.zip or args.hydro_zip or args.problem_dir or args.check_login):
         sys.exit("需要 --zip / --hydro-zip / --problem-dir 之一")
+    if args.hidden and not (args.problem_dir and args.direct):
+        sys.exit("--hidden 需要与 --problem-dir --direct 一起使用")
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from hoj_api import HojClient
+    from hoj_api import HojClient, HojError
 
+    try:
+        run(args, HojClient, password, token)
+    except HojError as e:
+        sys.exit(f"[error] {e}")
+
+
+def run(args, HojClient, password, token):
     oj = None
+    if args.check_login:
+        oj = HojClient(args.base, username=args.user if not (args.cookie or token) else None,
+                       password=password if not (args.cookie or token) else None,
+                       cookie=args.cookie, token=token)
+        me = oj.login_with_token(attempts=1)
+        roles = [r.get("role", r) if isinstance(r, dict) else r for r in (me or {}).get("roles") or []]
+        print(f"[ok] 已登录 {(me or {}).get('username') or args.user or ''} 角色={roles or '(未知)'}")
+        return
     if not args.dry_run:
+        print("[step 1/4] 登录")
         oj = HojClient(args.base, username=args.user if not (args.cookie or token) else None,
                        password=password if not (args.cookie or token) else None,
                        cookie=args.cookie, token=token)
@@ -190,6 +227,9 @@ def main():
             print(f"[ok] 已登录 {args.user}")
     else:
         print("[dry-run] 不登录、不发送请求")
+
+    if args.problem_dir:
+        print("[step 2/4] 校验题目")
 
     if args.dry_run and not args.problem_dir:
         print("[dry-run] 未发送任何请求")

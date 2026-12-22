@@ -9,14 +9,14 @@ hydro_api.py —— Hydro OJ REST 客户端（纯 Python 标准库 urllib，无�
 快速开始:
     from hydro_api import HydroClient
     oj = HydroClient("https://hydro.example.com", "root", "密码")   # 自动登录（或传 cookie）
-    oj.create_problem(title="A+B", content="# A+B", pid="P1000", tag=["模拟"])
-    oj.upload_testdata("P1000", "problem.zip")    # zip 自动解压进 testdata
+    oj.import_problem("P1000.zip")                # build_package.py 生成的题目包
     tid = oj.create_contest("OI 模拟赛 1", "2025-01-01", "08:30", 3.5, rule="oi", pids=[1000])
 """
 
 import json
 import mimetypes
 import os
+import re
 import uuid
 from urllib import error, parse, request
 
@@ -24,14 +24,19 @@ DEFAULT_UA = "oi-workbench-hydro-bridge/1.0"
 
 
 class HydroError(RuntimeError):
-    """Hydro 返回的业务错误（HTTP 错误页 / JSON 错误体）。"""
+    """Hydro 返回的业务错误（HTTP 错误页 / JSON 错误体）。status 为 HTTP 状态码，网络错误时为 None。"""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class HydroClient:
     def __init__(self, base_url, username=None, password=None, cookie=None, domain="system",
                  timeout=60, verify=True):
-        self.base = base_url.rstrip("/")
-        self.domain = domain
+        # 地址可以直接写到域：https://hydro.example.com/d/<domain>
+        self.base, address_domain = re.fullmatch(r"(.*?)(?:/d/([^/]+))?", base_url.rstrip("/")).groups()
+        self.domain = address_domain or domain
         self.timeout = timeout
         self.verify = verify
         self.session = {}
@@ -52,7 +57,8 @@ class HydroClient:
 
     def _request(self, method, path, data=None, headers=None, raw=False, timeout=None):
         url = self._url(path)
-        hdrs = {"User-Agent": DEFAULT_UA, **self.session}
+        # 声明接受 JSON 后，Hydro 用 JSON 返回结果与错误，也不再以 302 跳转（跳转会丢失登录 Cookie）。
+        hdrs = {"User-Agent": DEFAULT_UA, "Accept": "application/json", **self.session}
         if headers:
             hdrs.update(headers)
         body = None
@@ -66,18 +72,18 @@ class HydroClient:
         try:
             with request.urlopen(req, timeout=timeout or self.timeout) as resp:
                 if raw:
-                    return resp.status, resp.read(), dict(resp.headers)
+                    return resp.status, resp.read(), resp.headers
                 text = resp.read().decode("utf-8", "replace")
-                return resp.status, text, dict(resp.headers)
+                return resp.status, text, resp.headers
         except error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")
             if e.headers.get("Content-Type", "").startswith("application/json"):
                 try:
                     detail = json.loads(body)
-                    raise HydroError(f"{path}: HTTP {e.code} {detail}") from e
+                    raise HydroError(f"{path}: HTTP {e.code} {detail}", e.code) from e
                 except json.JSONDecodeError:
                     pass
-            raise HydroError(f"{path}: HTTP {e.code} {body[:300]}") from e
+            raise HydroError(f"{path}: HTTP {e.code} {body[:300]}", e.code) from e
         except error.URLError as e:
             raise HydroError(f"{path}: 网络错误 {e.reason}") from e
 
@@ -129,7 +135,34 @@ class HydroClient:
         self.session["Cookie"] = cookie_header
         return self
 
+    def check_access(self):
+        """确认会话有效且有权在当前域创建题目，否则抛出 HydroError。"""
+        res = self._json("GET", "problem/import/hydro")
+        redirect = str(res.get("url", ""))
+        if "/login" in redirect:
+            raise HydroError("未登录，或 Cookie 已失效")
+        if redirect:
+            raise HydroError(f"当前账号不是域 {self.domain} 的成员")
+
     # ---------- 题目 ----------
+
+    def import_problem(self, zip_path, hidden=False):
+        """导入 Hydro 题目包（等价于网页『从 Hydro 导入』）。
+
+        服务端不在响应中报告导入失败，而是发送站内消息；大题目包会在响应之后继续导入。
+        因此调用方需要用 get_problem 确认结果。编号已被占用时服务端会静默改用自动编号。
+        """
+        return self._multipart("POST", "problem/import/hydro", {"hidden": "1"} if hidden else {},
+                               "file", zip_path)
+
+    def get_problem(self, pid):
+        """返回题目文档；不存在时返回 None。"""
+        try:
+            return self._json("GET", f"p/{parse.quote(str(pid))}").get("pdoc")
+        except HydroError as e:
+            if e.status == 404:
+                return None
+            raise
 
     def create_problem(self, title, content="", pid="", hidden=False, difficulty=0, tag=None):
         """创建题目，返回 docId（数字）或自定义 pid。字段见 ProblemCreateHandler。"""
@@ -137,9 +170,10 @@ class HydroClient:
             "title": title,
             "content": content,
             "hidden": "1" if hidden else "0",
-            "difficulty": str(difficulty),
             "tag": ",".join(tag or []),
         }
+        if difficulty:
+            data["difficulty"] = str(difficulty)
         if pid:
             data["pid"] = pid
         res = self._json("POST", "problem/create", data)
@@ -167,7 +201,11 @@ class HydroClient:
         return self._json("POST", f"p/{pid}/edit", data)
 
     def upload_testdata(self, pid, zip_path, filename=None):
-        """上传测试数据（zip 自动解压进 testdata）。等价于网页『上传数据』。"""
+        """上传测试数据 zip。等价于网页『上传数据』。
+
+        服务端会去掉 zip 内的目录分隔符，所以数据文件必须位于 zip 根目录；
+        build_package.py 生成的题目包请用 import_problem。
+        """
         return self._multipart(
             "POST", f"p/{pid}/files",
             {"operation": "upload_file", "type": "testdata"},
