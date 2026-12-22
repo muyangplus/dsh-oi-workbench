@@ -1,0 +1,7 @@
+{
+  "name": "oi-workbench-panel",
+  "version": "0.0.0",
+  "description": "OI 出题工作台的内置面板：题目进度、下一步，以及检查、评测、打包",
+  "author": { "name": "muyangplus", "url": "https://github.com/muyangplus" },
+  "license": "Apache-2.0"
+}

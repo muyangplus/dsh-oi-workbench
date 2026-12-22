@@ -10,7 +10,7 @@ check_problem.py —— 题目包完整性/配置检查工具。
   - problem.md / spec.json / VERIFICATION.md / solution/solution.md
   - sample/1.*、sample/2.*
   - data/ 数量与 spec.json cases 一致
-  - std/std.cpp、generator、brute/wrong 是否存在（部分为建议项）
+  - std/std.cpp、generator、brute/wrong、validator.cpp 是否存在（部分为建议项）
   - 交互题是否有 interactor，SPJ 是否有 checker
   - Markdown 是否为 UTF-8 无 BOM
 """
@@ -79,6 +79,8 @@ def check_problem(pdir):
         warns.append("缺少 generator/")
     if not has("brute.cpp") and not has("brute.py"):
         warns.append("缺少 brute.cpp/brute.py")
+    if not has("validator.cpp"):
+        warns.append("缺少 validator.cpp，无法校验数据合法性（不影响打包）")
 
     for md in ("problem.md", "VERIFICATION.md", "solution/solution.md"):
         p = os.path.join(pdir, md)

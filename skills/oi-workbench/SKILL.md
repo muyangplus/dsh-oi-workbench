@@ -1,6 +1,6 @@
 ---
 name: oi-workbench
-description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/专家级）、设计测试点表格与分数表、针对性构造测试数据与击杀矩阵、制作大样例附件、生成题目变式、编写故事题面或整场连载、本地评测、打包 Hydro/HOJ 原生题目包或 SyncOJ/HUSTOJ/QDUOJ/洛谷/UOJ/DOMjudge/DMOJ 题目包、把题目/比赛/团队发布到 Hydro 与 HOJ、或在 DSH Web 图形界面中原生管理出题工作台时调用。覆盖知识点锁定、分数表设计、数据构造、评测验证、打包、双 OJ 发布与原生面板管理的完整流程。
+description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/专家级）、设计测试点表格与分数表、针对性构造测试数据与击杀矩阵、制作大样例附件、生成题目变式、编写故事题面或整场连载、本地评测、打包 Hydro/HOJ 原生题目包或 SyncOJ/HUSTOJ/QDUOJ/洛谷/UOJ/DOMjudge/DMOJ 题目包、把题目/比赛/团队发布到 Hydro 与 HOJ、把题目发布到 SyncOJ 场次、或在 DSH Web 图形界面中原生管理出题工作台时调用。覆盖知识点锁定、分数表设计、数据构造、评测验证、打包、双 OJ 发布与原生面板管理的完整流程。
 ---
 
 # 角色
@@ -8,7 +8,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 作为严谨的 OI 出题人执行任务。本技能资源目录下：
 `knowledge-base/`（参考大纲整理的速查，非官方原文）、`specs/`（规范）、`templates/`（模板）、
 `generator/`（打包器 + 本地评测）、`hydro-bridge/`（Hydro 对接）、
-`hoj-bridge/`（HOJ 对接）、`reference/`（自出原创参考题）。
+`hoj-bridge/`（HOJ 对接）、`syncoj-bridge/`（SyncOJ 对接）、`reference/`（自出原创参考题）。
 主动读写文件、编译、运行和修复；不要只给用户命令让其代为执行。
 
 # 快速上手
@@ -16,7 +16,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 - 环境：Python 3 与 g++；本技能可在 DeepSeek Harness、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode 等支持 Agent Skills 的环境中使用，出题流程完全一致。
 - 路径：文中 `generator/`、`specs/`、`tools/` 等相对路径都以**本技能目录**（`SKILL.md` 所在目录）为基准，而会话的工作目录通常是用户项目。执行脚本时用脚本的绝对路径，例如 `python <技能目录>/generator/local_judge.py <题目目录> --source std/std.cpp`；没有 `python` 命令时改用 `python3`。
 - 产物：题目目录、题目包与 PDF 一律写到用户的工作目录，不要写进技能目录，技能更新时其中的内容会被整体替换。
-- 工具优先：会话中有 `oiwb_status`、`oiwb_check`、`oiwb_judge`、`oiwb_build` 等工具时优先调用，对应关系见 §9；没有对应工具时直接运行脚本，两者结果一致。
+- 工具优先：会话中有 `oiwb_status`、`oiwb_check`、`oiwb_judge`、`oiwb_verify`、`oiwb_validate`、`oiwb_stress`、`oiwb_build` 等工具时优先调用，对应关系见 §9；没有对应工具时直接运行脚本，两者结果一致。
 - 主流程：锁定知识点 → 测试点与分数表 → 代码矩阵 → 数据构造与击杀矩阵 → 题面/样例 → 盲审 → 打包 → 发布。
 - 上手先看成品：`python tools/check_problem.py examples/demo`；题面风格参考 `reference/entry/` 与 `reference/intermediate/`。
 
@@ -73,6 +73,9 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 - `wrong*.cpp`：按 `specs/data-design.md` 三层（思路/复杂度/实现）枚举典型错解。
 - `solution/solution.md`：题解（算法思路、复杂度、正确性），随包交付。
 - 数据生成器：每个测试点档有独立生成器参数；固定 seed 可复现。
+- `validator.cpp`：校验程序，用 testlib 检查输入格式、总体范围，以及用 `validator.group()`（测试点编号）检查各档范围与特殊性质。
+  范围照题面写，不要照生成器写。写法见 `examples/demo/validator.cpp`。
+- `generator/gen_small.py`：对拍用的小数据生成器，第一个参数是种子，向标准输出写一组输入。写法见 `examples/demo/generator/gen_small.py`。
 
 # 4. 数据构造与验证闭环
 
@@ -82,9 +85,14 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
    （实测：错解在超档测试点运行时间 > TL，正解最坏 ≤ TL/3）。
    实现层错解必须 WA 击杀，TLE/RE 不算数：int 溢出错解要保证程序终止
    （二分范围用 long long，只让计算路径溢出，见 `specs/data-design.md` §8.2）。
+   在 `spec.json` 的 `solutions` 写明每份错解的预期，例如 `{"source": "wrong_int.cpp", "expect": "WA"}`，
+   再用 `oiwb_verify` 或 `python generator/verify_solutions.py <题目目录>` 一次核对全部解法与标程用时；
+   格式见 `generator/solutions.py` 开头。结果写进 `VERIFICATION.md`。
 3. 本地验证（Windows 用 g++，编译参数固定）：编译 `g++ -O2 -std=c++14 -static -o <exe> <source>`；
-   std 跑样例与题面/附件一致；小数据随机 ≥1 万轮对拍（std vs brute），发现反例 → 修复 → 固化进 data/，
-   对拍数据必须满足题面全部约束（越界 UB 会产生假分歧）；可用
+   std 跑样例与题面/附件一致；`python generator/validate_data.py <题目目录>` 必须全部合法，
+   提示没有取到的上下界要补数据，确实取不到时在校验程序的变量名前或后加 `~`；
+   `python generator/stress_test.py <题目目录>` 对拍 1 万轮（std vs brute），发现反例 → 修复 → 固化进 data/，
+   错解用 `--source wrong_x.cpp` 寻找击杀数据。反例存在 `stress/`，不会自动进入 data/；可用
    `python generator/local_judge.py <题目目录> --source std/std.cpp` 逐点验证；
    击杀矩阵全绿，`FAIL` 一律视为题目基础设施错误，修复而非绕行。
 4. **题面-生成器一致性（以题面规定为准）**：测试点表格点数（如 20/25 点）与每档数据范围，
@@ -173,18 +181,26 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 1. 发题：`python hydro-bridge/publish_problem.py --problem-dir <题目目录> --base <实例> --user <账号> --hidden --dry-run`，
    用户确认计划后去掉 `--dry-run` 执行。凭据由用户写入环境变量 `HYDRO_PASSWORD` 或 `HYDRO_COOKIE`，不要写进聊天或命令行。
-   输出中的 docId 用于建比赛。
-2. 建比赛：`python hydro-bridge/manage_contest.py contest-create ... --rule oi --pids ...`；
-   加选手 / 建团队：`contest-add-users` / `group-update`。
+2. 建比赛：`python hydro-bridge/publish_contest.py --base <实例> --user <账号> --title <标题> --start <YYYY-MM-DDTHH:MM> --duration <小时> --rule oi --pids <编号>... --dry-run`，
+   用户确认计划后去掉 `--dry-run` 执行；加选手 / 建团队：`manage_contest.py contest-add-users` / `group-update`。
 
 ## HOJ（HimitZH/HOJ）
 
 1. 导入题目包：`python hoj-bridge/publish_problem.py --base <实例> --user <账号> --problem-dir <题目目录>`，凭据用环境变量 `HOJ_PASSWORD` 或 `HOJ_TOKEN`；
    或 `--zip <HOJ包.zip>`；`--direct` 走 admin API 直传（需 problem_admin/admin）。
-2. 完整管理：`python hoj-bridge/manage_hoj.py --help`，子命令覆盖题目、比赛、训练、用户、团队、公告、标签、重判、系统信息。
-3. 发布后告知用户到网页核对：测试点/分数表、特殊/交互程序、file IO、题面渲染、隐藏状态。
+2. 建比赛：`python hoj-bridge/publish_contest.py`，参数与 Hydro 相同，创建后默认对选手隐藏；同样先 `--dry-run`，用户确认后再执行。
+3. 完整管理：`python hoj-bridge/manage_hoj.py --help`，子命令覆盖题目、比赛、训练、用户、团队、公告、标签、重判、系统信息。
+4. 发布后告知用户到网页核对：测试点/分数表、特殊/交互程序、file IO、题面渲染、隐藏状态。
 
-用户也可以在管理面板中自行发布：「OJ」页填写凭据并检查登录，「题目」页先预演再确认发布。
+## SyncOJ
+
+1. 列出场次：`python syncoj-bridge/publish_problem.py --base <地址，管理端口默认 8000> --list-contests`，请用户选定目标场次。
+   访问令牌由用户在 SyncOJ 后台签发并写入环境变量 `SYNCOJ_TOKEN`；提示服务器版本太旧时，改为构建 SyncOJ 题目包并请用户手动导入。
+2. 预演：`... --contest <场次 id> --problem-dir <题目目录>... --dry-run`，把计划给用户看，确认后去掉 `--dry-run` 执行。
+3. 脚本因场次已有同名题目或场次正在进行而停止时，说明后果并得到用户明确同意，才能加 `--allow-overwrite` 或 `--allow-running`。
+4. SyncOJ 不保存题面、样例与附件，提醒用户另行分发。
+
+用户也可以在管理面板中自行发布：「OJ」页填写凭据并检查登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
 
 # 9. 管理面板与工具
 
@@ -202,7 +218,7 @@ DeepSeek Harness 的会话工具只有 `oiwb_status`，其余操作使用脚本�
 
 面板六个标签页：**总览** 显示工作台根目录、插件版本、题目数与
 `oi-workbench` 技能注册状态；**题目** 扫描含 `spec.json` 的题目目录，提供检查、构建（Hydro、HOJ 与其他七种 OJ）、
-本地评测、发布与打开目录，并显示每道题的出题进度；**OJ** 管理 Hydro/HOJ 档案（`id`/`kind`/`name`/`base`/`user`/`credentialEnv`）、凭据、连接测试与登录检查；
+本地评测、一键验题、数据校验、自动对拍、发布与打开目录，并显示每道题的出题进度；**OJ** 管理 Hydro/HOJ/SyncOJ 档案（`id`/`kind`/`name`/`base`/`user`/`credentialEnv`）、凭据、连接测试与登录检查；
 **比赛** 保存比赛计划并一键构建；**环境** 把技能与 MCP 服务接入各个 agent；**帮助** 给出用法与安全边界。
 
 面板、工具与脚本一一对应（路径相对本技能目录）：
@@ -213,9 +229,12 @@ DeepSeek Harness 的会话工具只有 `oiwb_status`，其余操作使用脚本�
 | 构建 Hydro | `oiwb_build` | `python generator/build_package.py <题目目录> --out <ID>.zip` |
 | 构建 HOJ | `oiwb_build` | `python generator/build_hoj_package.py <题目目录> --out <ID>-hoj.zip` |
 | 构建其他 OJ | `oiwb_build` | `python generator/build_oj_package.py <题目目录> --target <OJ> --out <ID>-<OJ>.zip` |
+| 数据校验 | `oiwb_validate` | `python generator/validate_data.py <题目目录>` |
+| 自动对拍 | `oiwb_stress` | `python generator/stress_test.py <题目目录> [--source <源码>] [--rounds <轮数>]` |
 | 本地评测 | `oiwb_judge` | `python generator/local_judge.py <题目目录> --source std/std.cpp --time <ms>` |
+| 一键验题 | `oiwb_verify` | `python generator/verify_solutions.py <题目目录>` |
 | OJ 连接测试 | `oiwb_oj_test` | 对档案 `base` 做 HTTP 可达性探测（只回显状态码与耗时，不发送凭据） |
-| 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`） |
+| 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`，SyncOJ 用 `syncoj-bridge/`） |
 | 发布 | 无 | 见第 8 节；面板必须先预演 |
 | 保存比赛计划 | `oiwb_contest_save` | 无 |
 | 比赛一键构建 | `oiwb_contest_build` | `python generator/build_contest.py --contest <标题> --problems <题目列表> --out dist/<id>` |
@@ -231,7 +250,7 @@ DeepSeek Harness 的会话工具只有 `oiwb_status`，其余操作使用脚本�
 
 - 知识点锁定记录在题卡，无超纲；难度系数 ≤ 目标级别上限（【10】仅 CTS）。
 - 测试点表格与题面、生成器、评测配置三方一致，总分 100；击杀矩阵全绿（wrong 全部按预期击杀，
-  std/brute 对拍无分歧）；题面零做法提示，大样例以附件 zip 提供并在题面引用。
+  std/brute 对拍无分歧，数据校验全部合法）；题面零做法提示，大样例以附件 zip 提供并在题面引用。
 - 题目包 `verify_package.py` / `verify_hoj_package.py` 全绿；完整样例 zip 平铺 1/2/3、
   PDF 整卷 / Lemon 数据按需导出；（有实例时）题目已发布到 Hydro/HOJ，比赛已创建，链接已给出。
 

@@ -11,7 +11,9 @@
  *
  * @module @muyangplus/oi-workbench/client/api
  */
-import type { ActionOutcome, PublishJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, ProblemStatement, PublishJob, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+/** Stylesheet of the formulas in a rendered statement. */
+export declare const KATEX_STYLESHEET = "/oi-workbench/api/katex/katex.css";
 /** Readable success/failure result; never throws. */
 export type ApiResult<T> = {
     readonly ok: true;
@@ -25,8 +27,12 @@ export type ApiResult<T> = {
  * @returns the state, or a readable error string.
  */
 export declare function fetchState(): Promise<ApiResult<WorkbenchState>>;
+/** Read the rendered statement of one problem. */
+export declare function fetchStatement(dir: string): Promise<ApiResult<ProblemStatement>>;
 /** Read the running or most recent publication. */
 export declare function fetchPublishJob(): Promise<ApiResult<PublishJob | null>>;
+/** Read the running or most recent verification of each problem. */
+export declare function fetchVerifyJobs(): Promise<ApiResult<readonly VerifyJob[]>>;
 /**
  * Ask the host to perform one action.
  * @param action - contract action payload.

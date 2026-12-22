@@ -27,6 +27,7 @@ max-number/
 ├── sample/           # 题面样例
 ├── std/std.cpp       # 标程
 ├── brute.cpp         # 暴力对拍程序
+├── validator.cpp     # 数据校验程序
 ├── generator/gen.py  # 数据生成器
 └── VERIFICATION.md   # 验证记录
 ```

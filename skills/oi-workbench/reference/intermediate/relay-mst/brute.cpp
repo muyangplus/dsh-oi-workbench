@@ -29,30 +29,22 @@ int main() {
                 g[i][n + j] = g[n + j][i] = min(g[i][n + j], b[j][i]);
             }
         }
+        // 选中的中继站必须全部连上，建设费用固定，因此剩下的是一次普通的 Prim。
         vector<char> used(N, 0);
+        for (int j = 0; j < k; ++j) if (!(mask >> j & 1)) used[n + j] = 1;
         vector<long long> dis(N, INF);
-        vector<int> deg(N, 0);
         dis[0] = 0;
         long long cost = 0;
-        for (int it = 0; it < n; ++it) {
+        for (int j = 0; j < k; ++j) if (mask >> j & 1) cost += c[j];
+        for (int it = 0; it < n + __builtin_popcount(mask); ++it) {
             int u = -1;
             for (int i = 0; i < N; ++i)
                 if (!used[i] && (u == -1 || dis[i] < dis[u])) u = i;
-            if (u == -1) break;
             used[u] = 1;
             cost += dis[u];
             for (int v = 0; v < N; ++v)
-                if (!used[v] && g[u][v] < dis[v]) {
-                    dis[v] = g[u][v];
-                }
+                if (!used[v]) dis[v] = min(dis[v], g[u][v]);
         }
-        bool ok = true;
-        for (int i = 0; i < n; ++i) if (!used[i]) ok = false;
-        if (!ok) continue;
-        // add activation cost for relays with at least one incident chosen edge in Prim tree
-        // Reconstruct by checking if any city-relay edge is used in the tree is complex;
-        // approximate: if a relay is connected, it is in used set.
-        for (int j = 0; j < k; ++j) if ((mask >> j & 1) && used[n + j]) cost += c[j];
         ans = min(ans, cost);
     }
     cout << ans << '\n';

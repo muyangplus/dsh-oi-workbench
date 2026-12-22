@@ -36,21 +36,23 @@
 
 - 边界：n=1、n=2（×2）
 - 极限：n=1e5 随机/单调/交替/大值
-- 定向击杀（int 溢出）：#16 #19 #21 #23 #25
+- 定向击杀（int 溢出）：#7 #12-16 #19 #21-25
 - 特殊性质档：A 档 6 点（全相等，含 1e9 大值击杀）、B 档 3 点（两两不同）
 
-## 击杀矩阵（实测，Windows g++ 14.2, O2）
+## 击杀矩阵
+
+由 `python generator/verify_solutions.py examples/demo` 核对，预期结果写在 `spec.json` 的 `solutions` 中。
 
 | 程序 | 类型 | 预期 | 实测 |
 |---|---|---|---|
-| std.cpp（堆） | 正解 | 25/25 AC，最坏 ≤ TL/3 | 25/25 AC；#22 = 214ms（TL=1000ms）✓ |
-| brute.cpp（每轮排序） | 暴力 | 1-5 AC | 1-5 全 AC ✓ |
-| wrong_scan.cpp（O(n²) 扫描） | 复杂度层错解 | 1-17 AC（68 分），18-25 TLE | 1-17 全 AC ✓；#22 = 14.1s → TLE ✓ |
-| wrong_int.cpp（int 累加） | 实现层错解 | 大答案点 WA，小数据 AC | #16/#19/#21/#23/#25 WA ✓；1-5 全 AC ✓ |
+| std.cpp（堆） | 正解 | 25/25 AC，最坏 ≤ TL/3 | 25/25 AC，最慢不超过时限的三分之一 ✓ |
+| brute.cpp（每轮排序） | 暴力 | 1-17 AC（68 分），18-25 TLE | 1-17 全 AC，18-25 TLE ✓ |
+| wrong_scan.cpp（O(n²) 扫描） | 复杂度层错解 | 1-17 AC（68 分），18-25 TLE | 1-17 全 AC，18-25 TLE ✓ |
+| wrong_int.cpp（int 累加） | 实现层错解 | 大答案点 WA，小数据 AC | 7、12-16、19、21-25 WA ✓，其余 AC ✓ |
 
 ## 对拍与复现
 
-- std vs brute：1-5 全部一致；生成器固定 seed，25 点全量可复现
+- std vs brute：1-17 全部一致；生成器固定 seed，25 点全量可复现
 - 生成器 `generator/gen_fruit.py` 按档位参数生成，特殊性质可精确制造
 
 ## 打包

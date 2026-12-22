@@ -8,7 +8,7 @@
 |---|---|---|
 | Hydro | 支持 | 面板或脚本 |
 | HOJ | 支持 | 面板或脚本 |
-| SyncOJ | 支持，原生格式 | 在 SyncOJ 后台手动导入 |
+| SyncOJ | 支持，原生格式 | 面板或脚本，也可以在 SyncOJ 后台手动导入 |
 | HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ | 支持，有功能差异 | 在 OJ 网页上手动导入 |
 
 后六种 OJ 对题面、分值、捆绑测试点、checker 与交互题的支持各不相同，
@@ -48,7 +48,7 @@ python <技能目录>/generator/build_oj_package.py apple --target syncoj --out 
 python <技能目录>/generator/build_oj_package.py apple pear plum --target syncoj --out contest-syncoj.zip
 ```
 
-在 SyncOJ 后台的比赛中导入这个 zip，格式会自动识别。传统题需要 SyncOJ 0.2.0 或更高版本；
+发布方法见[发布到 SyncOJ](#发布到-syncoj)。也可以在 SyncOJ 后台的比赛中导入这个 zip，格式会自动识别。传统题需要 SyncOJ 0.2.0 或更高版本；
 交互题、函数交互题、提交答案题与非默认的比较方式需要 0.5.0 或更高版本，打包时会给出提示。
 各项设置的对应关系见[生成器说明](../skills/oi-workbench/generator/README.md#syncoj)。
 
@@ -86,11 +86,60 @@ python <技能目录>/hoj-bridge/publish_problem.py --problem-dir apple \
 - 没有 root 权限时加 `--direct`，需要题目管理员或管理员权限。`--hidden` 只在这种方式下有效。
 - 已有网页 Token 时，设置 `HOJ_TOKEN` 即可，不需要账号与密码。
 
+## 创建比赛
+
+题目发布之后，可以在面板的「比赛」页创建比赛，或直接运行脚本。Hydro 与 HOJ 各有一个同名脚本，参数相同：
+
+```bash
+# 先预演，确认后去掉 --dry-run
+python <技能目录>/hydro-bridge/publish_contest.py \
+    --base https://hydro.example.com --user 账号 \
+    --title 模拟赛 --start 2026-03-01T08:30 --duration 3.5 --rule oi \
+    --pids T1 T2 T3 --dry-run
+```
+
+- 有一道题在 OJ 上找不到时，不会创建比赛。
+- 赛制：Hydro 支持 `oi`、`ioi`、`acm` 等，HOJ 支持 `oi` 与 `acm`。
+- 开始时间：Hydro 按账号设置的时区理解，HOJ 按运行脚本的电脑的时区理解。
+- HOJ 比赛创建后默认对选手隐藏，核对后在后台打开。Hydro 比赛创建后会出现在比赛列表中。
+- 加题中途失败时，已创建的比赛会留在 OJ 上，错误信息中有它的编号，请到网页补齐，不要直接重试。
+
+## 发布到 SyncOJ
+
+准备工作在 SyncOJ 后台进行：
+
+1. 新建场次，SyncOJ 的题目属于一个场次；
+2. 在「评测」→「题目」卡片 →「访问令牌」→「签发」中填写名称、场次与有效期。令牌只显示一次。
+
+访问令牌从 SyncOJ 0.6.0 的下一个版本开始提供。服务器版本太旧时，发布会停止并提示升级，此时可以手动导入题目包。
+
+然后在面板中：
+
+1. 在「OJ」页新增 SyncOJ 连接，地址用管理端口（默认 8000），再点击「填写凭据」填入访问令牌；
+2. 在「题目」页发布一道题，或在「比赛」页发布整场，点击「读取场次」后选择目标场次；
+3. 点击「预演」，核对题目标识、测试点数与总分，再确认发布。
+
+场次中已有同名题目，或场次正在进行时，要分别勾选确认。覆盖会替换原来的数据与评测设置。
+
+也可以使用脚本：
+
+```bash
+export SYNCOJ_TOKEN='syncoj_……'
+python <技能目录>/syncoj-bridge/publish_problem.py --base http://192.168.1.10:8000 --list-contests
+python <技能目录>/syncoj-bridge/publish_problem.py --base http://192.168.1.10:8000 \
+    --contest 3 --problem-dir apple pear --dry-run
+```
+
+- 预演会上传题目包，SyncOJ 只暂存文件，不改动场次。
+- 一次发布的题目全部写入，或全部不写入。
+- SyncOJ 默认使用 HTTP，令牌以明文传输，只在可信的内网中使用，并给令牌限定场次与较短的有效期。
+- SyncOJ 不保存题面、样例与附件，请另行分发。
+
 ## 管理比赛与团队
 
 | OJ | 脚本 | 说明 |
 |---|---|---|
-| Hydro | `hydro-bridge/manage_contest.py` | 创建比赛、添加选手、管理团队，见 [Hydro 对接](../skills/oi-workbench/hydro-bridge/README.md) |
+| Hydro | `hydro-bridge/manage_contest.py` | 添加选手、管理团队，也可以创建带更多选项的比赛，见 [Hydro 对接](../skills/oi-workbench/hydro-bridge/README.md) |
 | HOJ | `hoj-bridge/manage_hoj.py` | 题目、比赛、训练、用户、团队、公告、标签与重判，见 [HOJ 对接](../skills/oi-workbench/hoj-bridge/README.md) |
 
 加 `--help` 查看子命令。
