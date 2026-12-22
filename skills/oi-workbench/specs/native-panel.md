@@ -7,17 +7,18 @@
 
 - 安装插件并重启 DSH 后，Web GUI 侧边栏出现「OI 工作台」，点击打开原生主面板。
 - 没有 DSH 时运行 `oiwb panel [--root <目录>] [--port <端口>] [--no-open]`，在浏览器中打开。
-- 六个标签页：总览 / 题目 / OJ / 比赛 / 环境 / 帮助。
+- 七个标签页：总览 / 题目 / OJ / 比赛 / 环境 / 更新 / 帮助。
 - 题目与比赛操作只访问工作台 root（默认当前工作目录；DSH 用插件配置 `rootDir`，独立面板用 `--root` 指定）。
   root 之外只写两处固定位置：系统数据目录 `~/.oi-workbench/`，以及「环境」页接入 agent 时的技能目录与 MCP 配置。
 
 | 标签页 | 展示 | 动作 |
 |---|---|---|
-| 总览 | 工作台根目录、插件版本、题目数、`oi-workbench` 技能是否注册 | 刷新状态 |
-| 题目 | root 下所有含 `spec.json` 的题目目录与徽标 | 检查、构建（Hydro、HOJ 与其他六种 OJ）、本地评测、打开目录、发布（先预演再确认） |
+| 总览 | 整体进度、各阶段完成情况、接下来要处理的题目、比赛、OJ 凭据与 agent 接入状态、工作台根目录与版本；`oi-workbench` 技能未注册时给出提示 | 打开题目、构建整场 |
+| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的下一步、各阶段状态与命令输出 | 检查、构建（Hydro、HOJ 与其他六种 OJ）、本地评测、打开目录、发布（先预演再确认） |
 | OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、填写凭据、登录检查 |
 | 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、一键构建 |
 | 环境 | 各 agent 的技能与 MCP 接入状态、是否可更新 | 接入、更新、卸载，范围可选当前用户或当前工作台目录 |
+| 更新 | 当前与最新版本、各版本的更新日志、最近一次更新 | 检查更新、安装更新、开关自动检查与自动安装、选择更新来源、GitHub 镜像与代理 |
 | 帮助 | 环境要求、按钮与命令对照、安全边界 | 无 |
 
 ## 2. 题目发现规则
@@ -63,6 +64,7 @@
 | `contests` | ContestEntry[] | 比赛计划：`id`、`title`、`problems`、`updatedAt` |
 | `host` | `dsh` / `standalone` | 面板由谁提供 |
 | `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`native` 是通过 agent 自带插件或扩展安装的版本 |
+| `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
 
 ### 3.2 GET /oi-workbench/api/problems
 
@@ -96,6 +98,9 @@
 | `contest-build` | `id` | 一键构建比赛交付物 | `python generator/build_contest.py --contest <title> --problems <列表> --out dist/<id>` |
 | `env-install` | `agent`、`scope=user/project` | 接入或更新一个 agent | `oiwb install --agent <agent>` |
 | `env-uninstall` | `agent`、`scope` | 断开一个 agent | `oiwb uninstall --agent <agent>` |
+| `update-check` | 无 | 检查更新并取得更新日志 | `oiwb update --check` |
+| `update-install` | 无 | 安装检查到的新版本 | `oiwb update` |
+| `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `oiwb config` |
 
 响应为 `ActionOutcome`：
 
@@ -127,6 +132,7 @@
 - **DeepSeek Harness 面板的访问控制**：0.2.3 起由平台要求登录并校验 `Host`；更早的平台没有登录，插件只接受用 IP 地址或 localhost 访问的请求。
 - **独立面板的访问控制**：只监听 `127.0.0.1`；首次打开用启动时随机生成的令牌换取会话 Cookie；校验 `Host`，写请求必须同源。
 - **环境接入**：只更新或删除本系统写入的内容；来源不明的同名内容与无法解析的配置文件不改动。
+- **自动更新**：默认开启，经 npm 从所选的源安装正式版，只更新本系统写入的内容、npm 全局安装与从 npm 安装的 DSH 插件；来源与代理地址不接受账号密码。
 - **无隐式发布**：发布必须由用户在面板中先预演、再确认，默认对选手隐藏；同一时间只进行一次发布，完成后仍需到网页核对。
   MCP 服务不提供发布工具。比赛仍按 SKILL.md §8 在命令行创建。
 
@@ -138,8 +144,8 @@
 
 ## 7. 人工验收清单
 
-- [ ] 侧边栏出现「OI 工作台」，六个标签页可切换。
-- [ ] 总览显示 root、插件版本、题目数与 skill 注册状态。
+- [ ] 侧边栏出现「OI 工作台」，七个标签页可切换。
+- [ ] 总览显示 root、插件版本、题目数与整体进度；skill 未注册时有提示。
 - [ ] 至少一道题出现在题目页，检查与构建返回可读日志。
 - [ ] 本地评测按指定时限跑通 std，输出逐点结果。
 - [ ] 保存 Hydro/HOJ 档案后刷新可见；连接测试对不可达实例给出可读原因（HTTP 状态码或网络错误）。

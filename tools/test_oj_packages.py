@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-test_oj_packages.py —— HUSTOJ / QDUOJ / 洛谷 / UOJ / DOMjudge / DMOJ 打包测试（标准库 + g++）。
+test_oj_packages.py —— Hydro / HOJ / LemonLime 与 SyncOJ / HUSTOJ / QDUOJ / 洛谷 / UOJ / DOMjudge / DMOJ 打包测试（标准库 + g++）。
 
 除了检查包内配置，还按各 OJ 的调用约定真实编译并运行转换后的 checker 与 interactor。
 """
 
+import hashlib
 import io
 import json
 import os
@@ -250,6 +251,170 @@ class PackageTest(unittest.TestCase):
         for reply, code in ((b"6\n", 42), (b"5\n", 43)):
             run = subprocess.run([program, self.root / "in", self.root / "ans", self.root], input=reply, capture_output=True)
             self.assertEqual((run.returncode, run.stdout), (code, b"5\n"), run.stderr)
+
+    # ---------- SyncOJ 原生格式 ----------
+
+    def syncoj(self, pdir):
+        """返回 (清单版本, 题目, 数据包配置, 数据包文件, 提示)。"""
+        files, notes = self.build(pdir, "syncoj")
+        manifest = json.loads(files["syncoj-problems.json"])
+        entry = manifest["problems"][0]
+        content = files[entry["testdata"]["path"]]
+        self.assertEqual(hashlib.sha256(content).hexdigest(), entry["testdata"]["sha256"])
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            data = {name: archive.read(name) for name in archive.namelist()}
+        return manifest["version"], entry, json.loads(data["config.json"]), data, " ".join(notes)
+
+    def test_syncoj_traditional(self):
+        version, entry, config, data, notes = self.syncoj(self.mixed_subtasks())
+        self.assertEqual((version, entry["ident"], entry["io_mode"], entry["time_limit_ms"], entry["memory_limit_mb"]),
+                         (1, "sum", "stdio", 1500, 256))
+        self.assertEqual(config, {"cases": [{"name": "1", "score": 21}, {"name": "2", "score": 20}],
+                                  "subtasks": [{"score": 59, "cases": ["3", "4", "5"]}]})
+        self.assertEqual(data["5.ans"], b"6\n")
+        self.assertIn("依赖", notes)
+        self.assertIn("0.2.0", notes)
+        acm = self.syncoj(self.problem(count=5, type="acm"))[2]
+        self.assertEqual(acm["subtasks"], [{"score": 100, "cases": ["1", "2", "3", "4", "5"]}])
+
+    def test_syncoj_file_io_and_checker(self):
+        pdir = self.problem(io={"type": "file", "input": "a.in", "output": "b.out"}, judge={"spj": True, "checker": "chk.cpp"},
+                            compile={"cpp": "-O2 -std=c++17"}, files={"data/chk.cpp": CHECKER, "data/util.h": "\n"})
+        version, entry, config, data, _ = self.syncoj(pdir)
+        self.assertEqual((version, entry["ident"], entry["io_mode"], entry["input_file"], entry["output_file"], entry["compile_flags"]),
+                         (1, "a", "file", "a.in", "b.out", "-O2 -std=c++17"))
+        self.assertEqual((config["checker"], config["testlib"]), ("checker.cpp", "bundled"))
+        self.assertTrue({"checker.cpp", "testlib.h", "util.h"} <= set(data))
+
+    def test_syncoj_newer_features(self):
+        grader = {"data/grader.cpp": '#include "sum.h"\nint main() {}\n', "data/sum.h": "int add(int, int);\n"}
+        for judge, files, kind in (({"type": "interactive", "interactor": "it.cpp"}, {"data/it.cpp": INTERACTOR}, "interactive"),
+                                   ({"type": "grader"}, grader, "grader"), ({"type": "answer_only"}, {}, "answer_only")):
+            with self.subTest(kind):
+                pdir = self.problem(judge=judge, files=files)
+                version, entry, config, data, notes = self.syncoj(pdir)
+                self.assertEqual((version, entry["problem_type"], config["type"]), (2, kind, kind))
+                self.assertIn("0.5.0", notes)
+                if kind != "interactive":
+                    self.refuse(pdir, "uoj", "SyncOJ")
+        self.assertIsNone(entry["time_limit_ms"])
+        version, entry, _, _, _ = self.syncoj(self.problem(judge={"compare": "strict"}))
+        self.assertEqual((version, entry["compare_mode"]), (2, "strict"))
+        self.refuse(self.problem(judge={"compare": "loose"}), "syncoj", "judge.compare")
+
+    def test_syncoj_refusals_and_contest(self):
+        self.refuse(self.problem(io={"type": "file", "input": "in.txt", "output": "a.out"}), "syncoj", "in.txt")
+        self.refuse(self.problem(compile={"cpp": "-O2 -Wl,--stack=1"}), "syncoj", "编译参数")
+        self.refuse(self.problem(time="90s"), "syncoj", "时限")
+        out = self.root / "contest.zip"
+        self.script("build_oj_package.py", self.problem(), DEMO, "--target", "syncoj", "--out", out)
+        with zipfile.ZipFile(out) as archive:
+            idents = [p["ident"] for p in json.loads(archive.read("syncoj-problems.json"))["problems"]]
+        self.assertEqual(idents, ["sum", "demo"])
+        with self.assertRaisesRegex(oj_targets.PackageError, "重复"):
+            oj_targets.build_syncoj_contest([str(DEMO), str(DEMO)])
+
+    def test_local_judge_grader_and_compare(self):
+        grader = '#include <cstdio>\n#include "sum.h"\nint main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", add(a, b)); }\n'
+        pdir = self.problem(judge={"type": "grader"}, files={"data/grader.cpp": grader, "data/sum.h": "int add(int, int);\n",
+                            "std/std.cpp": '#include "sum.h"\nint add(int a, int b) { return a + b; }\n'})
+        self.assertIn("100/100", self.script("local_judge.py", pdir))
+        program = '#include <cstdio>\nint main() { int a, b; scanf("%d%d", &a, &b); printf("%d \\n", a + b); }\n'
+        for compare, score in (("both", "100/100"), ("strict", "0/100")):
+            pdir = self.problem(judge={"compare": compare}, files={"std/std.cpp": program})
+            self.assertIn("[result] " + score, self.script("local_judge.py", pdir))
+
+    # ---------- Hydro、HOJ 与 LemonLime ----------
+
+    def script(self, name, *args):
+        run = subprocess.run([sys.executable, str(GEN / name), *map(str, args)], capture_output=True, text=True,
+                             encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return run.stdout
+
+    def packed(self, pdir, kind):
+        out = self.root / (kind + ".zip")
+        self.script("build_%s.py" % kind, pdir, "--out", out)
+        self.script("verify_%s.py" % kind, out)
+        with zipfile.ZipFile(out) as archive:
+            return {name: archive.read(name).decode() for name in archive.namelist()}
+
+    def hydro(self, pdir):
+        return self.packed(pdir, "package")["testdata/config.yaml"].splitlines()
+
+    def hoj(self, pdir):
+        return json.loads(self.packed(pdir, "hoj_package")["problem_P7.json"])
+
+    def lemon(self, *problems):
+        """导出整场比赛，返回 (题目列表, 数据目录, 输出)。"""
+        log = self.script("export_lemon.py", "--contest", "C", "--no-zip", "--force-cdf", "--out", self.root, "--problems", *problems)
+        path = self.root / "C" / "C.cdf"
+        return json.loads(path.read_text(encoding="utf-8"))["tasks"] if path.exists() else [], self.root / "C" / "data", log
+
+    def mixed_subtasks(self):
+        return self.problem(count=5, subtasks=[
+            {"score": 41, "type": "sum", "cases": self.cases(1, 2)},
+            {"score": 59, "if": [1], "cases": self.cases(3, 5)},
+        ])
+
+    def test_hydro_file_io_uses_filename(self):
+        lines = self.hydro(self.problem(io={"type": "file", "input": "a.in", "output": "a.out"}))
+        self.assertIn("filename: a", lines)
+        self.assertNotIn("inputFile", "".join(lines))
+        pdir = self.problem(io={"type": "file", "input": "a.in", "output": "b.out"})
+        run = subprocess.run([sys.executable, str(GEN / "build_package.py"), str(pdir), "--check"], capture_output=True)
+        self.assertNotEqual(run.returncode, 0)
+
+    def test_hydro_subtask_types(self):
+        types = [line.strip() for line in self.hydro(self.mixed_subtasks()) if "type:" in line]
+        self.assertEqual(types, ["type: sum", "type: min"])
+        lines = self.hydro(self.problem(type="acm"))
+        self.assertEqual([line.strip() for line in lines if "type:" in line or "score:" in line],
+                         ["score: 100", "score: 100", "type: min"])
+
+    def test_hoj_scores_follow_its_group_rules(self):
+        average = self.hoj(self.problem(judgeCaseMode="subtask_average", subtasks=[
+            {"score": 30, "cases": self.cases(1, 2)}, {"score": 70, "cases": self.cases(3, 4)}]))
+        self.assertEqual(average["problem"]["judgeCaseMode"], "subtask_average")
+        self.assertEqual([c["score"] for c in average["samples"]], [30, 30, 70, 70])
+        payload = self.hoj(self.mixed_subtasks())
+        self.assertEqual(payload["problem"]["judgeCaseMode"], "subtask_lowest")
+        self.assertEqual([(c["score"], c["groupNum"]) for c in payload["samples"]],
+                         [(21, 1), (20, 2), (59, 3), (59, 3), (59, 3)])
+        self.assertEqual(payload["problem"]["ioScore"], 100)
+
+    def test_hoj_interactor_source(self):
+        pdir = self.problem(judge={"type": "interactive", "interactor": "it.cpp"}, files={"data/it.cpp": INTERACTOR})
+        payload = self.hoj(pdir)
+        self.assertEqual((payload["judgeMode"], payload["problem"]["spjCode"]), ("interactive", INTERACTOR))
+
+    def test_lemon_scores_and_io(self):
+        scores = [10, 20, 30, 40]
+        task = self.lemon(self.problem(cases=[{**c, "score": s} for c, s in zip(self.cases(1, 4), scores)]))[0][0]
+        self.assertEqual([c["fullScore"] for c in task["testCases"]], scores)
+        self.assertTrue(task["standardInputCheck"] and task["standardOutputCheck"])
+        task = self.lemon(self.problem(io={"type": "file", "input": "a.in", "output": "a.out"}))[0][0]
+        self.assertFalse(task["standardInputCheck"] or task["standardOutputCheck"])
+        self.assertEqual((task["inputFileName"], task["outputFileName"]), ("a.in", "a.out"))
+
+    def test_lemon_subtasks(self):
+        tasks, data, log = self.lemon(self.mixed_subtasks())
+        self.assertEqual([(c["fullScore"], len(c["inputFiles"])) for c in tasks[0]["testCases"]], [(21, 1), (20, 1), (59, 3)])
+        self.assertEqual((data / "sum" / "sum5.in").read_text(), "5 1\n")
+        self.assertIn("依赖", log)
+
+    def test_lemon_checker_and_interactive(self):
+        tasks, data, _ = self.lemon(self.problem(judge={"spj": True, "checker": "chk.cpp"}, files={"data/chk.cpp": CHECKER}))
+        self.assertEqual((tasks[0]["comparisonMode"], (data / "sum" / "chk.cpp").read_text()), (5, CHECKER))
+        self.assertTrue((data / tasks[0]["specialJudge"]).is_file())
+        pdir = self.problem(judge={"type": "interactive", "interactor": "it.cpp"}, files={"data/it.cpp": INTERACTOR})
+        tasks, _, log = self.lemon(pdir, DEMO)
+        self.assertEqual([task["sourceFileName"] for task in tasks], ["demo"])
+        self.assertIn("未导出 sum", log)
+        for name in ("grader.cpp", "interact.h"):
+            (pdir / "data" / name).write_text("int add(int, int);\n")
+        task = self.lemon(pdir)[0][0]
+        self.assertEqual((task["taskType"], task["grader"]), (2, "sum/__grader.cpp"))
 
 
 if __name__ == "__main__":

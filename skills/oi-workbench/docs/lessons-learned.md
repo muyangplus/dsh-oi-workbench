@@ -46,8 +46,8 @@
 - Lemon 导出：
   - 交互题 `.cdf` 中 `taskType=2`，`specialJudge` 指向 grader；
   - SPJ 题 `.cdf` 中 `specialJudge` 指向**编译后的可执行文件**（如 `data/<题目>/checker.exe`）；
-  - LemonLime SPJ 必须使用 `registerLemonChecker()` 或手写 6 参数接口，不能直接放 `.cpp`；
-  - 导出时需把 checker/interactor 复制到 `data/<题目>/` 下，并编译 `checker_lemon.cpp` 为 `checker.exe`。
+  - 普通 testlib checker 直接可用（`comparisonMode=5`），导出时自动编译；
+  - `data/checker_lemon.cpp` 存在时优先使用，它须用 `registerLemonChecker()` 或手写 6 参数接口（`comparisonMode=4`）。
 - **LemonLime 交互题（NOI 风格）**：
   - 必须提供 `interact.h`、`__grader.cpp`、`std_lemon.cpp`；
   - `.cdf` 中设置：
@@ -60,7 +60,7 @@
   - 文件 IO 配置：`inputFileName="interact.in"`，`outputFileName="interact.out"`；
   - grader 必须读取 `interact.in`，并且**必须创建 `interact.out`**（即使为空），否则 LemonLime 报“无法打开选手输出文件”。
 - **LemonLime SPJ**：
-  - `.cdf` 中 `comparisonMode` 必须设为 `4`（自定义校验器模式），否则 Lemon 会按逐行比较而不是调用 checker。
+  - `.cdf` 中 `comparisonMode` 为 `4`（Lemon 参数约定）或 `5`（testlib 参数约定）时才会调用 checker，两者不能混用。
 
 ## 4. 本地交互测试
 

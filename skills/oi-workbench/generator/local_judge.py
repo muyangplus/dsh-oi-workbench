@@ -44,7 +44,7 @@ DEFAULT_TIME_MS = 1000
 DEFAULT_MEMORY_MB = 512
 
 try:
-    from spec_support import resolve_io, resolve_judge, resolve_mode
+    from spec_support import grader_path, resolve_io, resolve_judge, resolve_mode
 except ImportError:  # 兜底：在被以非规则方式调用时也能工作
     def resolve_io(spec):
         io = spec.get("io") or {}
@@ -65,6 +65,9 @@ except ImportError:  # 兜底：在被以非规则方式调用时也能工作
             judge["spj"] = True
         return {"type": jtype, "spj": bool(judge.get("spj")),
                 "checker": judge.get("checker"), "interactor": judge.get("interactor")}
+
+    def grader_path(pdir, judge):
+        return None
 
     def resolve_mode(spec):
         mode = (spec.get("judge") or {}).get("mode")
@@ -105,10 +108,12 @@ def parse_memory_mb(value):
     return int(float(s))
 
 
-def normalize_output(s):
-    """OI 全文比较：过滤行末空格及文末换行。"""
-    lines = [line.rstrip() for line in s.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
-    while lines and lines[-1] == "":
+def normalize_output(s, compare="both"):
+    """OI 全文比较：默认过滤行末空格及文末换行，compare 取值见 spec_support.py。"""
+    lines = s.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if compare in ("both", "trailing_spaces"):
+        lines = [line.rstrip() for line in lines]
+    while compare in ("both", "trailing_newlines") and lines and lines[-1] == "":
         lines.pop()
     return "\n".join(lines)
 
@@ -130,11 +135,11 @@ def get_score_map(pdir, cases_count):
     return scores
 
 
-def compile_source(source, out_exe, compile_flags, include_dirs=None):
+def compile_source(source, out_exe, compile_flags, include_dirs=None, extra_sources=()):
     cmd = ["g++"] + compile_flags.split()
     for d in include_dirs or []:
         cmd.append("-I" + d)
-    cmd += [source, "-o", out_exe]
+    cmd += [source, *extra_sources, "-o", out_exe]
     print("[compile] %s" % " ".join(cmd))
     return subprocess.run(cmd, capture_output=True, text=True)
 
@@ -240,22 +245,24 @@ def run_stdio(exe, in_path, timeout):
     return cp, elapsed_ms
 
 
-def run_fileio(exe, workdir, in_path, read_name, write_name, timeout):
+def run_fileio(exe, workdir, in_path, read_name, write_name, timeout, auto=False):
+    """auto 为真时标准输入输出也可用：输入同时来自 stdin，没有输出文件时取 stdout。"""
     shutil.copyfile(in_path, os.path.join(workdir, read_name))
     out_path = os.path.join(workdir, write_name)
     if os.path.exists(out_path):
         os.remove(out_path)
     st = time.perf_counter()
     try:
-        cp = subprocess.run([exe], cwd=workdir, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        with open(in_path if auto else os.devnull, "rb") as stdin:
+            cp = subprocess.run([exe], cwd=workdir, stdin=stdin,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     finally:
         elapsed_ms = (time.perf_counter() - st) * 1000
     if os.path.exists(out_path):
         with open(out_path, encoding="utf-8", errors="replace") as f:
             output = f.read()
     else:
-        output = ""
+        output = cp.stdout.decode("utf-8", "replace") if auto else ""
     return cp, elapsed_ms, output
 
 
@@ -388,6 +395,13 @@ def main():
     judge = resolve_judge(spec)
     mode = resolve_mode(spec)
     file_io = args.file_io or (None if io_mode == "standard" else (io_in, io_out))
+    grader = grader_path(pdir, judge)
+    if judge["type"] == "grader" and not grader:
+        sys.exit("函数交互题未找到 grader 源码（期望在 data/ 或 checker/）")
+    auto_io = bool(grader) and not file_io
+    if auto_io:  # grader 可能自己 freopen，也可能读标准输入
+        name = os.path.basename(os.path.abspath(pdir))
+        file_io = (name + ".in", name + ".out")
     source = os.path.join(pdir, args.source)
     if not os.path.exists(source):
         sys.exit("源代码不存在: %s" % source)
@@ -423,7 +437,8 @@ def main():
                 helpers[label] = HelperBuild(label, helper_src, helper_exe, args.compile, testlib_dir)
 
         exe = os.path.join(tmp, "program.exe" if os.name == "nt" else "program")
-        cp = compile_source(source, exe, args.compile)
+        cp = compile_source(source, exe, args.compile, [os.path.dirname(grader)] if grader else None,
+                            [grader] if grader else ())
         if cp.returncode != 0:
             print(cp.stdout)
             print(cp.stderr)
@@ -459,7 +474,7 @@ def main():
                     workdir = os.path.join(tmp, "case%d" % idx)
                     os.makedirs(workdir, exist_ok=True)
                     cp, elapsed_ms, actual_text = run_fileio(
-                        exe, workdir, in_path, file_io[0], file_io[1], timeout)
+                        exe, workdir, in_path, file_io[0], file_io[1], timeout, auto_io)
                     actual_path = os.path.join(workdir, file_io[1])
                     if not os.path.exists(actual_path):
                         with open(actual_path, "w", encoding="utf-8") as f:
@@ -512,7 +527,8 @@ def main():
                     with open(exp_path, encoding="utf-8", errors="replace") as f:
                         expected = f.read()
                     detail = "%.1fms" % elapsed_ms
-                    verdict = "AC" if normalize_output(actual_text) == normalize_output(expected) else "WA"
+                    compare = judge.get("compare") or "both"
+                    verdict = "AC" if normalize_output(actual_text, compare) == normalize_output(expected, compare) else "WA"
             except subprocess.TimeoutExpired:
                 verdict = "TLE"
                 elapsed_ms = timeout * 1000

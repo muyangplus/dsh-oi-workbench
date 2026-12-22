@@ -109,8 +109,7 @@ def build_config_yaml(spec, data_files, subtask_cases):
     lines.append(f"memory: {spec.get('memory', '256m')}")
     lines.append(f"score: 100")
     if io_mode == "file":
-        lines.append(f"inputFile: {io_in}")
-        lines.append(f"outputFile: {io_out}")
+        lines.append(f"filename: {os.path.splitext(io_in)[0]}")
 
     if judge.get("checker"):
         lines.append("checker_type: testlib")
@@ -120,6 +119,12 @@ def build_config_yaml(spec, data_files, subtask_cases):
 
     subtasks = spec.get("subtasks")
     cases = spec.get("cases")
+    default_type = "sum" if spec.get("judgeCaseMode") == "subtask_average" else "min"
+    if spec_support.resolve_mode(spec) == "acm":
+        # 全部通过才得分：合成一个捆绑的 subtask。
+        merged = [c for st in subtasks for c in st.get("cases") or []] if subtasks else (
+            cases or [{"input": f, "output": os.path.splitext(f)[0] + ".out"} for f in data_files])
+        subtasks = [{"score": 100, "type": "min", "cases": merged}]
     if subtasks:
         lines.append("subtasks:")
         for idx, st in enumerate(subtasks, 1):
@@ -127,7 +132,7 @@ def build_config_yaml(spec, data_files, subtask_cases):
             lines.append(f"  - id: {idx}")
             if score is not None:
                 lines.append(f"    score: {int(score)}")
-            lines.append(f"    type: {st.get('type', 'sum')}")
+            lines.append(f"    type: {st.get('type') or default_type}")
             deps = st.get("if") or []
             if deps:
                 lines.append(f"    if: {list(deps)}")
@@ -150,7 +155,13 @@ def build_config_yaml(spec, data_files, subtask_cases):
 
 
 def validate(spec, data_dir):
-    issues = []
+    reason = spec_support.unsupported_reason(spec)
+    issues = [reason] if reason else []
+    io_mode, io_in, io_out = spec_support.resolve_io(spec)
+    if io_mode == "file":
+        stem = os.path.splitext(io_in)[0]
+        if (io_in, io_out) != (stem + ".in", stem + ".out"):
+            issues.append("Hydro 的文件读写只支持同名的 .in 与 .out: %s / %s" % (io_in, io_out))
     judge = spec_support.resolve_judge(spec)
     if judge.get("interactor"):
         interactor = judge.get("interactor")
@@ -179,7 +190,7 @@ def validate(spec, data_dir):
             issues.append(f"subtask 分值之和 = {total}（应为 100）")
         seen = set()
         for st in subtasks:
-            if st.get("type") not in ("min", "max", "sum"):
+            if st.get("type") not in (None, "min", "max", "sum"):
                 issues.append(f"subtask type 非法: {st.get('type')}")
             for c in st.get("cases", []):
                 inp = c.get("input")

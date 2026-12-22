@@ -1,6 +1,6 @@
 # 生成器与本地评测（generator/）
 
-把「题目目录」打包为 **Hydro** / **HOJ** 原生题目包，或 HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包，并支持本地 OI 评测。
+把「题目目录」打包为 **Hydro** / **HOJ** 原生题目包，或 SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包，并支持本地 OI 评测。
 
 ## 使用
 
@@ -13,7 +13,7 @@ python generator/verify_package.py P01.zip
 python generator/build_hoj_package.py examples\demo --out P01-hoj.zip
 python generator/verify_hoj_package.py P01-hoj.zip
 
-# 其他 OJ：hustoj / qduoj / luogu / uoj / domjudge / dmoj
+# 其他 OJ：syncoj / hustoj / qduoj / luogu / uoj / domjudge / dmoj
 python generator/build_oj_package.py examples\demo --target luogu --out P01-luogu.zip
 python generator/verify_oj_package.py P01-luogu.zip --target luogu
 
@@ -115,6 +115,7 @@ P01-hoj.zip
 
 | `--target` | 包内容 | 题面 | 分值与 subtask | testlib checker | 交互题 |
 |---|---|---|---|---|---|
+| `syncoj` | 原生格式 `syncoj-problems.json` + `<标识>/testdata.zip` | 不携带 | 分值与捆绑，不支持依赖 | 有 | 有 |
 | `hustoj` | FPS 格式 `fps.xml` | 有 | 不携带 | 有，自动调整参数顺序 | 不支持 |
 | `qduoj` | `1/problem.json` + `1/testcase/` | 有 | 逐点分值，不支持捆绑 | 不支持 | 不支持 |
 | `luogu` | 数据 + `config.yml` + `checker.cpp` | 需手动粘贴 | 分值与分组，取最小值和依赖需在网页设置 | 有 | 不支持 |
@@ -124,11 +125,32 @@ P01-hoj.zip
 
 - 数据按评测顺序重新编号，从 `1.in` 开始。
 - 求和型 subtask 拆成单个测试点；`max` 型不支持；ACM 模式按全部通过得 100 分处理。
-- 六种目标都只支持标准输入输出，`io.type=file` 的题目会报错。
+- 除 SyncOJ 外都只支持标准输入输出，`io.type=file` 的题目会报错。
 - 会改变评测结果的差异报 `[error]` 且不生成文件；其余差异以 `[note]` 列出，需要在导入后处理。
 - checker 与 interactor 必须使用 testlib；HUSTOJ、DOMjudge 与 DMOJ 的包已并入 `testlib.h`。
 - 这些包由用户在网页上导入，格式依据各 OJ 的公开文档与解析代码，尚未在真实实例上验收。
-- 整场构建加 `--also luogu uoj` 可同时生成这些包。
+- 整场构建加 `--also luogu uoj` 可同时生成这些包；`--also syncoj` 把整场比赛写进一个包。
+
+#### SyncOJ
+
+直接生成 SyncOJ 自己的 `syncoj-judge` 格式，导入时不经过其他 OJ 格式的转换。
+
+| `spec.json` 设置 | SyncOJ 中的结果 | 最低版本 |
+|---|---|---|
+| 默认 | 传统题，标准输入输出 | 0.2.0 |
+| `io.type=file` | 传统题，文件读写，文件名照写 | 0.2.0 |
+| `judge.checker` | testlib checker，连同同目录的头文件与 `testlib.h` | 0.2.0 |
+| `subtasks`、`judge.mode=acm` | 捆绑的子任务；求和型拆成单点 | 0.2.0 |
+| `judge.compare` | 比较方式 `trailing_spaces`、`trailing_newlines`、`strict` | 0.5.0 |
+| `judge.type=interactive` + `judge.interactor` | 交互题，评测机要使用 isolate 沙箱 | 0.5.0 |
+| `judge.type=grader` + `judge.grader` | 函数交互题，`grader.cpp` 与同目录的头文件一起写入 | 0.5.0 |
+| `judge.type=answer_only` | 提交答案题，答案文件名为 `<标识>1.out` 起 | 0.5.0 |
+
+- 只有包里用到 0.5.0 的功能时才写格式版本 2，其余写版本 1。低于 0.5.0 的 SyncOJ 会拒绝整个版本 2 的包。
+- 题目标识是选手的目录与源文件名：文件读写题取输入文件的主名，其余取题目目录名，不合规时取 `pid`。
+- `compile.cpp` 会写成该题的编译参数，不写时使用 SyncOJ 的默认参数 `-O2 -std=c++14`。
+- 题面、样例、附件、subtask 依赖与 `stackLimit` 没有对应的位置，不会写入。
+- `judge.type=grader` 与 `answer_only`、非默认的 `judge.compare` 不能打包到 Hydro、HOJ 等 OJ，会报错；LemonLime 支持函数交互题。
 
 ## 盲审（blind_review.py）
 
