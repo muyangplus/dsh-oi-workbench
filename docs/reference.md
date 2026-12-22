@@ -12,7 +12,8 @@
 | `oiwb mcp [--root <目录>]` | 运行 MCP 服务，由 agent 启动 |
 | `oiwb install --agent <名称>` | 接入 agent：安装技能并登记 MCP 服务 |
 | `oiwb uninstall --agent <名称>` | 断开 agent |
-| `oiwb update [--project <目录>]` | 把已接入的环境更新到当前版本 |
+| `oiwb update [--project <目录>]` | 更新到最新版本，并显示更新日志 |
+| `oiwb config [<名称> <值>]` | 查看或修改[更新设置](#更新设置) |
 | `oiwb list [--project <目录>]` | 查看接入状态 |
 | `oiwb --help`、`oiwb --version` | 查看用法与版本 |
 
@@ -25,6 +26,22 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `--skill-only` | `install` | 只安装技能，不登记 MCP 服务 |
 | `--force` | `install` | 覆盖来源不明的同名内容 |
 | `--link` | `install` | 指向当前安装位置而不是复制，用于开发 |
+| `--check` | `update` | 只检查并显示更新日志，不安装 |
+| `--local` | `update` | 不联网，把已接入的环境更新到当前运行的版本 |
+
+### 更新设置
+
+| 名称 | 取值 | 默认 |
+|---|---|---|
+| `check-update` | `on`、`off`：每天检查一次更新 | `on` |
+| `auto-update` | `on`、`off`：检查到新版本后自动安装，关闭检查时不生效 | `on` |
+| `update-source` | `auto`（依次尝试）、`npm-config`（沿用 npm 配置）、`npm`（官方源）、`npmmirror`、`github`，或以 `https://` 开头的 npm 源地址 | `auto` |
+| `update-mirror` | 来源为 `github` 时的下载线路：`auto`（先直连再试镜像）、`direct`（直连）、`gh-proxy.com`、`github.ednovas.xyz`、`ghfast.top`，或以 `https://` 开头的镜像地址 | `auto` |
+| `update-proxy` | `http://`、`https://` 或 `socks5://` 代理地址，`none` 表示沿用 npm 配置与环境变量 | `none` |
+
+自定义镜像的用法必须是把完整的 GitHub 地址接在镜像地址后面，例如 `https://镜像/https://github.com/…`。
+
+来源、镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
 
 ## MCP 工具
 
@@ -49,6 +66,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `OIWB_ROOT` | 工作台根目录，等同 `--root` |
 | `OIWB_PYTHON` | `oiwb` 使用的 Python 解释器 |
 | `OIWB_HOME` | 系统数据目录，默认 `~/.oi-workbench`；已有 `~/.dsh-oi-workbench` 时沿用它 |
+| `OIWB_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
 
@@ -58,7 +76,8 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 |---|---|
 | `~/.oi-workbench/oj.json` | OJ 连接档案，只记录凭据名 |
 | `~/.oi-workbench/contests.json` | 比赛计划 |
-| `~/.oi-workbench/cache/` | checker 与 interactor 的编译缓存，可以随时删除 |
+| `~/.oi-workbench/update.json` | 更新设置 |
+| `~/.oi-workbench/cache/` | checker 与 interactor 的编译缓存、最近一次检查更新的结果，可以随时删除 |
 | `~/.oi-workbench/kb/`、`reference/` | 自定义知识库与参考题 |
 | `~/.oi-workbench/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 

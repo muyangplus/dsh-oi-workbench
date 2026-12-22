@@ -96,11 +96,45 @@ npx @muyangplus/oi-workbench install --agent cursor,copilot --project .
 
 ## 更新
 
-| 安装方式 | 更新方法 |
+工作台默认每天检查一次新版本并自动安装，重新启动 DeepSeek Harness、面板或 agent 会话后生效。
+检查在面板、MCP 服务或 DeepSeek Harness 插件运行时进行。0.4.3 及更早的版本没有这项功能，需要先手动更新一次。
+
+| 安装方式 | 自动更新 | 手动更新 |
+|---|---|---|
+| `oiwb install`，用户级 | 有 | `npx @muyangplus/oi-workbench@latest update` |
+| `oiwb install`，项目级 | 没有，配置会随仓库共享 | `npx @muyangplus/oi-workbench@latest update --project .` |
+| npm 全局安装 | 有，需要对全局目录有写权限 | `npm install -g @muyangplus/oi-workbench@latest` |
+| DeepSeek Harness，从 npm 安装 | 有 | `dsh plugin --profile web add @muyangplus/oi-workbench@latest` |
+| DeepSeek Harness，从 GitHub 安装 | 没有 | 用原来的命令重新安装 |
+| Claude Code 插件市场、Gemini CLI 扩展 | 由该环境自己管理 | 用该环境自己的插件或扩展更新功能 |
+
+在面板的「更新」页可以查看更新日志、关闭自动更新、选择更新来源与下载线路。也可以使用命令：
+
+```bash
+npx @muyangplus/oi-workbench update --check
+npx @muyangplus/oi-workbench config auto-update off
+npx @muyangplus/oi-workbench config update-source github
+npx @muyangplus/oi-workbench config update-mirror gh-proxy.com
+```
+
+全部设置见[命令与工具参考](reference.md#更新设置)。
+
+### 更新来源
+
+| 来源 | 说明 |
 |---|---|
-| `oiwb install`，用户级 | `npx @muyangplus/oi-workbench@latest update` |
-| `oiwb install`，项目级 | `npx @muyangplus/oi-workbench@latest update --project .` |
-| DeepSeek Harness、Claude Code、Gemini CLI 自带的机制 | 用该环境自己的插件或扩展更新功能 |
+| 自动选择（默认） | 依次尝试 npm 配置的源、npm 官方源、npmmirror 与 GitHub，使用第一个可用的 |
+| GitHub | 从 GitHub Release 下载。下载线路可选直连、国内镜像或自定义镜像，默认先直连，再逐个尝试镜像 |
+| npm 官方源、npmmirror、沿用 npm 配置、自定义 | 只使用这一个 npm 源 |
+
+内置的 GitHub 镜像有 `gh-proxy.com`、`github.ednovas.xyz` 与 `ghfast.top`。它们由第三方运营，与本项目无关，可能限速或随时失效，
+失效时换一个或填写自定义镜像地址。只有选择 GitHub 为来源时才会访问这些镜像。
+
+**安装包校验**：npm 官方会给每个发布的安装包签名，工作台内置了对应的公钥。
+
+- 从 GitHub 或镜像下载时，签名与安装包必须都通过校验，否则拒绝安装。镜像不能篡改安装包，但可能迟迟不提供新版本。
+- 更新日志在安装前显示时来自镜像，不在签名范围内，请以安装后的版本为准。
+- 从 npm 源下载时，有签名就校验，不符则拒绝安装。自建源可能不提供签名，此时只核对它自己给出的摘要，「更新」页会注明。
 
 更新会整体替换技能目录，请不要把自己的内容放在里面。自定义知识库与参考题应放在 `~/.oi-workbench/`，
 见[出题指南](authoring.md#自定义知识库与参考题)。

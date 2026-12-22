@@ -1,6 +1,7 @@
 import type { AgentId, EnvironmentEntry, EnvironmentScope } from './contract.js';
 /** 包根目录，从 `lib/api/environments.js` 推出。 */
 export declare const PACKAGE_ROOT: string;
+export declare const PACKAGE_NAME = "@muyangplus/oi-workbench";
 /**
  * 默认的系统数据目录。改名前的目录只要还在就继续使用，已有的数据与 MCP 配置不需要搬动；
  * 技能文本按同一条规则告诉 agent 去哪里找用户内容。
@@ -30,8 +31,16 @@ export interface InstallOptions {
     readonly link?: boolean;
     readonly dryRun?: boolean;
 }
+type JsonObject = Record<string, unknown>;
+export declare function isObject(value: unknown): value is JsonObject;
+export declare function readText(file: string): string | undefined;
+export declare function parseObject(text: string | undefined): JsonObject | undefined;
+/** 经同级临时文件替换；保留原文件权限，并写穿符号链接而不是替换它。 */
+export declare function writeAtomic(file: string, text: string): void;
 /** 当前包的版本号。 */
 export declare function packageVersion(): string;
+/** 按 SemVer 比较两个版本号；无法解析的版本视为最旧，以便被更新。 */
+export declare function compareVersions(left: string, right: string): number;
 /** 查询并修改各 agent 环境的接入状态。 */
 export declare class EnvironmentManager {
     private readonly projectDir;
@@ -56,6 +65,12 @@ export declare class EnvironmentManager {
     uninstall(agents: readonly AgentId[], scope: EnvironmentScope, options?: {
         readonly dryRun?: boolean;
     }): string[];
+    /** 用户级接入中由本系统写入的各份内容的版本；链接到其他位置的不算。 */
+    managedVersions(): string[];
+    /** 当前程序是否就是用户级接入使用的系统副本。 */
+    isAppCopy(): boolean;
+    /** Claude Code 插件的完整名字，含它来自的市场。 */
+    claudePluginId(): string;
     private target;
     /**
      * 启动 MCP 服务的命令。用户级指向本机的系统副本，离线可用；项目级配置会随仓库
@@ -72,3 +87,4 @@ export declare class EnvironmentManager {
     private removeUnusedApp;
     private installApp;
 }
+export {};

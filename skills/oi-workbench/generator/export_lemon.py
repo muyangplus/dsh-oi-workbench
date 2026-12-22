@@ -30,36 +30,79 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import zipfile
 
+import oj_targets
 import spec_support
 
-DEFAULT_NOTE = "每个测试点等分，总分 100。"
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# LemonLime 的比较方式（comparisonMode）
+IGNORE_SPACES = 1
+LEMON_CHECKER = 4
+TESTLIB_CHECKER = 5
 
 
 def load_problem(problem_dir):
     with open(os.path.join(problem_dir, "spec.json"), encoding="utf-8") as f:
         spec = json.load(f)
-    io = spec.get("io") or {}
-    if io.get("type") == "file" and io.get("input"):
-        stem = os.path.splitext(io["input"])[0]
-    else:
-        stem = os.path.basename(os.path.normpath(problem_dir))
-    cases = spec.get("cases") or []
-    scores = [c.get("score") for c in cases if c.get("score") is not None]
-    per_point = scores[0] if len(set(scores)) <= 1 and scores else None
-    return {
+    io_mode, io_in, io_out = spec_support.resolve_io(spec)
+    stem = os.path.splitext(io_in)[0] if io_mode == "file" else os.path.basename(os.path.normpath(problem_dir))
+    try:
+        groups, _ = oj_targets.resolve_groups(spec, os.path.join(problem_dir, "data"))
+    except oj_targets.PackageError as error:
+        sys.exit("[error] %s: %s" % (stem, error))
+    if not groups:
+        sys.exit("[error] %s: data/ 下没有可用的测试数据" % stem)
+    judge = spec_support.resolve_judge(spec)
+    # LemonLime 支持函数交互题，其余 SyncOJ 专有的设置都不支持。
+    reason = None if judge["type"] == "grader" else spec_support.unsupported_reason(spec)
+    if reason:
+        sys.exit("[error] %s: %s" % (stem, reason))
+    problem = {
         "file": stem,
         "name": spec.get("title", stem),
         "cpp": stem + ".cpp",
-        "io": io,
-        "judge": spec.get("judge") or {},
+        "io": {"type": "file", "input": io_in, "output": io_out} if io_mode == "file" else {},
+        "interactive": bool(judge["interactor"]) or judge["type"] in ("interactive", "grader"),
+        "judge": judge,
         "time": spec.get("time", "1000ms"),
         "memory": spec.get("memory", "512m"),
-        "npoints": len(cases),
-        "per_point": per_point,
+        "groups": groups,
+        "npoints": sum(len(group.cases) for group in groups),
+        "score": sum(group.score for group in groups),
+        "depends": any(group.depends for group in groups),
         "dir": problem_dir,
+        "checker": None,
     }
+    # 手写的 checker_lemon.cpp 用 Lemon 自己的参数约定，其余 checker 按 testlib 调用。
+    lemon_checker = os.path.join(problem_dir, "data", "checker_lemon.cpp")
+    if not problem["interactive"] and (judge["spj"] or judge["checker"]):
+        if os.path.isfile(lemon_checker):
+            problem["checker"], problem["comparison"] = lemon_checker, LEMON_CHECKER
+        elif judge["checker"]:
+            try:
+                problem["checker"] = oj_targets.find_source(problem_dir, judge["checker"], "checker")
+            except oj_targets.PackageError as error:
+                sys.exit("[error] %s: %s" % (stem, error))
+            problem["comparison"] = TESTLIB_CHECKER
+        else:
+            sys.exit("[error] %s: 特殊评测未指定 judge.checker" % stem)
+    return problem
+
+
+def grader_source(problem):
+    """LemonLime 交互题需要的 grader 源码；没有 grader 或 interact.h 时返回 None。"""
+    data = os.path.join(problem["dir"], "data")
+    if os.path.isfile(os.path.join(data, "interact.h")):
+        return spec_support.grader_path(problem["dir"], {**problem["judge"], "type": "grader"})
+    return None
+
+
+def checker_binary(problem):
+    stem = os.path.splitext(os.path.basename(problem["checker"]))[0]
+    return stem + (".exe" if os.name == "nt" else "")
 
 
 def parse_time(t):
@@ -112,39 +155,29 @@ def build_cdf(contest_title, problems):
     """生成 LemonLime <contest>.cdf 内容（JSON 可序列化 dict）。"""
     tasks = []
     for p in problems:
-        io = p["io"] or {}
-        file_io = io.get("type") == "file"
-        n = p["npoints"]
-        per_point = p["per_point"] if p["per_point"] else (100 // n if n else 4)
-        test_cases = []
-        for i in range(1, n + 1):
+        io = p["io"]
+        # 一个 testCase 就是一组：组内全部通过才得 fullScore。
+        test_cases, number = [], 0
+        for group in p["groups"]:
+            numbers = range(number + 1, number + len(group.cases) + 1)
+            number += len(group.cases)
             test_cases.append({
-                "fullScore": per_point,
-                "inputFiles": ["%s/%s%d.in" % (p["file"], p["file"], i)],
-                "outputFiles": ["%s/%s%d.out" % (p["file"], p["file"], i)],
+                "fullScore": group.score,
+                "inputFiles": ["%s/%s%d.in" % (p["file"], p["file"], i) for i in numbers],
+                "outputFiles": ["%s/%s%d.out" % (p["file"], p["file"], i) for i in numbers],
                 "timeLimit": time_ms(p["time"]),
                 "memoryLimit": memory_mb(p["memory"]),
             })
-        judge = p.get("judge") or {}
-        jtype = judge.get("type") or "default"
-        is_interactive = jtype in ("interactive", "communication") or bool(judge.get("interactor"))
-        is_spj = bool(judge.get("spj") or judge.get("checker")) and not is_interactive
-        task_type = 0
-        special_judge = ""
-        if is_interactive:
-            task_type = 2
-            grader = "__grader.cpp"
-            special_judge = "%s/%s" % (p["file"], grader)
-        elif is_spj:
-            checker = judge.get("checker") or "checker.cpp"
-            exe_name = "checker.exe" if os.name == "nt" else "checker"
-            special_judge = "%s/%s" % (p["file"], exe_name)
-        comparison_mode = 4 if is_spj else 1
-        in_name = io.get("input", "") if file_io else ""
-        out_name = io.get("output", "") if file_io else ""
-        if is_interactive:
-            in_name = "%s.in" % p["file"]
-            out_name = "%s.out" % p["file"]
+        comparison_mode, special_judge = IGNORE_SPACES, ""
+        if p["interactive"]:
+            special_judge = "%s/__grader.cpp" % p["file"]
+        elif p["checker"]:
+            comparison_mode = p["comparison"]
+            special_judge = "%s/%s" % (p["file"], checker_binary(p))
+        # 标准输入输出时文件名用不上，仍按惯例填写，便于在 LemonLime 中改成文件读写。
+        in_name = io.get("input") or "%s.in" % p["file"]
+        out_name = io.get("output") or "%s.out" % p["file"]
+        standard = not io and not p["interactive"]
         task = {
             "answerFileExtension": "out",
             "comparisonMode": comparison_mode,
@@ -156,13 +189,13 @@ def build_cdf(contest_title, problems):
             "realPrecision": 3,
             "sourceFileName": p["file"],
             "specialJudge": special_judge,
-            "standardInputCheck": False,
-            "standardOutputCheck": False,
+            "standardInputCheck": standard,
+            "standardOutputCheck": standard,
             "subFolderCheck": False,
-            "taskType": task_type,
+            "taskType": 2 if p["interactive"] else 0,
             "testCases": test_cases,
         }
-        if is_interactive:
+        if p["interactive"]:
             task["interactor"] = "%s/interact.h" % p["file"]
             task["interactorName"] = "interact.h"
             task["grader"] = "%s/__grader.cpp" % p["file"]
@@ -195,17 +228,15 @@ def build_readme(contest_title, cdf_filename, args, problems):
     rows = []
     total_score = 0
     for p in problems:
-        score = p["per_point"] * p["npoints"] if p["per_point"] else 100
-        total_score += score
-        if (p["io"] or {}).get("type") == "file":
-            fin = (p["io"] or {}).get("input", p["file"] + ".in")
-            fout = (p["io"] or {}).get("output", p["file"] + ".out")
+        total_score += p["score"]
+        if p["io"]:
+            fin, fout = p["io"]["input"], p["io"]["output"]
         else:
             fin, fout = "标准输入", "标准输出"
         rows.append(
             "  %-8s  %-12s %-10s %-11s  %-6s  %-7s  %-6d  %d\n"
             % (p["file"], p["cpp"], fin, fout,
-               parse_time(p["time"]), parse_memory(p["memory"]), p["npoints"], score)
+               parse_time(p["time"]), parse_memory(p["memory"]), p["npoints"], p["score"])
         )
     readme = (
         "%s —— Lemon 评测机比赛数据\n" % contest_title
@@ -220,7 +251,7 @@ def build_readme(contest_title, cdf_filename, args, problems):
         + "------------------------------------------------\n"
         + "  题目目录      源文件名       输入文件    输出文件    时限     内存     测试点数  分值\n"
         + "".join(rows)
-        + "  " + DEFAULT_NOTE + "\n\n"
+        + "  每组测试点的分值已写入 .cdf。\n\n"
         + "使用方法（经典 Lemon / LemonLime 通用）\n"
         + "--------------------------------------\n"
         + "1. 打开 Lemon/LemonLime → 文件 → 打开比赛 → 选择本目录下的 %s；\n" % cdf_filename
@@ -255,7 +286,18 @@ def main():
                     help="自定义 .cdf 文件名（默认 <contest>.cdf）")
     args = ap.parse_args()
 
-    problems = [load_problem(p) for p in args.problems]
+    problems = []
+    for problem in [load_problem(p) for p in args.problems]:
+        if problem["interactive"] and not grader_source(problem):
+            print("[warn] 未导出 %s：LemonLime 的交互题需要 data/ 中的 grader.cpp（或 __grader.cpp）与 interact.h，"
+                  "不能使用 testlib interactor" % problem["file"])
+            continue
+        if problem["depends"]:
+            print("[note] %s 的 subtask 依赖未写入 .cdf，得分可能偏高" % problem["file"])
+        problems.append(problem)
+    if not problems:
+        print("[warn] 没有可以导出到 LemonLime 的题目，未生成比赛数据")
+        return
     contest_dir = os.path.join(args.out, args.contest)
     contest_title = args.contest_title or args.contest
     cdf_filename = args.cdf_name or (args.contest + ".cdf")
@@ -273,44 +315,29 @@ def main():
     os.makedirs(os.path.join(contest_dir, "source", "std"))
 
     for p in problems:
-        src_data = os.path.join(p["dir"], "data")
         dst_data = os.path.join(contest_dir, "data", p["file"])
         os.makedirs(dst_data, exist_ok=True)
-        for i in range(1, p["npoints"] + 1):
-            for ext in ("in", "out"):
-                shutil.copyfile(os.path.join(src_data, "%d.%s" % (i, ext)),
-                                os.path.join(dst_data, "%s%d.%s" % (p["file"], i, ext)))
-        judge = p.get("judge") or {}
-        jtype = judge.get("type") or "default"
-        is_interactive = jtype in ("interactive", "communication") or bool(judge.get("interactor"))
+        for i, (source, answer) in enumerate((c for group in p["groups"] for c in group.cases), 1):
+            shutil.copyfile(source, os.path.join(dst_data, "%s%d.in" % (p["file"], i)))
+            shutil.copyfile(answer, os.path.join(dst_data, "%s%d.out" % (p["file"], i)))
         std_src = os.path.join(p["dir"], "std", "std.cpp")
-        if is_interactive:
+        if p["interactive"]:
             lemon_std = os.path.join(p["dir"], "std", "std_lemon.cpp")
             if os.path.exists(lemon_std):
                 std_src = lemon_std
+            shutil.copyfile(grader_source(p), os.path.join(dst_data, "__grader.cpp"))
+            shutil.copyfile(os.path.join(p["dir"], "data", "interact.h"), os.path.join(dst_data, "interact.h"))
         shutil.copyfile(std_src, os.path.join(contest_dir, "source", "std", p["cpp"]))
-        judge = p.get("judge") or {}
-        for key in ("checker", "interactor"):
-            fname = judge.get(key)
-            if fname:
-                src = os.path.join(p["dir"], "data", fname)
-                if os.path.exists(src):
-                    shutil.copyfile(src, os.path.join(dst_data, fname))
-        jtype = judge.get("type") or "default"
-        is_interactive = jtype in ("interactive", "communication") or bool(judge.get("interactor"))
-        if is_interactive:
-            for extra in ("grader.cpp", "__grader.cpp", "interact.h"):
-                src = os.path.join(p["dir"], "data", extra)
-                if os.path.exists(src):
-                    shutil.copyfile(src, os.path.join(dst_data, extra))
-        lemon_checker_src = os.path.join(p["dir"], "data", "checker_lemon.cpp")
-        if os.path.exists(lemon_checker_src):
-            exe_name = "checker.exe" if os.name == "nt" else "checker"
-            dst_exe = os.path.join(dst_data, exe_name)
-            subprocess.run(
-                ["g++", "-O2", "-std=c++14", "-static", lemon_checker_src, "-o", dst_exe],
-                check=True)
-            print("  [lemon] compiled %s -> %s" % (lemon_checker_src, dst_exe))
+        if p["checker"]:
+            # 源码放在可执行文件旁边：换一种系统时需要重新编译，SyncOJ 导入时也读取源码。
+            shutil.copyfile(p["checker"], os.path.join(dst_data, os.path.basename(p["checker"])))
+            binary = os.path.join(dst_data, checker_binary(p))
+            built = subprocess.run(
+                ["g++", "-O2", "-std=c++14", "-static", "-I", os.path.join(HERE, "testlib"), p["checker"], "-o", binary],
+                capture_output=True, text=True, errors="replace")
+            if built.returncode != 0:
+                sys.exit("[error] %s 的 checker 编译失败\n%s" % (p["file"], built.stderr))
+            print("  [lemon] 已编译 checker: %s" % binary)
 
     readme = build_readme(contest_title, cdf_filename, args, problems)
     with open(os.path.join(contest_dir, "README.txt"), "w", encoding="utf-8") as f:

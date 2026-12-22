@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-oj_targets.py —— HUSTOJ / QDUOJ / 洛谷 / UOJ / DOMjudge / DMOJ 的题目包生成规则（纯标准库）。
+oj_targets.py —— SyncOJ / HUSTOJ / QDUOJ / 洛谷 / UOJ / DOMjudge / DMOJ 的题目包生成规则（纯标准库）。
 
-Hydro 与 HOJ 有各自的打包器；这里的六种 OJ 共用一份归一化后的题目，再分别输出。
+Hydro 与 HOJ 有各自的打包器；这里的七种 OJ 共用一份归一化后的题目，再分别输出。
 各 OJ 能表达的内容不同：会改变评测结果的差异直接报错，只影响展示或计分粒度的差异给出提示。
 命令行入口是 build_oj_package.py，校验是 verify_oj_package.py。
 """
 
+import hashlib
 import io
 import json
 import os
@@ -54,6 +55,14 @@ class Problem:
     attachments: list = field(default_factory=list)
     source: str = ""
     notes: list = field(default_factory=list)
+    # 以下设置只有 SyncOJ 能表达
+    folder: str = ""
+    kind: str = "traditional"                       # traditional | grader | answer_only | interactive
+    compare: str = "both"
+    files: tuple = None                             # 文件读写时的 (输入文件名, 输出文件名)
+    compile_flags: str = None
+    grader: str = None
+    stack_mb: int = None
 
     @property
     def cases(self):
@@ -146,7 +155,7 @@ def resolve_groups(spec, data_dir):
             depends += members[int(dependency)]
         start = len(groups) + 1
         if kind == "sum" and len(cases) > 1:
-            for case in hoj.build_case_list({"subtasks": [subtask]}, []):
+            for case in hoj.build_case_list({"subtasks": [{**subtask, "type": "sum"}]}, []):
                 groups.append(Group(int(case["score"]), [paths(case)], list(depends)))
         else:
             groups.append(Group(int(subtask.get("score") or 0), [paths(c) for c in cases], depends))
@@ -155,14 +164,20 @@ def resolve_groups(spec, data_dir):
     return groups, bundled or any(g.depends for g in groups)
 
 
-def load_problem(pdir):
+def load_problem(pdir, native=False):
+    """native 为真时保留只有 SyncOJ 能表达的设置，否则遇到它们直接报错。"""
     pdir = os.path.normpath(pdir)
     data_dir = os.path.join(pdir, "data")
     if not os.path.isdir(data_dir):
         raise PackageError("缺少 data/ 目录: %s" % data_dir)
     spec = hoj.load_spec(pdir)
-    if spec_support.resolve_io(spec)[0] == "file":
-        raise PackageError("题目要求读写文件，目标 OJ 只支持标准输入输出")
+    io_mode, io_in, io_out = spec_support.resolve_io(spec)
+    if not native:
+        if io_mode == "file":
+            raise PackageError("题目要求读写文件，目标 OJ 只支持标准输入输出")
+        reason = spec_support.unsupported_reason(spec)
+        if reason:
+            raise PackageError(reason)
     groups, bundled = resolve_groups(spec, data_dir)
     if not groups:
         raise PackageError("data/ 下没有可用的测试数据")
@@ -174,11 +189,20 @@ def load_problem(pdir):
         raise PackageError("缺少题面 problem.md")
     markdown = read_text(statement)
     judge = spec_support.resolve_judge(spec)
-    if judge["interactor"]:
-        judge["checker"] = None
+    kind, grader = "traditional", None
+    if judge["compare"] not in spec_support.COMPARE_MODES:
+        raise PackageError("judge.compare 只能是 %s" % " / ".join(spec_support.COMPARE_MODES))
+    if judge["type"] == "grader" or (native and judge["type"] == "interactive" and not judge["interactor"]):
+        kind, grader = "grader", spec_support.grader_path(pdir, judge)
+        if not grader:
+            raise PackageError("交互题没有可用的评测程序：需要 judge.interactor，或 data/ 中的 grader.cpp")
+    elif judge["interactor"]:
+        kind, judge["checker"] = "interactive", None
     elif judge["type"] == "interactive":
         raise PackageError("交互题未指定 judge.interactor")
-    elif judge["spj"] and not judge["checker"]:
+    elif judge["type"] == "answer_only":
+        kind = "answer_only"
+    if kind in ("traditional", "answer_only") and judge["spj"] and not judge["checker"]:
         raise PackageError("特殊评测未指定 judge.checker")
     limit = spec.get("examplesLimit", hoj.DEFAULT_EXAMPLES_LIMIT)
     std = os.path.join(pdir, "std", "std.cpp")
@@ -196,11 +220,18 @@ def load_problem(pdir):
         bundled=bundled,
         acm=spec_support.resolve_mode(spec) == "acm",
         checker=find_source(pdir, judge["checker"], "checker") if judge["checker"] else None,
-        interactor=find_source(pdir, judge["interactor"], "interactor") if judge["interactor"] else None,
+        interactor=find_source(pdir, judge["interactor"], "interactor") if kind == "interactive" else None,
         std=std if os.path.isfile(std) else None,
         attachments=[os.path.join(extra, f) for f in sorted(os.listdir(extra))
                      if os.path.isfile(os.path.join(extra, f))] if os.path.isdir(extra) else [],
         source=str(spec.get("source") or ""),
+        folder=os.path.basename(os.path.abspath(pdir)),
+        kind=kind,
+        compare=judge["compare"],
+        files=(io_in, io_out) if io_mode == "file" else None,
+        compile_flags=(spec.get("compile") or {}).get("cpp"),
+        grader=grader,
+        stack_mb=hoj.parse_memory_mb(spec["stackLimit"]) if spec.get("stackLimit") else None,
     )
 
 
@@ -303,7 +334,133 @@ def note_lost_scores(problem, name):
         problem.notes.append("%s 的题目包不能携带分值，原有的分值、捆绑与依赖设置没有写入" % name)
 
 
-# ---------- 各 OJ ----------
+# ---------- SyncOJ ----------
+
+SYNCOJ_MANIFEST = "syncoj-problems.json"
+SYNCOJ_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# 评测机在工作目录里自己使用的文件名
+SYNCOJ_RESERVED = {"prog", "main.c", "main.cpp", "compile.out", "compile.err", "chk", "checker.err", "chk.out", "chk.err",
+                   "in.txt", "out.txt", "ans.txt"}
+SYNCOJ_FLAG = re.compile(r"-(std=[a-z0-9+]+|O[0-3s]?|D[A-Za-z_]\w*(=[\w.]*)?|W[a-z0-9-]*|f(?!plugin)[a-z0-9-]+(=[a-z0-9-]+)?"
+                         r"|g|static|m[a-z0-9-]+(=[a-z0-9-]+)?)", re.A)
+
+
+def syncoj_ident(p):
+    """题目标识决定选手的目录与源文件名：文件读写题取输入文件的主名，其余取题目目录名。"""
+    for name in (os.path.splitext(p.files[0])[0] if p.files else None, p.folder, p.code):
+        if name and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
+            return name
+    raise PackageError("SyncOJ 的题目标识只能用字母、数字、_ 与 -，请修改目录名或 spec.json 的 pid: %s" % p.folder)
+
+
+def headers_beside(source):
+    folder = os.path.dirname(source)
+    return {name: read_bytes(os.path.join(folder, name)) for name in sorted(os.listdir(folder))
+            if name.lower().endswith((".h", ".hpp")) and name != "testlib.h"}
+
+
+def syncoj_testdata(p):
+    """内层数据包：数据、config.json 与评测程序源码。"""
+    config, files = {}, numbered(p.cases, output="ans")
+    if p.kind != "traditional":
+        config["type"] = p.kind
+    cases, subtasks, index = [], [], 0
+    for group in p.groups:
+        names = [str(index + i) for i in range(1, len(group.cases) + 1)]
+        index += len(names)
+        if len(names) > 1:
+            subtasks.append({"score": group.score, "cases": names})
+        else:
+            cases.append({"name": names[0], "score": group.score})
+    if cases:
+        config["cases"] = cases
+    if subtasks:
+        config["subtasks"] = subtasks
+    for role, source in (("checker", p.checker), ("interactor", p.interactor)):
+        if source:
+            files.update(headers_beside(source))
+            files[role + ".cpp"] = read_text(source)
+            # 随包带上 testlib.h，评测时与本地评测用同一版本。
+            files["testlib.h"] = read_bytes(os.path.join(HERE, "testlib", "testlib.h"))
+            config.update({role: role + ".cpp", "testlib": "bundled"})
+    if p.grader:
+        headers = headers_beside(p.grader)
+        files.update(headers)
+        files["grader.cpp"] = read_text(p.grader)
+        config.update(grader="grader.cpp", grader_files=sorted(headers))
+    files["config.json"] = json.dumps(config, ensure_ascii=False, indent=2)
+    return files
+
+
+def syncoj_entry(p):
+    """清单中的一道题与它的内层数据包。"""
+    if not 100 <= p.time_ms <= 60000 or not 16 <= p.memory_mb <= 4096:
+        raise PackageError("SyncOJ 的时限范围是 100 到 60000 ms，内存范围是 16 到 4096 MB")
+    if len(p.cases) > 500:
+        raise PackageError("SyncOJ 每题最多 500 个测试点，这道题有 %d 个" % len(p.cases))
+    if p.files and p.kind in ("interactive", "answer_only"):
+        raise PackageError("SyncOJ 的交互题与提交答案题不能设置文件读写")
+    ident = syncoj_ident(p)
+    for name in p.files or ():
+        if not SYNCOJ_NAME.fullmatch(name) or name in SYNCOJ_RESERVED:
+            raise PackageError("SyncOJ 不接受这个输入输出文件名: %s" % name)
+    if p.files and p.files[0] == p.files[1]:
+        raise PackageError("输入与输出文件不能同名: %s" % p.files[0])
+    bad = [flag for flag in (p.compile_flags or "").split() if not SYNCOJ_FLAG.fullmatch(flag)]
+    if bad:
+        raise PackageError("SyncOJ 不接受这些编译参数: %s" % " ".join(bad))
+    # 函数交互题的 grader 可能自己 freopen，也可能读标准输入，auto 两种都能评测。
+    io_mode = "file" if p.files else "auto" if p.kind == "grader" else "stdio"
+    answer_only = p.kind == "answer_only"
+    content = zip_bytes(syncoj_testdata(p))
+    path = ident + "/testdata.zip"
+    entry = {
+        "ident": ident, "title": p.title, "order_index": None, "note": None, "file_patterns": None,
+        "judge_mode": "builtin",
+        "time_limit_ms": None if answer_only else p.time_ms,
+        "memory_limit_mb": None if answer_only else p.memory_mb,
+        "io_mode": io_mode,
+        "input_file": p.files[0] if p.files else None,
+        "output_file": p.files[1] if p.files else None,
+        "compile_flags": None if answer_only else p.compile_flags or None,
+        "problem_type": p.kind, "compare_mode": p.compare,
+        "testdata": {"path": path, "name": ident + ".zip", "sha256": hashlib.sha256(content).hexdigest(), "size": len(content)},
+    }
+    if any(g.depends for g in p.groups):
+        p.notes.append("SyncOJ 没有 subtask 依赖，依赖设置没有写入，各 subtask 独立计分")
+    if p.stack_mb and p.stack_mb != p.memory_mb:
+        p.notes.append("SyncOJ 不能单独设置栈空间，stackLimit 没有写入")
+    if p.kind == "interactive":
+        p.notes.append("交互题需要评测机使用 isolate 沙箱")
+    if answer_only:
+        p.notes.append("选手提交的答案文件名是 %s1.out 到 %s%d.out" % (ident, ident, len(p.cases)))
+    return entry, content
+
+
+def syncoj_package(problems):
+    """一道或多道题的原生包。只在用到新功能时写版本 2，旧版 SyncOJ 才能导入其余题目。"""
+    entries, files, seen, newer = [], {}, set(), False
+    for p in problems:
+        entry, content = syncoj_entry(p)
+        if entry["ident"].lower() in seen:
+            raise PackageError("题目标识重复: %s" % entry["ident"])
+        seen.add(entry["ident"].lower())
+        needs_v2 = p.kind != "traditional" or p.compare != "both" or entry["io_mode"] == "auto"
+        newer = newer or needs_v2
+        entries.append(entry)
+        files[entry["testdata"]["path"]] = content
+    manifest = {"format": "syncoj-judge", "version": 2 if newer else 1, "problems": entries}
+    for p in problems:
+        p.notes[:0] = ["需要 SyncOJ %s 或更高版本" % ("0.5.0" if newer else "0.2.0"),
+                       "SyncOJ 的题目包只含评测配置与数据，不含题面、样例与附件"]
+    return {SYNCOJ_MANIFEST: json.dumps(manifest, ensure_ascii=False, indent=2), **files}
+
+
+def build_syncoj(p):
+    return syncoj_package([p])
+
+
+# ---------- 其他 OJ ----------
 
 def build_hustoj(p):
     if p.interactor:
@@ -509,6 +666,7 @@ class Target:
 
 
 TARGETS = {
+    "syncoj": Target("SyncOJ", build_syncoj, "后台比赛的题目配置中选择导入，格式会自动识别"),
     "hustoj": Target("HUSTOJ", build_hustoj, "后台「导入问题」上传，zip 与其中的 fps.xml 都可以"),
     "qduoj": Target("QDUOJ", build_qduoj, "后台 Problem → Import QDUOJ Problems 上传"),
     "luogu": Target("洛谷", build_luogu, "题目管理页的「测试数据」中上传"),
@@ -528,5 +686,11 @@ def zip_bytes(files):
 
 def build(pdir, target):
     """返回 (problem, zip 内容)；problem.notes 是需要告诉用户的事项。"""
-    problem = load_problem(pdir)
+    problem = load_problem(pdir, native=target == "syncoj")
     return problem, zip_bytes(TARGETS[target].build(problem))
+
+
+def build_syncoj_contest(pdirs):
+    """把多道题写进同一个 SyncOJ 原生包，返回 (problems, zip 内容)。"""
+    problems = [load_problem(pdir, native=True) for pdir in pdirs]
+    return problems, zip_bytes(syncoj_package(problems))

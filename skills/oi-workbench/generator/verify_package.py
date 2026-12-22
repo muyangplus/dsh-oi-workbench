@@ -97,7 +97,9 @@ def main():
             if f not in cfg:
                 warnings.append(f"config.yaml 缺少 {f}（默认 1000ms/256m 可用）")
         if cfg.get("inputFile") or cfg.get("outputFile"):
-            print(f"[info] file IO: 读 {cfg.get('inputFile')} → 写 {cfg.get('outputFile')}")
+            errors.append("config.yaml 用了 Hydro 不识别的 inputFile/outputFile，应写 filename")
+        if cfg.get("filename"):
+            print(f"[info] file IO: 读 {cfg['filename']}.in → 写 {cfg['filename']}.out")
         subtasks = cfg.get("subtasks")
         if subtasks is not None:
             cases = []

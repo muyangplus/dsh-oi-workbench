@@ -10,6 +10,7 @@ verify_oj_package.py —— 校验 build_oj_package.py 生成的题目包（纯�
 """
 
 import argparse
+import hashlib
 import io
 import json
 import re
@@ -18,6 +19,7 @@ import xml.etree.ElementTree as ElementTree
 import zipfile
 
 LAYOUT = {
+    "syncoj": ["syncoj-problems.json"],
     "hustoj": ["fps.xml"],
     "qduoj": ["1/problem.json"],
     "luogu": ["config.yml"],
@@ -135,7 +137,37 @@ def check_dmoj(files):
         + full_score(sum(map(int, re.findall(r"points: (\d+)", text))))
 
 
+def check_syncoj(files):
+    manifest = json.loads(files["syncoj-problems.json"])
+    if manifest["format"] != "syncoj-judge" or manifest["version"] not in (1, 2):
+        return ["不是 SyncOJ 原生题目包"]
+    errors, idents = [], [p["ident"] for p in manifest["problems"]]
+    if not idents or len({ident.lower() for ident in idents}) != len(idents):
+        errors.append("没有题目，或题目标识重复")
+    for problem in manifest["problems"]:
+        content = files[problem["testdata"]["path"]]
+        if hashlib.sha256(content).hexdigest() != problem["testdata"]["sha256"]:
+            errors.append("%s: 数据包的 sha256 与清单不符" % problem["ident"])
+        newer = problem["problem_type"] != "traditional" or problem["compare_mode"] != "both" or problem["io_mode"] == "auto"
+        if newer and manifest["version"] < 2:
+            errors.append("%s: 用到了版本 2 的功能，清单却写着版本 1" % problem["ident"])
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            names = set(archive.namelist())
+            config = json.loads(archive.read("config.json"))
+        single, groups = config.get("cases", []), config.get("subtasks", [])
+        cases = [c["name"] for c in single] + [name for g in groups for name in g["cases"]]
+        found = match_cases(names, [(n + ".in", n + ".ans") for n in cases], suffix="ans")
+        found += full_score(sum(item["score"] for item in single + groups))
+        sources = [config[key] for key in ("checker", "interactor", "grader") if key in config] + config.get("grader_files", [])
+        found += ["缺少 %s" % name for name in sources if name not in names]
+        if config.get("type", "traditional") != problem["problem_type"]:
+            found.append("数据包与清单的题型不一致")
+        errors += ["%s: %s" % (problem["ident"], error) for error in found]
+    return errors
+
+
 CHECKS = {
+    "syncoj": check_syncoj,
     "hustoj": check_hustoj, "qduoj": check_qduoj, "luogu": check_luogu,
     "uoj": check_uoj, "domjudge": check_domjudge, "dmoj": check_dmoj,
 }
