@@ -1,6 +1,6 @@
 {
-  "name": "@muyangplus/dsh-oi-workbench",
-  "version": "0.4.1",
+  "name": "@muyangplus/oi-workbench",
+  "version": "0.4.2",
   "description": "OI 出题工作台：知识点锁定、数据构造、本地评测，打包 Hydro/HOJ 原生题目包与 HUSTOJ/QDUOJ/洛谷/UOJ/DOMjudge/DMOJ 题目包，发布/管理 Hydro 与 HOJ OJ，提供出题工具链与 DSH 原生管理面板。Skill-first plugin for DeepSeek Harness, Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and OpenCode.",
   "license": "Apache-2.0",
   "type": "module",
@@ -61,7 +61,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/muyangplus/dsh-oi-workbench.git"
+    "url": "git+https://github.com/muyangplus/oi-workbench.git"
   },
   "publishConfig": {
     "access": "public"

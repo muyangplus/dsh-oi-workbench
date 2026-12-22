@@ -1,5 +1,5 @@
 /**
- * dsh-oi-workbench — OI 出题工作台（DSH 原生 UI 版本）。
+ * oi-workbench — OI 出题工作台（DSH 原生 UI 版本）。
  *
  * host 侧：注册 `/oi-workbench/api` 路由、`oi-workbench` skill provider 与
  * `oiwb_status` 状态工具；client 侧：DSH Web 面板（`src/client`，由
@@ -9,7 +9,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
-export declare const name = "dsh-oi-workbench";
+export declare const name = "oi-workbench";
 /** Services the plugin needs before it may activate. */
 export declare const inject: string[];
 export interface Config {

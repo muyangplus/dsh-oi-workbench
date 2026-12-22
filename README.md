@@ -1,4 +1,4 @@
-# dsh-oi-workbench
+# oi-workbench
 
 OI 出题工作台：帮助你和 AI agent 一起完成从选知识点到发布题目的整个出题流程。
 
@@ -17,10 +17,10 @@ OI 出题工作台：帮助你和 AI agent 一起完成从选知识点到发布�
 
 | 环境 | 安装方式 |
 |---|---|
-| DeepSeek Harness | `dsh plugin --profile web add @muyangplus/dsh-oi-workbench`，然后重启 |
-| Claude Code | `/plugin marketplace add muyangplus/dsh-oi-workbench`，再 `/plugin install oi-workbench@dsh-oi-workbench` |
-| Gemini CLI | `gemini extensions install https://github.com/muyangplus/dsh-oi-workbench` |
-| Codex、Cursor、GitHub Copilot、OpenCode | `npx @muyangplus/dsh-oi-workbench install --agent codex`，把 `codex` 换成 `cursor`、`copilot` 或 `opencode` |
+| DeepSeek Harness | `dsh plugin --profile web add @muyangplus/oi-workbench`，然后重启 |
+| Claude Code | `/plugin marketplace add muyangplus/oi-workbench`，再 `/plugin install oi-workbench@oi-workbench` |
+| Gemini CLI | `gemini extensions install https://github.com/muyangplus/oi-workbench` |
+| Codex、Cursor、GitHub Copilot、OpenCode | `npx @muyangplus/oi-workbench install --agent codex`，把 `codex` 换成 `cursor`、`copilot` 或 `opencode` |
 
 **2. 出题**，在存放题目的目录里打开 agent 会话，直接描述需求：
 
@@ -30,7 +30,7 @@ OI 出题工作台：帮助你和 AI agent 一起完成从选知识点到发布�
 **3. 打开管理面板**，查看进度、评测、打包和发布。DeepSeek Harness 用户点击侧边栏的「OI 工作台」，其他用户运行：
 
 ```bash
-npx @muyangplus/dsh-oi-workbench panel
+npx @muyangplus/oi-workbench panel
 ```
 
 ## 运行环境

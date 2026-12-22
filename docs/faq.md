@@ -6,7 +6,7 @@
 
 ### DeepSeek Harness 侧边栏没有「OI 工作台」
 
-先重启 DeepSeek Harness。仍然没有时，查看启动输出是否包含 `skipping profile bundle "@muyangplus/dsh-oi-workbench"`，
+先重启 DeepSeek Harness。仍然没有时，查看启动输出是否包含 `skipping profile bundle "@muyangplus/oi-workbench"`，
 或安装时是否提示 `is incompatible with dsh`。有其中一种说明 DeepSeek Harness 的版本不在插件支持的范围内，请把两者都更新到最新版本。
 版本要求见[仓库首页](../README.md#运行环境)。
 

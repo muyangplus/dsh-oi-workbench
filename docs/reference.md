@@ -4,7 +4,7 @@
 
 ## `oiwb` 命令
 
-没有全局安装时，用 `npx @muyangplus/dsh-oi-workbench` 代替 `oiwb`。
+没有全局安装时，用 `npx @muyangplus/oi-workbench` 代替 `oiwb`。
 
 | 命令 | 作用 |
 |---|---|
@@ -48,7 +48,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 |---|---|
 | `OIWB_ROOT` | 工作台根目录，等同 `--root` |
 | `OIWB_PYTHON` | `oiwb` 使用的 Python 解释器 |
-| `OIWB_HOME` | 系统数据目录，默认 `~/.dsh-oi-workbench` |
+| `OIWB_HOME` | 系统数据目录，默认 `~/.oi-workbench`；已有 `~/.dsh-oi-workbench` 时沿用它 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
 
@@ -56,10 +56,10 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 | 位置 | 内容 |
 |---|---|
-| `~/.dsh-oi-workbench/oj.json` | OJ 连接档案，只记录凭据名 |
-| `~/.dsh-oi-workbench/contests.json` | 比赛计划 |
-| `~/.dsh-oi-workbench/kb/`、`reference/` | 自定义知识库与参考题 |
-| `~/.dsh-oi-workbench/app/` | 用户级接入使用的程序副本，更新时整体替换 |
+| `~/.oi-workbench/oj.json` | OJ 连接档案，只记录凭据名 |
+| `~/.oi-workbench/contests.json` | 比赛计划 |
+| `~/.oi-workbench/kb/`、`reference/` | 自定义知识库与参考题 |
+| `~/.oi-workbench/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 
 `OIWB_HOME` 会改变连接档案、比赛计划与程序副本的位置。
 

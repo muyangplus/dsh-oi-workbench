@@ -13,7 +13,7 @@
  * shell fails the whole boot when a client plugin's `apply` throws, and a render
  * crash is contained by the panel's own error boundary.
  *
- * @module @muyangplus/dsh-oi-workbench/client
+ * @module @muyangplus/oi-workbench/client
  */
 import type { Context as CordisContext } from '@deepseek-ai/cordis';
 import { WORKBENCH_PANEL_ID } from './panel.js';

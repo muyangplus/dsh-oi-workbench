@@ -24,7 +24,7 @@ import uuid
 from http.cookiejar import CookieJar
 from urllib import error, parse, request
 
-DEFAULT_UA = "dsh-oi-workbench-hoj-bridge/0.2"
+DEFAULT_UA = "oi-workbench-hoj-bridge/0.2"
 
 
 class HojError(RuntimeError):

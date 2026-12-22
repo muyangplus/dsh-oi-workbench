@@ -1,5 +1,5 @@
 {
-  "name": "dsh-oi-workbench",
+  "name": "oi-workbench",
   "description": "OI 出题工作台",
   "owner": { "name": "muyangplus", "url": "https://github.com/muyangplus" },
   "plugins": [

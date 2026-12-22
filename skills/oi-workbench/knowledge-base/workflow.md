@@ -20,7 +20,7 @@ OI 出题需要做到“知识点可控”：题目考察什么、难度多高�
 
 ## 用户层知识库合并
 
-- 先并入用户层：`~/.dsh-oi-workbench/kb/<level>/<topic>.md`（直接维护卡片文件），
+- 先并入用户层：`~/.oi-workbench/kb/<level>/<topic>.md`（直接维护卡片文件），
   同名 `topic` 以用户卡为准；用户可自定义新层级。
 - 再读内置速查表（`level-1-basic.md` / `level-2-intermediate.md` / `level-3-expert.md`）。
 - 超纲检查仍以目标级别上限为准（用户卡不得放开上限）。
@@ -51,4 +51,4 @@ OI 出题需要做到“知识点可控”：题目考察什么、难度多高�
 
 ## 权益声明
 
-本工作流为 dsh-oi-workbench 内部整理内容，仅用于教学备课参考。
+本工作流为 oi-workbench 内部整理内容，仅用于教学备课参考。
