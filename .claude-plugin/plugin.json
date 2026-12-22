@@ -1,11 +1,11 @@
 {
   "name": "oi-workbench",
   "displayName": "OI 出题工作台",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "OI 出题工作台：知识点锁定、测试点与分数表设计、数据构造、本地评测，打包并发布 Hydro/HOJ 题目，也可打包 HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 题目。",
   "author": { "name": "muyangplus", "url": "https://github.com/muyangplus" },
-  "homepage": "https://github.com/muyangplus/dsh-oi-workbench",
-  "repository": "https://github.com/muyangplus/dsh-oi-workbench",
+  "homepage": "https://github.com/muyangplus/oi-workbench",
+  "repository": "https://github.com/muyangplus/oi-workbench",
   "license": "Apache-2.0",
   "keywords": ["oi", "competitive-programming", "problem-setting", "hydro", "hoj"],
   "mcpServers": {

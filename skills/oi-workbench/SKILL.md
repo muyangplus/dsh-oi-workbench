@@ -37,7 +37,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 # 1. 出题前置（每道题必做）
 
-1. **锁定知识点**：先并入**用户层知识库**（`~/.dsh-oi-workbench/kb/`，直接维护卡片文件；同名 `topic` 以用户卡为准，可自定义层级）；
+1. **锁定知识点**：先并入**用户层知识库**（`~/.oi-workbench/kb/`，直接维护卡片文件；同名 `topic` 以用户卡为准，可自定义层级）；
    再读取 `knowledge-base/level-1-basic.md` / `level-2-intermediate.md` /
    `level-3-expert.md` 中对应级别清单，
    按 `knowledge-base/workflow.md` 确定：目标级别、难度系数区间、
@@ -45,7 +45,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 2. **填母题卡**：用 `templates/variation.md` 的母题卡模板记录。
 
 > 用户自定义知识库 / 参考题的规范见 `specs/user-content.md`（内置 + 用户两层合并）；
-> 用户层内容直接维护 `~/.dsh-oi-workbench/` 下对应目录；题目/OJ/比赛的管理面由 DSH 原生面板承载，见 §9。
+> 用户层内容直接维护 `~/.oi-workbench/` 下对应目录；如果存在 `~/.dsh-oi-workbench/`（改名前的目录），一律改用它，不要另建新目录；题目/OJ/比赛的管理面由 DSH 原生面板承载，见 §9。
 
 # 2. 测试点与分数表设计（OI 评分方式）
 
@@ -189,7 +189,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 出题系统的同一套操作有三个入口，题目、比赛计划与 OJ 档案共用一份数据：
 
 - **MCP 工具**：由 `oi-workbench` MCP 服务提供。根目录取自会话所在项目；提示无法确定根目录时，请用户在项目目录中启动会话，或为服务设置环境变量 `OIWB_ROOT`。
-- **管理面板**：DeepSeek Harness 的 Web GUI 侧边栏「OI 工作台」；其他环境由用户运行 `npx @muyangplus/dsh-oi-workbench panel`，在浏览器中打开同一个面板。
+- **管理面板**：DeepSeek Harness 的 Web GUI 侧边栏「OI 工作台」；其他环境由用户运行 `npx @muyangplus/oi-workbench panel`，在浏览器中打开同一个面板。
 - **脚本**：下表的等价命令。
 
 DeepSeek Harness 的会话工具只有 `oiwb_status`，其余操作使用脚本或面板。

@@ -1,7 +1,7 @@
 # 用户自定义内容规范（User Content）
 
 > 定义用户如何自行添加 **reference / knowledge-base**，以及技能如何使用这些内容。
-> 实现方式：直接维护 `~/.dsh-oi-workbench/` 下的目录与文件；题目/OJ/比赛的管理面由 DSH 原生面板承载，
+> 实现方式：直接维护 `~/.oi-workbench/` 下的目录与文件；题目/OJ/比赛的管理面由 DSH 原生面板承载，
 > 见 `specs/native-panel.md`。
 
 ## 1. 目标
@@ -13,10 +13,10 @@
 
 ## 2. 存储布局
 
-默认数据根目录：`~/.dsh-oi-workbench/`。
+默认数据根目录：`~/.oi-workbench/`。如果存在 `~/.dsh-oi-workbench/`（改名前的目录），一律改用它，本文其余路径同样替换，不要另建新目录。
 
 ```text
-~/.dsh-oi-workbench/
+~/.oi-workbench/
 ├── kb/                            # 用户知识库速查卡片
 │   ├── level-1-basic/<topic>.md
 │   ├── level-2-intermediate/<topic>.md
@@ -70,7 +70,7 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
 
 「锁定知识点」（SKILL.md 第 1 步 / `knowledge-base/workflow.md`）：
 1. 先读内置速查表（`knowledge-base/level-*.md`）；
-2. 再叠加用户层卡片（会话内列出/检索 `~/.dsh-oi-workbench/kb/`，命中后读取卡片全文）；
+2. 再叠加用户层卡片（会话内列出/检索 `~/.oi-workbench/kb/`，命中后读取卡片全文）；
 3. **同名 `topic` 用户卡优先**；用户卡可新增知识点或自定义层级；
 4. 超纲检查：同时对照内置速查表，用户自定义层级内容仍按目标级别上限约束。
 
@@ -78,7 +78,7 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
 
 - 结构完全沿用内置 `reference/` 标准：`problem.md`、`spec.json`、`data/`（≥1 对 in/out）、
   `sample/`、`std/std.cpp` 必选；题目目录内的 `brute.cpp` 与 `generator/` 下的生成器脚本建议。
-- 增删改查：直接维护 `~/.dsh-oi-workbench/reference/...`：
+- 增删改查：直接维护 `~/.oi-workbench/reference/...`：
 
 | 操作 | 做法 |
 |---|---|
@@ -89,7 +89,7 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
 
 ## 5. 安全与边界
 
-- 用户层读写限定在 `~/.dsh-oi-workbench/` 之内，不触碰插件安装目录；
+- 用户层读写限定在 `~/.oi-workbench/` 之内，不触碰插件安装目录；
 - 不执行用户内容中的代码；密码/Token 不写入用户层；
 - 用户层数据属于个人环境，**不进插件包**（如需随包发布，另行评估）。
 

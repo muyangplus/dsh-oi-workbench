@@ -9,7 +9,7 @@
  * Wire types are imported type-only from the frozen contract; the module is
  * erased at bundle time, so the client never depends on host code.
  *
- * @module @muyangplus/dsh-oi-workbench/client/api
+ * @module @muyangplus/oi-workbench/client/api
  */
 import type { ActionOutcome, PublishJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Readable success/failure result; never throws. */

@@ -3,5 +3,5 @@
 # provider, and the oiwb_status tool; the `dsh.client` declaration in
 # package.json loads the browser half (exports "./client") into the Web GUI.
 - insert:
-    - id: dsh-oi-workbench
-      name: '@muyangplus/dsh-oi-workbench'
+    - id: oi-workbench
+      name: '@muyangplus/oi-workbench'

@@ -8,7 +8,7 @@ export declare class BadRequestError extends Error {
 export interface WorkbenchServiceOptions {
     /** Workbench root the plugin scans for problem packages. */
     readonly rootDir: string;
-    /** Directory holding `oj.json` / `contests.json`; defaults to `~/.dsh-oi-workbench` (env `OIWB_HOME` wins). */
+    /** Directory holding `oj.json` / `contests.json`; defaults to {@link defaultHomeDir} (env `OIWB_HOME` wins). */
     readonly homeDir?: string;
     /** Bundled skill resource directory; defaults to `<package>/skills/oi-workbench`. */
     readonly skillsDir?: string;
