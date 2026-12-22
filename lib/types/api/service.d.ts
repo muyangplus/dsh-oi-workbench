@@ -133,6 +133,7 @@ export declare class WorkbenchService {
     /**
      * Read the four file-presence and two counting badges of one problem.
      * @param dir - absolute problem directory.
+     * @param dataFiles - names inside its `data/` directory.
      * @returns the badge set.
      */
     private badgesOf;

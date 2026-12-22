@@ -489,7 +489,7 @@ def main():
 
     info = build_info(ordered, data_dir)
 
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         z.writestr(f"{base}.json", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
         z.writestr(f"{base}/info", json.dumps(info, ensure_ascii=False, separators=(",", ":")))
         for root, _, files in os.walk(data_dir):

@@ -28,6 +28,7 @@ IO 与评测模式从 spec.json 读取（约定见 spec_support.py / templates/p
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -136,6 +137,90 @@ def compile_source(source, out_exe, compile_flags, include_dirs=None):
     cmd += [source, "-o", out_exe]
     print("[compile] %s" % " ".join(cmd))
     return subprocess.run(cmd, capture_output=True, text=True)
+
+
+# 缓存的 checker / interactor 个数，超出时删除最久未用的
+CACHE_ENTRIES = 20
+
+
+def helper_cache_dir():
+    """checker / interactor 的编译缓存；位置规则与系统数据目录一致。"""
+    home = os.environ.get("OIWB_HOME")
+    if not home:
+        user = os.path.expanduser("~")
+        legacy = os.path.join(user, ".dsh-oi-workbench")
+        home = legacy if os.path.isdir(legacy) else os.path.join(user, ".oi-workbench")
+    return os.path.join(home, "cache", "helpers")
+
+
+def helper_cache_path(source, compile_flags, include_dirs):
+    """缓存键取自预处理结果，因此源码、任何头文件、编译选项或编译器变化都会重新编译。"""
+    flags = compile_flags.split()
+    pre = subprocess.run(["g++"] + flags + ["-I" + d for d in include_dirs] + ["-E", "-P", source],
+                         capture_output=True)
+    version = subprocess.run(["g++", "-v"], capture_output=True)
+    if pre.returncode != 0 or version.returncode != 0:
+        return None
+    digest = hashlib.sha256()
+    for part in (" ".join(flags).encode("utf-8"), version.stderr, pre.stdout):
+        digest.update(b"%d:" % len(part) + part)
+    return os.path.join(helper_cache_dir(), digest.hexdigest() + (".exe" if os.name == "nt" else ""))
+
+
+def store_helper(exe, cached):
+    """写入缓存并清理旧条目；目录不可写时放弃缓存，不影响评测。"""
+    staging = "%s.%d.tmp" % (cached, os.getpid())
+    try:
+        folder = os.path.dirname(cached)
+        os.makedirs(folder, exist_ok=True)
+        shutil.copy2(exe, staging)
+        os.replace(staging, cached)
+        entries = sorted((e for e in os.scandir(folder) if e.is_file()),
+                         key=lambda e: e.stat().st_mtime, reverse=True)
+        for entry in entries[CACHE_ENTRIES:]:
+            os.remove(entry.path)
+    except OSError:
+        try:
+            os.remove(staging)
+        except OSError:
+            pass
+
+
+class HelperBuild(threading.Thread):
+    """在后台编译 checker 或 interactor（testlib 编译需要数秒），与选手程序的编译同时进行。"""
+
+    def __init__(self, label, source, exe, compile_flags, include_dir):
+        super().__init__(daemon=True)
+        self.label, self.source, self.exe = label, source, exe
+        self.compile_flags, self.include_dirs = compile_flags, [include_dir]
+        self.error = None
+        self.start()
+
+    def run(self):
+        try:
+            cached = helper_cache_path(self.source, self.compile_flags, self.include_dirs)
+            if cached:
+                try:
+                    shutil.copy2(cached, self.exe)
+                    os.utime(cached)
+                    return
+                except OSError:
+                    pass
+            result = compile_source(self.source, self.exe, self.compile_flags, self.include_dirs)
+            if result.returncode != 0:
+                self.error = "%s\n%s" % (result.stdout, result.stderr)
+            elif cached:
+                store_helper(self.exe, cached)
+        except Exception as error:
+            self.error = str(error)
+
+    def finish(self):
+        """等待编译结束并返回可执行文件。"""
+        self.join()
+        if self.error is not None:
+            print(self.error)
+            sys.exit("%s 编译失败" % self.label)
+        return self.exe
 
 
 def find_checker_source(pdir, name):
@@ -311,6 +396,32 @@ def main():
         mode, io_mode, " spj=%s" % judge["checker"] if judge["spj"] and judge["checker"] else ""))
 
     with tempfile.TemporaryDirectory(prefix="oiwb-judge-", ignore_cleanup_errors=True) as tmp:
+        testlib_dir = args.testlib_dir or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "testlib")
+        testlib_h = os.path.join(testlib_dir, "testlib.h")
+
+        def ensure_testlib(src):
+            if not os.path.exists(testlib_h):
+                with open(src, encoding="utf-8", errors="ignore") as f:
+                    text = f.read()
+                if re.search(r'#\s*include\s*[<"]testlib\.h[>"]', text):
+                    sys.exit(
+                        "checker/interactor 使用 testlib.h，但未找到 %s；"
+                        "请按 generator/testlib/README.md 放置官方 testlib.h（MIT）" % testlib_h)
+
+        helpers = {}
+        if judge["spj"]:
+            for label, missing in (("interactor", "交互题未找到 interactor 源码"), ("checker", "spj 未找到 checker 源码")):
+                name = judge.get(label)
+                if not name:
+                    continue
+                helper_src = find_checker_source(pdir, name)
+                if not helper_src:
+                    sys.exit("%s: %s（期望在 data/ 或 checker/）" % (missing, name))
+                ensure_testlib(helper_src)
+                helper_exe = os.path.join(tmp, label + (".exe" if os.name == "nt" else ""))
+                helpers[label] = HelperBuild(label, helper_src, helper_exe, args.compile, testlib_dir)
+
         exe = os.path.join(tmp, "program.exe" if os.name == "nt" else "program")
         cp = compile_source(source, exe, args.compile)
         if cp.returncode != 0:
@@ -318,6 +429,9 @@ def main():
             print(cp.stderr)
             sys.exit("编译失败")
         print("[ok] 编译成功")
+        # 全部编译完成后才开始运行，避免影响计时。
+        interactor_exe = helpers["interactor"].finish() if "interactor" in helpers else None
+        checker_exe = helpers["checker"].finish() if "checker" in helpers else None
         # 预热：新编译 exe 首次启动会被本机杀软/装载器拖慢（首个测试点假 TLE），先跑一小段丢弃结果。
         try:
             if file_io:
@@ -332,47 +446,6 @@ def main():
                                stderr=subprocess.DEVNULL, timeout=5)
         except Exception:
             pass
-
-        testlib_dir = args.testlib_dir or os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "testlib")
-        testlib_h = os.path.join(testlib_dir, "testlib.h")
-
-        def ensure_testlib(src):
-            if not os.path.exists(testlib_h):
-                with open(src, encoding="utf-8", errors="ignore") as f:
-                    text = f.read()
-                if re.search(r'#\s*include\s*[<"]testlib\.h[>"]', text):
-                    sys.exit(
-                        "checker/interactor 使用 testlib.h，但未找到 %s；"
-                        "请按 generator/testlib/README.md 放置官方 testlib.h（MIT）" % testlib_h)
-
-        checker_exe = None
-        interactor_exe = None
-        if judge["spj"]:
-            interactor = judge.get("interactor")
-            checker = judge.get("checker")
-            if interactor:
-                interactor_src = find_checker_source(pdir, interactor)
-                if not interactor_src:
-                    sys.exit("交互题未找到 interactor 源码: %s（期望在 data/ 或 checker/）" % interactor)
-                ensure_testlib(interactor_src)
-                interactor_exe = os.path.join(tmp, "interactor.exe" if os.name == "nt" else "interactor")
-                icp = compile_source(interactor_src, interactor_exe, args.compile, [testlib_dir])
-                if icp.returncode != 0:
-                    print(icp.stdout)
-                    print(icp.stderr)
-                    sys.exit("interactor 编译失败")
-            if checker:
-                checker_src = find_checker_source(pdir, checker)
-                if not checker_src:
-                    sys.exit("spj 未找到 checker 源码: %s（期望在 data/ 或 checker/）" % checker)
-                ensure_testlib(checker_src)
-                checker_exe = os.path.join(tmp, "checker.exe" if os.name == "nt" else "checker")
-                ccp = compile_source(checker_src, checker_exe, args.compile, [testlib_dir])
-                if ccp.returncode != 0:
-                    print(ccp.stdout)
-                    print(ccp.stderr)
-                    sys.exit("checker 编译失败")
 
         score_map = get_score_map(pdir, len(pairs))
         subtasks = spec.get("subtasks")

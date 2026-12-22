@@ -41,6 +41,8 @@ from hydro_api import HydroClient, HydroError
 GENERATOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator")
 # 导入在响应之后可能仍在进行，最多等待这么久
 IMPORT_TIMEOUT = 120
+# 与 generator/spec_support.py 的 ZIP_LEVEL 一致
+ZIP_LEVEL = 4
 
 
 def split_top_level(text):
@@ -77,10 +79,10 @@ def prepare_package(source, target, overrides):
         blocks = [b for b in blocks if b[0] not in overrides]
         # JSON 是合法的 YAML
         blocks += [(k, [f"{k}: {json.dumps(v, ensure_ascii=False)}"]) for k, v in overrides.items()]
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zout:
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=ZIP_LEVEL) as zout:
             for info in zin.infolist():
                 if info.filename != "problem.yaml":
-                    zout.writestr(info, zin.read(info), zipfile.ZIP_DEFLATED)
+                    zout.writestr(info, zin.read(info), zipfile.ZIP_DEFLATED, ZIP_LEVEL)
             zout.writestr("problem.yaml", "\n".join(line for _, lines in blocks for line in lines) + "\n")
     return scalar(blocks, "title"), scalar(blocks, "pid")
 

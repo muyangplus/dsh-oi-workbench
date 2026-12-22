@@ -58,6 +58,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 |---|---|
 | `~/.oi-workbench/oj.json` | OJ 连接档案，只记录凭据名 |
 | `~/.oi-workbench/contests.json` | 比赛计划 |
+| `~/.oi-workbench/cache/` | checker 与 interactor 的编译缓存，可以随时删除 |
 | `~/.oi-workbench/kb/`、`reference/` | 自定义知识库与参考题 |
 | `~/.oi-workbench/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 

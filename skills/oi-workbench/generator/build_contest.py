@@ -25,19 +25,31 @@ import argparse
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import oj_targets
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def run(script, args):
-    cmd = [sys.executable, os.path.join(HERE, script)] + args
-    print("\n>>> %s" % " ".join(cmd))
-    r = subprocess.run(cmd, cwd=os.path.abspath(os.path.join(HERE, "..", "..", "..")))
-    if r.returncode != 0:
-        sys.exit("[error] %s 失败" % script)
-    return r
+def run_all(steps):
+    """同时执行互不依赖的步骤，按给定顺序输出；有步骤失败时不再启动其余步骤。"""
+    def execute(step):
+        script, args = step
+        cmd = [sys.executable, os.path.join(HERE, script)] + args
+        return cmd, subprocess.run(cmd, cwd=os.path.abspath(os.path.join(HERE, "..", "..", "..")),
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        futures = [pool.submit(execute, step) for step in steps]
+        for (script, _), future in zip(steps, futures):
+            cmd, result = future.result()
+            print("\n>>> %s" % " ".join(cmd), flush=True)
+            sys.stdout.buffer.write(result.stdout)
+            sys.stdout.buffer.flush()
+            if result.returncode != 0:
+                pool.shutdown(cancel_futures=True)
+                sys.exit("[error] %s 失败" % script)
 
 
 def main():
@@ -71,15 +83,17 @@ def main():
         common += ["--story-dir", args.story_dir]
 
     if not args.skip_samples:
-        run("package_samples.py", common + [
-            "--combined", os.path.join(args.out, "%s-完整样例.zip" % args.contest)])
+        # 会更新题面与附加文件，必须先于其余步骤完成
+        run_all([("package_samples.py", common + [
+            "--combined", os.path.join(args.out, "%s-完整样例.zip" % args.contest)])])
+    steps = []
     if not args.skip_pdf:
-        run("build_statement_pdf.py", [
+        steps.append(("build_statement_pdf.py", [
             "--contest", args.contest, "--subtitle", args.subtitle,
             "--level", args.level, "--time", args.time,
             "--problems"] + args.problems +
             (["--story-dir", args.story_dir] if args.story_dir else []) +
-            ["--out", os.path.join(args.out, "%s-题面.pdf" % args.contest)])
+            ["--out", os.path.join(args.out, "%s-题面.pdf" % args.contest)]))
     if not args.skip_lemon:
         lemon_args = ["--contest", args.contest, "--problems"] + args.problems + \
             ["--out", os.path.join(args.out, "lemon")]
@@ -87,19 +101,21 @@ def main():
             lemon_args += ["--contest-title", args.contest_title]
         if args.cdf_name:
             lemon_args += ["--cdf-name", args.cdf_name]
-        run("export_lemon.py", lemon_args)
+        steps.append(("export_lemon.py", lemon_args))
 
     for p in args.problems:
         stem = os.path.basename(os.path.normpath(p))
         if not args.skip_hydro:
-            run("build_package.py", [p, "--out",
-                                     os.path.join(args.out, "%s-%s.zip" % (args.contest, stem))])
+            steps.append(("build_package.py", [
+                p, "--out", os.path.join(args.out, "%s-%s.zip" % (args.contest, stem))]))
         if not args.skip_hoj:
-            run("build_hoj_package.py", [p, "--out",
-                                         os.path.join(args.out, "%s-%s-hoj.zip" % (args.contest, stem))])
+            steps.append(("build_hoj_package.py", [
+                p, "--out", os.path.join(args.out, "%s-%s-hoj.zip" % (args.contest, stem))]))
         for target in args.also:
-            run("build_oj_package.py", [p, "--target", target, "--out",
-                                        os.path.join(args.out, "%s-%s-%s.zip" % (args.contest, stem, target))])
+            steps.append(("build_oj_package.py", [
+                p, "--target", target, "--out",
+                os.path.join(args.out, "%s-%s-%s.zip" % (args.contest, stem, target))]))
+    run_all(steps)
 
     print("\n[ok] 比赛构建完成：%s" % args.contest)
     print("     输出目录：%s" % os.path.abspath(args.out))
