@@ -1,0 +1,11 @@
+{
+  "name": "oi-workbench",
+  "version": "0.4.0",
+  "description": "OI 出题工作台：知识点锁定、测试点与分数表设计、数据构造、本地评测，打包并发布 Hydro/HOJ 题目，也可打包 HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 题目。",
+  "mcpServers": {
+    "oi-workbench": {
+      "command": "node",
+      "args": ["${extensionPath}${/}lib${/}cli.js", "mcp"]
+    }
+  }
+}

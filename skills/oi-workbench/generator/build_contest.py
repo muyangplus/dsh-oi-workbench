@@ -9,6 +9,7 @@ build_contest.py —— 一键构建一场比赛的全部交付产物。
   3. export_lemon.py        Lemon 评测机数据（含 <contest>.cdf 与 std 选手）
   4. build_package.py       每题 Hydro 原生包
   5. build_hoj_package.py   每题 HOJ 原生包
+  6. build_oj_package.py    每题其他 OJ 的题目包（--also 指定，默认不生成）
 
 用法：
   python generator/build_contest.py \
@@ -24,6 +25,8 @@ import argparse
 import os
 import subprocess
 import sys
+
+import oj_targets
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -53,8 +56,15 @@ def main():
     ap.add_argument("--skip-lemon", action="store_true")
     ap.add_argument("--skip-hydro", action="store_true")
     ap.add_argument("--skip-hoj", action="store_true")
+    ap.add_argument("--also", nargs="+", default=[], choices=sorted(oj_targets.TARGETS),
+                    help="额外生成这些 OJ 的题目包")
     args = ap.parse_args()
 
+    # 子进程在包根目录运行，相对路径要先按用户的当前目录解析
+    args.out = os.path.abspath(args.out)
+    args.problems = [os.path.abspath(p) for p in args.problems]
+    if args.story_dir:
+        args.story_dir = os.path.abspath(args.story_dir)
     os.makedirs(args.out, exist_ok=True)
     common = ["--problems"] + args.problems
     if args.story_dir:
@@ -87,6 +97,9 @@ def main():
         if not args.skip_hoj:
             run("build_hoj_package.py", [p, "--out",
                                          os.path.join(args.out, "%s-%s-hoj.zip" % (args.contest, stem))])
+        for target in args.also:
+            run("build_oj_package.py", [p, "--target", target, "--out",
+                                        os.path.join(args.out, "%s-%s-%s.zip" % (args.contest, stem, target))])
 
     print("\n[ok] 比赛构建完成：%s" % args.contest)
     print("     输出目录：%s" % os.path.abspath(args.out))

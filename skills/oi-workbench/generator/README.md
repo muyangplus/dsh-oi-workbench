@@ -1,6 +1,6 @@
 # 生成器与本地评测（generator/）
 
-把「题目目录」打包为 **Hydro** / **HOJ** 原生题目包，并支持本地 OI 评测。
+把「题目目录」打包为 **Hydro** / **HOJ** 原生题目包，或 HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包，并支持本地 OI 评测。
 
 ## 使用
 
@@ -13,17 +13,21 @@ python generator/verify_package.py P01.zip
 python generator/build_hoj_package.py examples\demo --out P01-hoj.zip
 python generator/verify_hoj_package.py P01-hoj.zip
 
+# 其他 OJ：hustoj / qduoj / luogu / uoj / domjudge / dmoj
+python generator/build_oj_package.py examples\demo --target luogu --out P01-luogu.zip
+python generator/verify_oj_package.py P01-luogu.zip --target luogu
+
 # 本地评测（C++ 固定 -O2 -std=c++14 -static）
 python generator/local_judge.py examples\demo --source std\std.cpp
 
-# 故事卡生成（TODO1）
+# 故事卡生成
 python generator/story_card.py --title 登山选拔 --topic 最长上升子序列 --characters "队长:冷面王" --output story.md
 
-# 连续剧情/连载连续性检查（TODO3）
+# 连续剧情/连载连续性检查
 python generator/story_continuity.py templates/story.yaml
 python generator/story_continuity.py --all <剧本仓库目录>
 
-# 一键出整场比赛（TODO2）：完整样例 + PDF + Lemon(.cdf) + Hydro/HOJ
+# 一键出整场比赛：完整样例 + PDF + Lemon(.cdf) + Hydro/HOJ
 python generator/build_contest.py --contest LKCP --problems <题目目录>... --story-dir <故事目录> --out dist
 
 # 从比赛描述 manifest 一键生成整场（generate_contest）
@@ -107,6 +111,25 @@ P01-hoj.zip
 - `verify_hoj_package.py` 检查：info 存在、info.testCases 与 samples 一致、outputMd5 匹配、
   samples 文件存在、OI 总分 100、judgeMode/judgeCaseMode 合法、problem 关键字段齐全。
 
+### 其他 OJ（build_oj_package.py）
+
+| `--target` | 包内容 | 题面 | 分值与 subtask | testlib checker | 交互题 |
+|---|---|---|---|---|---|
+| `hustoj` | FPS 格式 `fps.xml` | 有 | 不携带 | 有，自动调整参数顺序 | 不支持 |
+| `qduoj` | `1/problem.json` + `1/testcase/` | 有 | 逐点分值，不支持捆绑 | 不支持 | 不支持 |
+| `luogu` | 数据 + `config.yml` + `checker.cpp` | 需手动粘贴 | 分值与分组，取最小值和依赖需在网页设置 | 有 | 不支持 |
+| `uoj` | 数据 + `problem.conf` + `chk.cpp` | 需手动粘贴 | 分值、捆绑与依赖 | 有 | 不支持 |
+| `domjudge` | ICPC 题目包 | 有，HTML | 全部通过才算对 | 有，自动转换 | 有，自动转换 |
+| `dmoj` | `<编号>/init.yml` + `data.zip` | 需手动填写 | 分值、捆绑与依赖 | 有 | 有 |
+
+- 数据按评测顺序重新编号，从 `1.in` 开始。
+- 求和型 subtask 拆成单个测试点；`max` 型不支持；ACM 模式按全部通过得 100 分处理。
+- 六种目标都只支持标准输入输出，`io.type=file` 的题目会报错。
+- 会改变评测结果的差异报 `[error]` 且不生成文件；其余差异以 `[note]` 列出，需要在导入后处理。
+- checker 与 interactor 必须使用 testlib；HUSTOJ、DOMjudge 与 DMOJ 的包已并入 `testlib.h`。
+- 这些包由用户在网页上导入，格式依据各 OJ 的公开文档与解析代码，尚未在真实实例上验收。
+- 整场构建加 `--also luogu uoj` 可同时生成这些包。
+
 ## 盲审（blind_review.py）
 
 两道闸口各跑一次，审读“脱离上下文显得奇怪 / 不合体”的文本表达：
@@ -140,7 +163,7 @@ python generator/blind_review.py <路径>...
 - 逐点输出 AC/WA/TLE/RE 与得分
 - 支持 testlib checker（`judge.checker`）与交互题 interactor（`judge.interactor`）：
   自动加 `-I generator/testlib`；内置 testlib.h v0.9.41（MIT，见 `testlib/README.md`）
-- Windows 本地时间仅参考；正式时限以全国统一评测机为准
+- Windows 本地时间仅参考；正式时限以目标 OJ 的评测机为准
 
 ## 完整样例 / 整卷 PDF / Lemon（实战能力）
 
@@ -172,9 +195,9 @@ python generator/export_lemon.py --contest LKCP --contest-title "LKCP 非专业�
 - Hydro：网页「从 Hydro 导入」或 `python hydro-bridge/publish_problem.py`
 - HOJ：后台「题目管理 → 导入题目」或 `python hoj-bridge/publish_problem.py`
 
-## 与 DSH 原生面板的对应
+## 与管理面板的对应
 
-- Web GUI「OI 工作台 → 题目」的 检查 / 构建 / 本地评测按钮，分别调用 `tools/check_problem.py`、
-  `build_package.py`（或 `build_hoj_package.py`）、`local_judge.py`，参数与本文命令一致。
+- 「题目」页的 检查 / 构建 / 本地评测按钮，分别调用 `tools/check_problem.py`、
+  `build_package.py`（或 `build_hoj_package.py`、`build_oj_package.py`）、`local_judge.py`，参数与本文命令一致。
 - 「比赛」页的一键构建调用 `build_contest.py`；「总览」页显示 root、插件版本与题目数。
 - 面板的结构、接口与安全边界见 `specs/native-panel.md`。

@@ -43,6 +43,7 @@ class HojClient:
         self.timeout = timeout
         self.verify = verify
         self.auth_token = token or None
+        self.me = None
         self.cookies = CookieJar()
         if not verify:
             # 仅用于自签名内网实例（用户需自行确认安全策略）
@@ -122,10 +123,12 @@ class HojClient:
                     data = json.loads(text) if text else {}
                 except json.JSONDecodeError:
                     data = {"code": -1, "status": "error", "msg": text[:500], "data": None}
-                if data.get("status") not in ("success", "SUCCESS", None) or data.get("code") not in (200, None):
-                    # 兼容部分直接返回 data 的端点
-                    if data.get("code") is not None:
-                        raise HojError(f"{method} {path}: {data.get('msg') or data.get('status')} {data}")
+                # HOJ 的响应体是 {"status": 200, "msg": ..., "data": ...}；业务失败时 HTTP 状态仍可能是 200，
+                # 必须看 status（部分实例用 code）。直接返回数据的端点没有这两个字段。
+                if isinstance(data, dict):
+                    failed = any(isinstance(data.get(k), int) and data[k] != 200 for k in ("status", "code"))
+                    if failed or str(data.get("status", "")).lower() == "error":
+                        raise HojError(f"{method} {path}: {data.get('msg') or data.get('status')}")
                 return resp.status, data, dict(resp.headers)
         except error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")
@@ -154,8 +157,12 @@ class HojClient:
     # ---------- 账号 ----------
 
     def login(self, username, password):
-        self._request_data("POST", "api/admin/login",
-                           json_body={"username": username, "password": password})
+        """账号密码登录。HOJ 通过响应头 Authorization 下发 JWT，后续请求都要带上。"""
+        _, _, headers = self._request("POST", "api/admin/login",
+                                      json_body={"username": username, "password": password})
+        token = {k.lower(): v for k, v in headers.items()}.get("authorization")
+        if token:
+            self.auth_token = token
         return self
 
     def login_with_token(self, attempts=3):

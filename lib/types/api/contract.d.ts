@@ -11,8 +11,21 @@
 export declare const API_PREFIX = "/oi-workbench/api";
 /** Plugin package name, echoed by `/state`. */
 export declare const PLUGIN_NAME = "@muyangplus/dsh-oi-workbench";
-/** Build target for one problem package. */
-export type BuildTarget = 'hydro' | 'hoj' | 'both';
+/** Online judges a problem package can be built for, in display order. */
+export declare const PACKAGE_LABELS: {
+    readonly hydro: "Hydro";
+    readonly hoj: "HOJ";
+    readonly hustoj: "HUSTOJ";
+    readonly qduoj: "QDUOJ";
+    readonly luogu: "洛谷";
+    readonly uoj: "UOJ";
+    readonly domjudge: "DOMjudge";
+    readonly dmoj: "DMOJ";
+};
+/** One online judge with its own package format. */
+export type PackageKind = keyof typeof PACKAGE_LABELS;
+/** Build target for one problem package; `both` is Hydro plus HOJ. */
+export type BuildTarget = PackageKind | 'both';
 /** Read-only facts about one discovered problem directory. */
 export interface ProblemBadges {
     /** `problem.md` exists. */
@@ -28,6 +41,11 @@ export interface ProblemBadges {
     /** `data/` holds at least one `.in` file. */
     readonly hasData: boolean;
 }
+/** One step of the authoring workflow, judged by the files present. */
+export interface ProblemStage {
+    readonly label: string;
+    readonly done: boolean;
+}
 /** One problem directory discovered under the workbench root. */
 export interface ProblemEntry {
     /** Slash-separated path relative to the workbench root. */
@@ -35,6 +53,8 @@ export interface ProblemEntry {
     /** Absolute directory path. */
     readonly path: string;
     readonly badges: ProblemBadges;
+    /** Authoring stages in workflow order. */
+    readonly stages: readonly ProblemStage[];
 }
 /** Online-judge kind the profile addresses. */
 export type OjKind = 'hydro' | 'hoj';
@@ -50,9 +70,9 @@ export interface OjProfile {
     readonly name: string;
     /** Instance base URL, for example `https://hydro.example.com`. */
     readonly base: string;
-    /** Login user name, or empty when only a cookie/token is used. */
+    /** Login user name; empty means the credential is a Hydro cookie or a HOJ token instead of a password. */
     readonly user: string;
-    /** Environment variable holding the password or session cookie. */
+    /** Credential name (an environment variable name) holding the password, cookie or token. */
     readonly credentialEnv: string;
 }
 /** Persisted OJ configuration. */
@@ -60,6 +80,25 @@ export interface OjConfig {
     readonly profiles: readonly OjProfile[];
     /** `id` of the profile the panel treats as default, or empty. */
     readonly activeProfileId: string;
+}
+/** Whether a named credential is available; never carries the value. */
+export interface CredentialStatus {
+    readonly configured: boolean;
+    /** Layer supplying the value: `env`, `memory`, or one named by the DSH credential service. */
+    readonly source?: string;
+}
+/** One publication of a problem to an OJ. */
+export interface PublishJob {
+    /** Problem path relative to the root. */
+    readonly problem: string;
+    /** Display name of the OJ connection. */
+    readonly target: string;
+    readonly status: 'running' | 'ok' | 'failed';
+    readonly step: number;
+    readonly steps: number;
+    /** Current step while running, final result afterwards. */
+    readonly message: string;
+    readonly command?: CommandResult;
 }
 /** One saved contest plan (a manifest draft the panel can rebuild). */
 export interface ContestEntry {
@@ -70,6 +109,29 @@ export interface ContestEntry {
     /** ISO timestamp of the last save. */
     readonly updatedAt: string;
 }
+/** AI coding agents the system can be connected to besides DeepSeek Harness. */
+export type AgentId = 'claude' | 'codex' | 'cursor' | 'gemini' | 'copilot' | 'opencode';
+/** Install for every project of the user, or only for the workbench root. */
+export type EnvironmentScope = 'user' | 'project';
+/** One installed half (skill directory or MCP entry) of an agent environment. */
+export interface EnvironmentPart {
+    /** `foreign`: same name but not written by this system; `unreadable`: config cannot be parsed safely. */
+    readonly state: 'absent' | 'current' | 'outdated' | 'foreign' | 'unreadable';
+    readonly path: string;
+    readonly version?: string;
+}
+/** Connection status of one agent in one scope. */
+export interface EnvironmentEntry {
+    readonly agent: AgentId;
+    readonly label: string;
+    readonly scope: EnvironmentScope;
+    readonly skill: EnvironmentPart;
+    readonly mcp: EnvironmentPart;
+    /** Version installed through the agent's own plugin or extension mechanism. */
+    readonly native?: string;
+}
+/** What serves the panel: the DSH Web GUI, or the system's own local server. */
+export type PanelHost = 'dsh' | 'standalone';
 /** Full snapshot the panel renders. */
 export interface WorkbenchState {
     readonly root: string;
@@ -81,7 +143,11 @@ export interface WorkbenchState {
     readonly skillRegistered: boolean;
     readonly problems: readonly ProblemEntry[];
     readonly oj: OjConfig;
+    /** Credential availability by the names the OJ profiles refer to. */
+    readonly credentials: Readonly<Record<string, CredentialStatus>>;
     readonly contests: readonly ContestEntry[];
+    readonly host: PanelHost;
+    readonly environments: readonly EnvironmentEntry[];
 }
 /** Result of one spawned Python tool run. */
 export interface CommandResult {
@@ -121,6 +187,28 @@ export type WorkbenchAction = {
 } | {
     readonly kind: 'oj-test';
     readonly id: string;
+}
+/** Sign in with the stored credential, without changing anything on the OJ. */
+ | {
+    readonly kind: 'oj-login';
+    readonly id: string;
+} | {
+    readonly kind: 'oj-credential-set';
+    readonly id: string;
+    readonly value: string;
+} | {
+    readonly kind: 'oj-credential-clear';
+    readonly id: string;
+} | {
+    readonly kind: 'publish';
+    readonly dir: string;
+    readonly profileId: string;
+    /** Overrides the problem id of `spec.json`. */
+    readonly pid?: string;
+    /** Create the problem hidden/private; anything but `false` counts as true. */
+    readonly hidden?: boolean;
+    /** Only show the plan; anything but `false` counts as true. */
+    readonly dryRun?: boolean;
 } | {
     readonly kind: 'contest-save';
     readonly contest: {
@@ -134,6 +222,14 @@ export type WorkbenchAction = {
 } | {
     readonly kind: 'contest-build';
     readonly id: string;
+} | {
+    readonly kind: 'env-install';
+    readonly agent: AgentId;
+    readonly scope: EnvironmentScope;
+} | {
+    readonly kind: 'env-uninstall';
+    readonly agent: AgentId;
+    readonly scope: EnvironmentScope;
 };
 /** Payload of a successful `/action` response. */
 export interface ActionOutcome {
@@ -144,6 +240,8 @@ export interface ActionOutcome {
     readonly command?: CommandResult;
     /** Refreshed state after a mutating action; omitted for read-only actions. */
     readonly state?: WorkbenchState;
+    /** The publication this action started; follow it through `GET /publish`. */
+    readonly job?: PublishJob;
 }
 /** Envelope of every JSON response; `ok: false` carries a readable `error`. */
 export type ApiEnvelope<T> = {

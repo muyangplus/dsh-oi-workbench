@@ -4,23 +4,27 @@
 ci_quality.py —— CI 代码质量检查（仅 Python 标准库，无需 g++）。
 
 覆盖（决定 CI 是否放行）：
-  1. 版本一致性：package.json version == version-records/VERSION.md 当前版本，
+  1. 版本一致性：package.json version == version-records/VERSION.md 当前版本
+     == .claude-plugin/plugin.json == gemini-extension.json，
      且 version-records/changelog/v<version>.md 存在；
   2. spec_support：io（新字段 / 旧 fileIO / 缺省）、judge（special→spj、interactive、
      checker）、mode（显式 / type=acm / subtasks / 缺省）解析断言；
   3. build_package 的 config.yaml 映射（纯函数）：file IO 输出 inputFile/outputFile；
      spj 输出 checker/testlib；subtasks 输出 subtasks；
-  4. generator 打包器 --check 一个内置参考题（build_package / build_hoj_package）。
+  4. generator 打包器 --check 一个内置参考题（build_package / build_hoj_package）；
+  5. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档。
 
 退出码 0 = 全绿。
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote
 
 HERE = Path(__file__).resolve()
 REPO = HERE.parent.parent               # tools/ -> 仓库根
@@ -48,6 +52,9 @@ def version_consistency():
     ver = str(pkg["version"])
     vm = (REPO / "version-records" / "VERSION.md").read_text(encoding="utf-8")
     assert ("| 当前版本（dev 仓库） | %s |" % ver) in vm, "VERSION.md 未记录当前版本 %s" % ver
+    for name in (".claude-plugin/plugin.json", "gemini-extension.json"):
+        manifest = json.loads((REPO / name).read_text(encoding="utf-8"))
+        assert manifest["version"] == ver, "%s 版本 %s != %s" % (name, manifest["version"], ver)
     cl = REPO / "version-records" / "changelog" / ("v%s.md" % ver)
     assert cl.is_file(), "缺少 changelog/v%s.md" % ver
 
@@ -141,6 +148,51 @@ def reference_consistency_check():
             assert total == data_count, "%s: 题面表格点数(%d) != data 点数(%d)" % (name, total, data_count)
 
 
+def heading_anchors(text):
+    """按 GitHub 的规则生成标题锚点。"""
+    anchors, seen = set(), {}
+    for title in re.findall(r"^#{1,6}\s+(.+?)\s*#*$", text, re.M):
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", title)
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        anchors.add("%s-%d" % (slug, count) if count else slug)
+    return anchors
+
+
+def docs_check():
+    """文档链接与登记；公共仓库没有开发文档，因此只检查存在的文件。"""
+    def body(path):  # 代码块里的 # 与链接不是文档结构
+        return re.sub(r"^( *)```.*?^\1```", "", path.read_text(encoding="utf-8"), flags=re.M | re.S)
+
+    dev_docs = REPO / "docs" / "dev"
+    pages = [p for p in (REPO / "README.md", REPO / "DEVELOPMENT.md", REPO / "NOTICE.md") if p.is_file()]
+    for folder in ("docs", "version-records", "skills"):
+        pages += sorted((REPO / folder).rglob("*.md"))
+    problems = []
+    for page in pages:
+        name = page.relative_to(REPO).as_posix()
+        text = re.sub(r"`[^`\n]*`", "", body(page))
+        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+            if re.match(r"[a-z][a-z0-9+.-]*:", link):
+                continue
+            path, _, anchor = unquote(link).partition("#")
+            target = (page.parent / path).resolve() if path else page
+            if not target.exists():
+                problems.append("%s: 链接不存在 %s" % (name, link))
+            elif anchor and target.suffix == ".md" and anchor not in heading_anchors(body(target)):
+                problems.append("%s: 锚点不存在 %s" % (name, link))
+            internal = page.name == "DEVELOPMENT.md" or dev_docs in page.parents or name == "README.md"
+            if not internal and (target == REPO / "DEVELOPMENT.md" or target == dev_docs or dev_docs in target.parents):
+                problems.append("%s: 使用者文档链接了开发文档 %s" % (name, link))
+    for folder in (REPO / "docs", dev_docs):
+        if folder.is_dir():
+            index = (folder / "README.md").read_text(encoding="utf-8")
+            problems += ["%s 未在目录 README.md 中登记" % p.relative_to(REPO).as_posix()
+                         for p in sorted(folder.glob("*.md")) if p.name != "README.md" and "(%s)" % p.name not in index]
+    assert not problems, "\n  ".join([""] + problems)
+
+
 def main():
     try:  # 参考题 data 不入库：任何检查前先确保现场重造（新鲜克隆/CI 无 data）
         import regenerate_reference
@@ -155,6 +207,7 @@ def main():
         ("config-mapping", config_mapping_check),
         ("generator-check", generator_check),
         ("reference-consistency", reference_consistency_check),
+        ("docs", docs_check),
     ]:
         check(name, fn)
     if failures:

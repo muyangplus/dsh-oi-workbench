@@ -38,7 +38,10 @@ $env:HOJ_TOKEN = "<jwt>"
 # 发布题目目录（自动生成 HOJ 包并经 /api/file/import-problem 导入，需 root）
 python hoj-bridge\publish_problem.py --base https://oj.example.com --problem-dir examples\demo
 
-# 直接通过 admin API 创建（需要 problem_admin/admin；注意 codeTemplates 必须给 lid）
+# 只确认能否登录，不发布
+python hoj-bridge\publish_problem.py --base https://oj.example.com --check-login
+
+# 直接通过 admin API 创建（需要 problem_admin/admin）；加 --hidden 创建为私有题目
 python hoj-bridge\publish_problem.py --base ... --token <jwt> --problem-dir examples\demo --direct
 
 # 覆盖题目展示 ID（整卷批量上传时连续编号）
@@ -67,7 +70,7 @@ python hoj-bridge\manage_hoj.py judge-rejudge --base ... --user root --submit-id
 | 通道 | 接口 | 适用 |
 |---|---|---|
 | **HOJ 原生 zip（推荐）** | `POST /api/file/import-problem`（需 root） | 后端自动做 语言/标签/代码模板 名称→id、`author` 缺省、测试数据落盘；用 `build_hoj_package.py` 的 `--problem-id` 覆盖展示 ID |
-| admin 直传 DTO | `POST /api/admin/problem` | 需要精确控制字段时。**`codeTemplates` 必须给 `lid`（语言 id）**，传 `language` 名字会外键失败报 500；`author` 需自己填 |
+| admin 直传 DTO | `POST /api/admin/problem` | 没有 `root` 权限，或需要精确控制字段时；面板用这个通道。接口只认 `codeTemplates` 的 `lid`（语言 id）且不补 `author`，`publish_problem.py --direct` 会自动换算和填写 |
 
 > 注意：`api/admin/problem?pid=` 的 `pid` 是**数据库自增 id**，不是展示编号；
 > 按展示编号查题先走 `api/admin/problem/get-problem-list`。
