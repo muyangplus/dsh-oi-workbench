@@ -23,11 +23,14 @@ IO 与评测模式从 spec.json 读取（约定见 spec_support.py / templates/p
     - standard：stdin/stdout 管道；file：临时工作区，std 读/写 io 文件名，比对写出的文件。
     - spj：按 testlib 命令行约定调用 checker <input> <output> <answer>，
       退出码 0 = AC，否则 WA（checker 源码放 data/ 或 checker/ 下）。
-    - 计分：traditional/acm 逐点；subtask 捆绑（组内全 AC 且依赖组通过才计分）。
+    - 计分：traditional 逐点；acm 全部通过才得分；subtask 按 type 取最低（min，默认）、求和（sum）
+      或最高（max），依赖的 subtask 全部通过才计分。
+    - 内存：峰值超过限制判 MLE；Windows 上不检查内存。
     - 输出比较：全文比较（过滤行末空格及文末换行）。
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -43,39 +46,7 @@ DEFAULT_COMPILE = "-O2 -std=c++14 -static"
 DEFAULT_TIME_MS = 1000
 DEFAULT_MEMORY_MB = 512
 
-try:
-    from spec_support import grader_path, resolve_io, resolve_judge, resolve_mode
-except ImportError:  # 兜底：在被以非规则方式调用时也能工作
-    def resolve_io(spec):
-        io = spec.get("io") or {}
-        if isinstance(io, dict) and io.get("type") == "file":
-            return "file", io.get("input") or "problem.in", io.get("output") or "problem.out"
-        fio = spec.get("fileIO")
-        if isinstance(fio, dict) and (fio.get("input") or fio.get("output")):
-            return "file", fio.get("input") or "problem.in", fio.get("output") or "problem.out"
-        return "standard", None, None
-
-    def resolve_judge(spec):
-        judge = dict(spec.get("judge") or {})
-        jtype = judge.get("type") or "default"
-        if jtype == "special":
-            jtype = "default"
-            judge["spj"] = True
-        if jtype in ("interactive", "communication"):
-            judge["spj"] = True
-        return {"type": jtype, "spj": bool(judge.get("spj")),
-                "checker": judge.get("checker"), "interactor": judge.get("interactor")}
-
-    def grader_path(pdir, judge):
-        return None
-
-    def resolve_mode(spec):
-        mode = (spec.get("judge") or {}).get("mode")
-        if mode in ("traditional", "subtask", "acm"):
-            return mode
-        if str(spec.get("type", "oi")).lower() in ("acm", "0", "false"):
-            return "acm"
-        return "subtask" if spec.get("subtasks") else "traditional"
+from spec_support import case_points, grader_path, resolve_io, resolve_judge, resolve_mode, subtask_type
 
 
 def load_spec(pdir):
@@ -236,34 +207,61 @@ def find_checker_source(pdir, name):
     return None
 
 
-def run_stdio(exe, in_path, timeout):
-    with open(in_path, "rb") as fin:
+RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_limited.py")
+
+
+class Limits:
+    """运行选手程序的时间与内存限制。"""
+
+    def __init__(self, time_ms, memory_mb, folder):
+        self.time_ms, self.memory_mb, self.folder = time_ms, memory_mb, folder
+        # 超过时限后再等一会儿，以便给出实际用时。
+        self.timeout = max(0.05, time_ms / 1000.0 * 1.5 + 0.5)
+        self.measured = os.name != "nt"
+
+    def command(self, program):
+        """program 是运行命令的参数列表。"""
+        if not self.measured:
+            return list(program)
+        space = max(self.memory_mb * 4, self.memory_mb + 1024) * 1024 * 1024
+        return [sys.executable, "-S", "-E", RUNNER, self.report, str(self.timeout), str(space), *program]
+
+    @property
+    def report(self):
+        return os.path.join(self.folder, "run.json")
+
+    def result(self, returncode, elapsed_ms):
+        """返回 (退出码, 毫秒, 峰值 MB 或 None, 是否超时)。"""
+        if not self.measured:
+            return returncode, elapsed_ms, None, False
+        with open(self.report, encoding="utf-8") as f:
+            report = json.load(f)
+        os.remove(self.report)
+        return report["returncode"], report["elapsed_ms"], report["peak_mb"], report["timeout"]
+
+    def exceeded(self, peak_mb):
+        return peak_mb is not None and peak_mb > self.memory_mb
+
+
+def run_program(program, limits, stdin_path, stdout_path, stderr_path, workdir=None):
+    """运行一次选手程序，输出写入文件；超时时抛出 TimeoutExpired。"""
+    with open(stdin_path, "rb") as fin, open(stdout_path, "wb") as fout, open(stderr_path, "wb") as ferr:
         st = time.perf_counter()
-        cp = subprocess.run([exe], stdin=fin, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, timeout=timeout)
+        # 时限由 run_limited.py 执行，这里多留的时间只用于它异常的情况。
+        cp = subprocess.run(limits.command(program), stdin=fin, stdout=fout, stderr=ferr, cwd=workdir,
+                            timeout=limits.timeout + (10 if limits.measured else 0))
         elapsed_ms = (time.perf_counter() - st) * 1000
-    return cp, elapsed_ms
+    code, elapsed_ms, peak_mb, expired = limits.result(cp.returncode, elapsed_ms)
+    if expired and not limits.exceeded(peak_mb):
+        raise subprocess.TimeoutExpired(program, limits.timeout)
+    return code, elapsed_ms, peak_mb
 
 
-def run_fileio(exe, workdir, in_path, read_name, write_name, timeout, auto=False):
-    """auto 为真时标准输入输出也可用：输入同时来自 stdin，没有输出文件时取 stdout。"""
-    shutil.copyfile(in_path, os.path.join(workdir, read_name))
-    out_path = os.path.join(workdir, write_name)
-    if os.path.exists(out_path):
-        os.remove(out_path)
-    st = time.perf_counter()
-    try:
-        with open(in_path if auto else os.devnull, "rb") as stdin:
-            cp = subprocess.run([exe], cwd=workdir, stdin=stdin,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
-    finally:
-        elapsed_ms = (time.perf_counter() - st) * 1000
-    if os.path.exists(out_path):
-        with open(out_path, encoding="utf-8", errors="replace") as f:
-            output = f.read()
-    else:
-        output = cp.stdout.decode("utf-8", "replace") if auto else ""
-    return cp, elapsed_ms, output
+def read_tail(path, limit=200):
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        f.seek(max(0, f.tell() - limit * 4))
+        return f.read().decode("utf-8", "replace")[-limit:]
 
 
 def run_checker(checker_exe, in_path, actual_path, exp_path, timeout):
@@ -300,62 +298,291 @@ def _pump(src, dst):
             pass
 
 
-def run_interactive(exe, interactor_exe, in_path, exp_path, output_path, workdir, timeout):
-    """运行交互题：solution <-> interactor 双向管道；interactor 退出码 0 = AC。
+def run_interactive(program, interactor_exe, in_path, exp_path, output_path, workdir, limits):
+    """运行交互题：solution <-> interactor 双向管道，返回 (verdict, detail, 毫秒或 None)。
 
     testlib interactor 参数约定：<input-file> <output-file> <answer-file>，
-    output-file 为 interactor 写参与者输出的文件。
-    使用两个泵线程中转 solution 与 interactor 之间的数据，避免管道 EOF 死锁。
+    output-file 为 interactor 写参与者输出的文件；退出码 0 = AC。
+    使用两个泵线程中转 solution 与 interactor 之间的数据，避免管道 EOF 死锁；
+    错误输出写入文件，不会因管道写满而卡住。
     """
-    st = time.perf_counter()
-    try:
-        inter = subprocess.Popen(
-            [interactor_exe, in_path, output_path, exp_path],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        sol = subprocess.Popen(
-            [exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, cwd=workdir)
+    sol_log, inter_log = (os.path.join(workdir, name) for name in ("solution.err", "interactor.err"))
+    with open(sol_log, "wb") as sol_err, open(inter_log, "wb") as inter_err, contextlib.ExitStack() as stack:
+        st = time.perf_counter()
+        inter = subprocess.Popen([interactor_exe, in_path, output_path, exp_path],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=inter_err)
+        stack.callback(stop, inter)
+        sol = subprocess.Popen(limits.command(program), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=sol_err, cwd=workdir)
+        stack.callback(stop, sol)
+        pumps = [threading.Thread(target=_pump, args=pipes, daemon=True)
+                 for pipes in ((sol.stdout, inter.stdin), (inter.stdout, sol.stdin))]
+        for pump in pumps:
+            pump.start()
+        deadline = st + limits.timeout + (10 if limits.measured else 0)
+        while sol.poll() is None and time.perf_counter() < deadline:
+            if inter.poll():
+                # interactor 已经判错。选手程序可能还在等它的回复，不必等到超时。
+                try:
+                    sol.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    return "WA", " ".join(read_tail(inter_log).split()), None
+            time.sleep(0.002)
+        if sol.returncode is None:
+            return "TLE", ">= %.0fms" % (limits.timeout * 1000), None
+        code, elapsed_ms, peak_mb, expired = limits.result(sol.returncode, (time.perf_counter() - st) * 1000)
+        try:
+            # 选手程序结束后，interactor 读到文件尾就会给出结论。
+            inter.wait(timeout=limits.timeout)
+        except subprocess.TimeoutExpired:
+            stop(inter)
+            return "RE", "interactor 没有结束", None
+        for pump in pumps:
+            pump.join(timeout=1)
 
-        t1 = threading.Thread(target=_pump, args=(sol.stdout, inter.stdin), daemon=True)
-        t2 = threading.Thread(target=_pump, args=(inter.stdout, sol.stdin), daemon=True)
-        t1.start()
-        t2.start()
+    message = " ".join((read_tail(inter_log) + " " + read_tail(sol_log)).split())[:200]
+    detail = "%.1fms%s" % (elapsed_ms, (" " + message) if message else "")
+    if limits.exceeded(peak_mb):
+        return "MLE", memory_detail(peak_mb, limits), elapsed_ms
+    if expired:
+        return "TLE", ">= %.0fms" % (limits.timeout * 1000), None
+    # interactor 判错后会先退出，选手程序随后因管道关闭而异常，此时以 interactor 的结论为准。
+    if code != 0 and inter.returncode == 0:
+        return "RE", "solution exit=%d%s" % (code, (" " + message) if message else ""), elapsed_ms
+    if inter.returncode == 0 and elapsed_ms > limits.time_ms:
+        return "TLE", "%.1fms > %dms" % (elapsed_ms, limits.time_ms), elapsed_ms
+    return ("AC" if inter.returncode == 0 else "WA"), detail, elapsed_ms
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def memory_detail(peak_mb, limits):
+    return "%.1fMB > %dMB" % (peak_mb, limits.memory_mb)
+
+
+def subtask_result(spec, subtask, verdicts):
+    """返回 (得分, 是否全部通过)。"""
+    cases = subtask.get("cases") or []
+    points = case_points(spec, subtask)
+    accepted = [verdicts.get(case["input"]) == "AC" for case in cases]
+    passed = bool(cases) and all(accepted)
+    kind = subtask_type(spec, subtask)
+    if kind == "sum":
+        return sum(point for point, ok in zip(points, accepted) if ok), passed
+    if kind == "max":
+        return max([point for point, ok in zip(points, accepted) if ok], default=0), passed
+    return (int(subtask.get("score") or 0) if passed else 0), passed
+
+
+class CaseResult:
+    """一个测试点的结果。elapsed_ms 为 None 表示没有测到用时，例如超时后被终止。"""
+
+    def __init__(self, name, verdict, detail, elapsed_ms=None):
+        self.name, self.verdict, self.detail, self.elapsed_ms = name, verdict, detail, elapsed_ms
+
+
+class Evaluator:
+    """一道题的评测环境：读取配置、编译 checker 与 interactor，然后可以评测任意多份程序。
+
+    folder 是调用者提供的临时目录。题目本身有问题时直接退出并说明原因。
+    """
+
+    def __init__(self, pdir, folder, time_ms=None, memory_mb=None, compile_flags=DEFAULT_COMPILE,
+                 file_io=None, testlib_dir=None):
+        self.pdir, self.folder, self.compile_flags = os.path.normpath(pdir), folder, compile_flags
+        self.spec = spec = load_spec(self.pdir)
+        self.time_ms = time_ms or parse_time_ms(spec.get("time", "1000ms"))
+        self.memory_mb = memory_mb or parse_memory_mb(spec.get("memory", "256m"))
+        self.data_dir = os.path.join(self.pdir, "data")
+        self.pairs = self._find_pairs()
+        io_mode, io_in, io_out = resolve_io(spec)
+        self.judge = resolve_judge(spec)
+        self.mode = resolve_mode(spec)
+        self.subtasks = spec.get("subtasks")
+        self.file_io = file_io or (None if io_mode == "standard" else (io_in, io_out))
+        self.grader = grader_path(self.pdir, self.judge)
+        if self.judge["type"] == "grader" and not self.grader:
+            sys.exit("函数交互题未找到 grader 源码（期望在 data/ 或 checker/）")
+        self.auto_io = bool(self.grader) and not self.file_io
+        if self.auto_io:  # grader 可能自己 freopen，也可能读标准输入
+            name = os.path.basename(os.path.abspath(self.pdir))
+            self.file_io = (name + ".in", name + ".out")
+        self.limits = Limits(self.time_ms, self.memory_mb, folder)
+        self._scores = get_score_map(self.pdir, len(self.pairs))
+        self._programs = 0
+        print("[mode] judge.mode=%s io=%s%s" % (
+            self.mode, io_mode, " spj=%s" % self.judge["checker"] if self.judge["spj"] and self.judge["checker"] else ""))
+        self._helpers = self._start_helpers(testlib_dir)
+
+    def _find_pairs(self):
+        if not os.path.isdir(self.data_dir):
+            sys.exit("缺少 data/ 目录: %s" % self.data_dir)
+        pairs = []
+        for f in sorted(os.listdir(self.data_dir)):
+            if f.endswith(".in"):
+                base = f[:-3]
+                out = base + ".out"
+                if not os.path.exists(os.path.join(self.data_dir, out)):
+                    out = base + ".ans"
+                if os.path.exists(os.path.join(self.data_dir, out)):
+                    pairs.append((f, out))
+        if not pairs:
+            sys.exit("data/ 下没有 .in/.out 配对")
+        return pairs
+
+    def _start_helpers(self, testlib_dir):
+        testlib_dir = testlib_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "testlib")
+        testlib_h = os.path.join(testlib_dir, "testlib.h")
+
+        def ensure_testlib(src):
+            if not os.path.exists(testlib_h):
+                with open(src, encoding="utf-8", errors="ignore") as f:
+                    text = f.read()
+                if re.search(r'#\s*include\s*[<"]testlib\.h[>"]', text):
+                    sys.exit(
+                        "checker/interactor 使用 testlib.h，但未找到 %s；"
+                        "请按 generator/testlib/README.md 放置官方 testlib.h（MIT）" % testlib_h)
+
+        helpers = {}
+        if self.judge["spj"]:
+            for label, missing in (("interactor", "交互题未找到 interactor 源码"), ("checker", "spj 未找到 checker 源码")):
+                name = self.judge.get(label)
+                if not name:
+                    continue
+                helper_src = find_checker_source(self.pdir, name)
+                if not helper_src:
+                    sys.exit("%s: %s（期望在 data/ 或 checker/）" % (missing, name))
+                ensure_testlib(helper_src)
+                helper_exe = os.path.join(self.folder, label + (".exe" if os.name == "nt" else ""))
+                helpers[label] = HelperBuild(label, helper_src, helper_exe, self.compile_flags, testlib_dir)
+        return helpers
+
+    def compile(self, source):
+        """编译一份程序，返回 (运行命令, 错误信息)，两者恰有一个为 None。Python 程序直接解释执行。"""
+        if source.endswith(".py"):
+            return [sys.executable, os.path.abspath(source)], None
+        self._programs += 1
+        exe = os.path.join(self.folder, "program%d%s" % (self._programs, ".exe" if os.name == "nt" else ""))
+        cp = compile_source(source, exe, self.compile_flags, [os.path.dirname(self.grader)] if self.grader else None,
+                            [self.grader] if self.grader else ())
+        if cp.returncode != 0:
+            return None, "%s\n%s" % (cp.stdout, cp.stderr)
+        return [exe], None
+
+    def _helper(self, label):
+        return self._helpers[label].finish() if label in self._helpers else None
+
+    def _warm_up(self, program):
+        """新编译 exe 首次启动会被本机杀软/装载器拖慢（首个测试点假 TLE），先跑一小段丢弃结果。"""
+        try:
+            if self.file_io:
+                wu = os.path.join(self.folder, "warmup")
+                os.makedirs(wu, exist_ok=True)
+                with open(os.path.join(wu, self.file_io[0]), "w", encoding="utf-8") as f:
+                    f.write("0 0\n")
+                subprocess.run(program, cwd=wu, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            else:
+                subprocess.run(program, input=b"0 0\n", stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+        except Exception:
+            pass
+
+    def run(self, program):
+        """逐点评测一份程序，依次给出 CaseResult。全部编译完成后才开始运行，避免影响计时。"""
+        interactor_exe, checker_exe = self._helper("interactor"), self._helper("checker")
+        self._warm_up(program)
+        for in_name, out_name in self.pairs:
+            # 每个测试点用全新的目录，上一份程序或上一个测试点的文件不会留下来。
+            workdir = tempfile.mkdtemp(prefix="case-", dir=self.folder)
+            try:
+                yield self._run_case(program, interactor_exe, checker_exe, in_name, out_name, workdir)
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+    def _run_case(self, program, interactor_exe, checker_exe, in_name, out_name, workdir):
+        limits, file_io = self.limits, self.file_io
+        in_path, exp_path = os.path.join(self.data_dir, in_name), os.path.join(self.data_dir, out_name)
+        elapsed_ms = None
+
+        def result(verdict, detail):
+            return CaseResult(in_name, verdict, detail, elapsed_ms)
 
         try:
-            sol.wait(timeout=timeout)
-            inter.wait(timeout=timeout)
+            if interactor_exe:
+                # 交互题的输入属于 interactor，不能直接交给选手程序。
+                return CaseResult(in_name, *run_interactive(program, interactor_exe, in_path, exp_path,
+                                                            os.path.join(workdir, "participant.out"), workdir, limits))
+            actual_path = os.path.join(workdir, file_io[1] if file_io else "actual.out")
+            err_path = os.path.join(workdir, "program.err")
+            if file_io:
+                shutil.copyfile(in_path, os.path.join(workdir, file_io[0]))
+                stdout_path = os.path.join(workdir, "program.out")
+                # auto_io 为真时标准输入输出也可用：输入同时来自 stdin，没有输出文件时取 stdout。
+                code, elapsed_ms, peak_mb = run_program(
+                    program, limits, in_path if self.auto_io else os.devnull, stdout_path, err_path, workdir)
+                if not os.path.exists(actual_path):
+                    shutil.copyfile(stdout_path if self.auto_io else os.devnull, actual_path)
+            else:
+                code, elapsed_ms, peak_mb = run_program(program, limits, in_path, actual_path, err_path)
+
+            if limits.exceeded(peak_mb):
+                return result("MLE", memory_detail(peak_mb, limits))
+            if code != 0:
+                return result("RE", read_tail(err_path))
+            if elapsed_ms > self.time_ms:
+                return result("TLE", "%.1fms > %dms" % (elapsed_ms, self.time_ms))
+            if checker_exe:
+                ck, ck_ms = run_checker(checker_exe, in_path, actual_path, exp_path, max(limits.timeout, 10))
+                if ck is None:
+                    return result("TLE", "checker >= %.0fms" % ck_ms)
+                msg = ((ck.stdout or "") + (ck.stderr or "")).strip().replace("\n", " ")[:120]
+                return result("AC" if ck.returncode == 0 else "WA", "%.1fms%s" % (elapsed_ms, (" " + msg) if msg else ""))
+            with open(exp_path, encoding="utf-8", errors="replace") as f:
+                expected = f.read()
+            with open(actual_path, encoding="utf-8", errors="replace") as f:
+                actual_text = f.read()
+            compare = self.judge.get("compare") or "both"
+            same = normalize_output(actual_text, compare) == normalize_output(expected, compare)
+            return result("AC" if same else "WA", "%.1fms" % elapsed_ms)
         except subprocess.TimeoutExpired:
-            sol.kill()
-            inter.kill()
-            sol.wait()
-            inter.wait()
-            return {"timeout": True, "elapsed_ms": timeout * 1000}
+            return result("TLE", ">= %.0fms" % (limits.timeout * 1000))
+        except Exception as e:
+            return result("RE", str(e)[-200:])
 
-        t1.join(timeout=1)
-        t2.join(timeout=1)
-        elapsed_ms = (time.perf_counter() - st) * 1000
+    def case_score(self, idx, in_name):
+        """逐点计分时第 idx 个测试点（从 1 开始）的分值。"""
+        score = self._scores.get(in_name)
+        if score is None:
+            base, rem = divmod(100, len(self.pairs))
+            score = base + (1 if idx <= rem else 0)
+        return score
 
-        def read_err(pipe):
-            try:
-                if pipe is None:
-                    return ""
-                data = pipe.read()
-                return data.decode("utf-8", "replace")
-            except Exception:
-                return ""
-
-        sol_err = read_err(sol.stderr)
-        inter_err = read_err(inter.stderr)
-        msg = (inter_err + sol_err).strip().replace("\n", " ")[:200]
-        return {
-            "timeout": False,
-            "elapsed_ms": elapsed_ms,
-            "sol_rc": sol.returncode,
-            "inter_rc": inter.returncode,
-            "inter_msg": msg,
-        }
-    except Exception as e:
-        return {"timeout": False, "elapsed_ms": 0, "error": str(e)}
+    def total(self, verdicts):
+        """按计分方式汇总，返回 (总分, 各 subtask 的 (得分, 是否全部通过, 依赖))。"""
+        if self.mode == "acm":
+            return (100 if all(verdict == "AC" for verdict in verdicts.values()) else 0), []
+        if not self.subtasks:
+            return sum(self.case_score(idx, in_name) for idx, (in_name, _) in enumerate(self.pairs, 1)
+                       if verdicts.get(in_name) == "AC"), []
+        passed, rows = set(), []
+        for gidx, st in enumerate(self.subtasks, 1):
+            deps = st.get("if") or []
+            points, accepted = subtask_result(self.spec, st, verdicts)
+            if not all(d in passed for d in deps):
+                points, accepted = 0, False
+            if accepted:
+                passed.add(gidx)
+            rows.append((points, accepted, deps))
+        return sum(points for points, _, _ in rows), rows
 
 
 def main():
@@ -370,209 +597,26 @@ def main():
                     help="testlib.h 所在目录（默认 generator/testlib）")
     args = ap.parse_args()
 
-    pdir = os.path.normpath(args.problem_dir)
-    spec = load_spec(pdir)
-    time_ms = args.time or parse_time_ms(spec.get("time", "1000ms"))
-    memory_mb = args.memory or parse_memory_mb(spec.get("memory", "256m"))
-    timeout = max(0.05, time_ms / 1000.0 * 1.5 + 0.5)
-
-    data_dir = os.path.join(pdir, "data")
-    if not os.path.isdir(data_dir):
-        sys.exit("缺少 data/ 目录: %s" % data_dir)
-    pairs = []
-    for f in sorted(os.listdir(data_dir)):
-        if f.endswith(".in"):
-            base = f[:-3]
-            out = base + ".out"
-            if not os.path.exists(os.path.join(data_dir, out)):
-                out = base + ".ans"
-            if os.path.exists(os.path.join(data_dir, out)):
-                pairs.append((f, out))
-    if not pairs:
-        sys.exit("data/ 下没有 .in/.out 配对")
-
-    io_mode, io_in, io_out = resolve_io(spec)
-    judge = resolve_judge(spec)
-    mode = resolve_mode(spec)
-    file_io = args.file_io or (None if io_mode == "standard" else (io_in, io_out))
-    grader = grader_path(pdir, judge)
-    if judge["type"] == "grader" and not grader:
-        sys.exit("函数交互题未找到 grader 源码（期望在 data/ 或 checker/）")
-    auto_io = bool(grader) and not file_io
-    if auto_io:  # grader 可能自己 freopen，也可能读标准输入
-        name = os.path.basename(os.path.abspath(pdir))
-        file_io = (name + ".in", name + ".out")
-    source = os.path.join(pdir, args.source)
+    source = os.path.join(os.path.normpath(args.problem_dir), args.source)
     if not os.path.exists(source):
         sys.exit("源代码不存在: %s" % source)
-
-    print("[mode] judge.mode=%s io=%s%s" % (
-        mode, io_mode, " spj=%s" % judge["checker"] if judge["spj"] and judge["checker"] else ""))
-
     with tempfile.TemporaryDirectory(prefix="oiwb-judge-", ignore_cleanup_errors=True) as tmp:
-        testlib_dir = args.testlib_dir or os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "testlib")
-        testlib_h = os.path.join(testlib_dir, "testlib.h")
-
-        def ensure_testlib(src):
-            if not os.path.exists(testlib_h):
-                with open(src, encoding="utf-8", errors="ignore") as f:
-                    text = f.read()
-                if re.search(r'#\s*include\s*[<"]testlib\.h[>"]', text):
-                    sys.exit(
-                        "checker/interactor 使用 testlib.h，但未找到 %s；"
-                        "请按 generator/testlib/README.md 放置官方 testlib.h（MIT）" % testlib_h)
-
-        helpers = {}
-        if judge["spj"]:
-            for label, missing in (("interactor", "交互题未找到 interactor 源码"), ("checker", "spj 未找到 checker 源码")):
-                name = judge.get(label)
-                if not name:
-                    continue
-                helper_src = find_checker_source(pdir, name)
-                if not helper_src:
-                    sys.exit("%s: %s（期望在 data/ 或 checker/）" % (missing, name))
-                ensure_testlib(helper_src)
-                helper_exe = os.path.join(tmp, label + (".exe" if os.name == "nt" else ""))
-                helpers[label] = HelperBuild(label, helper_src, helper_exe, args.compile, testlib_dir)
-
-        exe = os.path.join(tmp, "program.exe" if os.name == "nt" else "program")
-        cp = compile_source(source, exe, args.compile, [os.path.dirname(grader)] if grader else None,
-                            [grader] if grader else ())
-        if cp.returncode != 0:
-            print(cp.stdout)
-            print(cp.stderr)
+        evaluator = Evaluator(args.problem_dir, tmp, args.time, args.memory, args.compile, args.file_io, args.testlib_dir)
+        program, error = evaluator.compile(source)
+        if program is None:
+            print(error)
             sys.exit("编译失败")
         print("[ok] 编译成功")
-        # 全部编译完成后才开始运行，避免影响计时。
-        interactor_exe = helpers["interactor"].finish() if "interactor" in helpers else None
-        checker_exe = helpers["checker"].finish() if "checker" in helpers else None
-        # 预热：新编译 exe 首次启动会被本机杀软/装载器拖慢（首个测试点假 TLE），先跑一小段丢弃结果。
-        try:
-            if file_io:
-                wu = os.path.join(tmp, "warmup")
-                os.makedirs(wu, exist_ok=True)
-                with open(os.path.join(wu, file_io[0]), "w", encoding="utf-8") as f:
-                    f.write("0 0\n")
-                subprocess.run([exe], cwd=wu, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-            else:
-                subprocess.run([exe], input=b"0 0\n", stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=5)
-        except Exception:
-            pass
-
-        score_map = get_score_map(pdir, len(pairs))
-        subtasks = spec.get("subtasks")
         verdicts = {}
-        results = []
-        for idx, (in_name, out_name) in enumerate(pairs, 1):
-            in_path = os.path.join(data_dir, in_name)
-            exp_path = os.path.join(data_dir, out_name)
-            try:
-                if file_io:
-                    workdir = os.path.join(tmp, "case%d" % idx)
-                    os.makedirs(workdir, exist_ok=True)
-                    cp, elapsed_ms, actual_text = run_fileio(
-                        exe, workdir, in_path, file_io[0], file_io[1], timeout, auto_io)
-                    actual_path = os.path.join(workdir, file_io[1])
-                    if not os.path.exists(actual_path):
-                        with open(actual_path, "w", encoding="utf-8") as f:
-                            f.write(actual_text or "")
-                else:
-                    cp, elapsed_ms = run_stdio(exe, in_path, timeout)
-                    actual_text = cp.stdout.decode("utf-8", "replace") if isinstance(cp.stdout, bytes) else (cp.stdout or "")
-                    workdir = os.path.join(tmp, "case%d" % idx)
-                    os.makedirs(workdir, exist_ok=True)
-                    actual_path = os.path.join(workdir, "actual.out")
-                    with open(actual_path, "w", encoding="utf-8") as f:
-                        f.write(actual_text)
-
-                if cp.returncode != 0:
-                    verdict = "RE"
-                    detail = (cp.stderr or "").decode("utf-8", "replace")[-200:] if isinstance(cp.stderr, bytes) else (cp.stderr or "")[-200:]
-                elif elapsed_ms > time_ms:
-                    verdict = "TLE"
-                    detail = "%.1fms > %dms" % (elapsed_ms, time_ms)
-                elif interactor_exe:
-                    ir = run_interactive(
-                        exe, interactor_exe, in_path, exp_path,
-                        os.path.join(os.path.dirname(actual_path), "participant.out"),
-                        os.path.dirname(actual_path), timeout)
-                    if ir.get("timeout"):
-                        verdict = "TLE"
-                        detail = ">= %.0fms" % ir["elapsed_ms"]
-                    elif ir.get("error"):
-                        verdict = "RE"
-                        detail = ir["error"]
-                    elif ir["sol_rc"] != 0:
-                        verdict = "RE"
-                        detail = "solution exit=%d%s" % (ir["sol_rc"], (" " + ir["inter_msg"]) if ir["inter_msg"] else "")
-                    elif ir["inter_rc"] == 0:
-                        verdict = "AC"
-                        detail = "%.1fms%s" % (ir["elapsed_ms"], (" " + ir["inter_msg"]) if ir["inter_msg"] else "")
-                    else:
-                        verdict = "WA"
-                        detail = "%.1fms%s" % (ir["elapsed_ms"], (" " + ir["inter_msg"]) if ir["inter_msg"] else "")
-                elif checker_exe:
-                    ck, ck_ms = run_checker(checker_exe, in_path, actual_path, exp_path, timeout)
-                    if ck is None:
-                        verdict = "TLE"
-                        detail = "checker >= %.0fms" % ck_ms
-                    else:
-                        verdict = "AC" if ck.returncode == 0 else "WA"
-                        msg = ((ck.stdout or "") + (ck.stderr or "")).strip().replace("\n", " ")[:120]
-                        detail = "%.1fms%s" % (elapsed_ms, (" " + msg) if msg else "")
-                else:
-                    with open(exp_path, encoding="utf-8", errors="replace") as f:
-                        expected = f.read()
-                    detail = "%.1fms" % elapsed_ms
-                    compare = judge.get("compare") or "both"
-                    verdict = "AC" if normalize_output(actual_text, compare) == normalize_output(expected, compare) else "WA"
-            except subprocess.TimeoutExpired:
-                verdict = "TLE"
-                elapsed_ms = timeout * 1000
-                detail = ">= %.0fms" % (timeout * 1000)
-            except Exception as e:
-                verdict = "RE"
-                elapsed_ms = 0
-                detail = str(e)[-200:]
-
-            verdicts[in_name] = verdict
-            results.append((idx, in_name, out_name, verdict, detail))
-            if subtasks:
-                print("  [%d] %s: %s (%s)" % (idx, in_name, verdict, detail))
-            else:
-                score = score_map.get(in_name)
-                if score is None:
-                    base = 100 // len(pairs)
-                    rem = 100 % len(pairs)
-                    score = base + (1 if idx <= rem else 0)
-                results[-1] = (idx, in_name, out_name, verdict, detail)
-                print("  [%d] %s: %s +%d (%s)" % (idx, in_name, verdict, score if verdict == "AC" else 0, detail))
-
-        # 计分
-        got = 0
-        if subtasks:
-            passed = set()
-            for gidx, st in enumerate(subtasks, 1):
-                deps = st.get("if") or []
-                st_cases = [c["input"] for c in (st.get("cases") or [])]
-                ok = all(verdicts.get(c) == "AC" for c in st_cases) and all(d in passed for d in deps)
-                gscore = int(st.get("score") or 0)
-                if ok:
-                    passed.add(gidx)
-                    got += gscore
-                print("  [subtask %d] %s +%d (case 依赖: %s)" % (gidx, "AC" if ok else "WA", gscore if ok else 0, deps or "-"))
-        else:
-            for idx, in_name in enumerate([p[0] for p in pairs], 1):
-                score = score_map.get(in_name)
-                if score is None:
-                    base = 100 // len(pairs)
-                    rem = 100 % len(pairs)
-                    score = base + (1 if idx <= rem else 0)
-                if verdicts.get(in_name) == "AC":
-                    got += score
+        for idx, case in enumerate(evaluator.run(program), 1):
+            verdicts[case.name] = case.verdict
+            points = "" if evaluator.subtasks or evaluator.mode == "acm" else " +%d" % (
+                evaluator.case_score(idx, case.name) if case.verdict == "AC" else 0)
+            print("  [%d] %s: %s%s (%s)" % (idx, case.name, case.verdict, points, case.detail))
+        got, rows = evaluator.total(verdicts)
+        for gidx, (points, accepted, deps) in enumerate(rows, 1):
+            print("  [subtask %d] %s +%d (case 依赖: %s)" % (
+                gidx, "AC" if accepted else "部分通过" if points else "WA", points, deps or "-"))
 
     print("[result] %d/100" % got)
     if got == 100:

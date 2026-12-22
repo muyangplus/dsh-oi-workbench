@@ -73,7 +73,7 @@ export declare class SourceClient {
      */
     constructor(dir: string, settings: UpdateSettings);
     /**
-     * 查询最新的正式版。
+     * 查询最新版本。测试通道同时查询正式版与测试版，取较新的一个，所以测试版转正后会自动换成正式版。
      * @param origin - 要查询的来源。
      * @param probe - 失败后还有其他来源时为 `true`，缩短等待。
      * @param since - 返回日志的起点；`undefined` 表示不需要日志。

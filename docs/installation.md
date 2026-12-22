@@ -7,7 +7,7 @@
 | 环境 | 安装方式 | 技能 | MCP 工具 | 管理面板 |
 |---|---|---|---|---|
 | DeepSeek Harness | `dsh plugin add` | 有 | 只有 `oiwb_status` 会话工具 | 侧边栏 |
-| Claude Code | 插件市场，或 `oiwb install` | 有 | 有 | `oiwb panel` |
+| Claude Code | 插件市场，或 `oiwb install` | 有 | 有 | `oiwb panel`；用 `oiwb install` 接入时另有[内置面板](panel.md#claude-code-内置面板) |
 | Gemini CLI | 扩展，或 `oiwb install` | 有 | 有 | `oiwb panel` |
 | Codex、Cursor、GitHub Copilot、OpenCode | `oiwb install` | 有 | 有 | `oiwb panel` |
 
@@ -44,6 +44,7 @@ dsh plugin --profile web add github:muyangplus/oi-workbench
 ```
 
 不使用插件市场时，改用 `npx @muyangplus/oi-workbench install --agent claude`。
+这种方式还会安装[内置面板](panel.md#claude-code-内置面板)。
 
 ## Gemini CLI
 
@@ -71,6 +72,9 @@ npx @muyangplus/oi-workbench install --agent cursor,copilot --project .
 
 也可以在[管理面板](panel.md)的「环境」页点选接入。
 
+验题与对拍可能需要几分钟。接入 Codex 时会把工具时限设为 31 分钟；有用户反映 Cursor 约 60 秒就停止等待，并且不能调整，
+这时在面板中验题，或让 agent 直接运行 `verify_solutions.py` 与 `stress_test.py`。
+
 ## 其他工具
 
 - 支持 Agent Skills 的工具：把 `skills/oi-workbench/` 整个目录放进它的技能目录。
@@ -89,9 +93,12 @@ npx @muyangplus/oi-workbench install --agent cursor,copilot --project .
 | GitHub Copilot | `.agents/skills/` | `.copilot/mcp-config.json` | `.mcp.json` |
 | OpenCode | `.agents/skills/` | `.config/opencode/opencode.json` | `opencode.json` |
 
+- Claude Code 的内置面板写入用户级的 `.claude/skills/oi-workbench-panel/`，其中没有技能。项目级接入与 `--skill-only` 不安装它。
 - 除 Claude Code 外，各环境共用一份技能。为其中一个接入后，其余几个也能看到技能，但 MCP 服务需要各自接入。
 - 用户级接入会把程序复制到 `~/.oi-workbench/app/`，MCP 服务从那里启动，不需要联网。
 - 项目级接入写入固定版本的 `npx` 命令，不含本机路径，可以随仓库提交。
+- OpenCode 另外写入一个内置面板插件，用户级在 `.config/opencode/plugins/oi-workbench/`，项目级在 `.opencode/plugins/oi-workbench/`，
+  用法见[管理面板](panel.md#opencode-内置面板)。加 `--skill-only` 时不安装。
 - 只更新或删除由本工具写入的内容。遇到来源不明的同名内容时停止，除非加 `--force`。
 
 ## 更新
@@ -118,6 +125,11 @@ npx @muyangplus/oi-workbench config update-mirror gh-proxy.com
 ```
 
 全部设置见[命令与工具参考](reference.md#更新设置)。
+
+### 测试版
+
+默认只收到正式版。在「更新」页勾选「接收测试版」，或运行 `config update-channel beta`，会同时收到测试版，它可能不稳定。
+对应的正式版发布后会自动换成正式版。取消后不会退回旧版本，会停在当前版本，直到有更新的正式版。
 
 ### 更新来源
 

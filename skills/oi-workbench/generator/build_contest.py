@@ -19,15 +19,18 @@ build_contest.py —— 一键构建一场比赛的全部交付产物。
       --story-dir drafts/csp-s-mock-pdf/story \
       --out dist/csp-s-mock
 
-可用 --skip-* 跳过某一步。
+--subtitle、--level、--time 只用于整卷 PDF 与 Lemon 说明，不写就不出现。
+可用 --skip-* 跳过某一步；没有安装 xelatex 时自动跳过 PDF。
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import oj_targets
+import spec_support
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -55,9 +58,9 @@ def run_all(steps):
 def main():
     ap = argparse.ArgumentParser(description="一键构建一场比赛的全部交付产物")
     ap.add_argument("--contest", default="LKCP")
-    ap.add_argument("--subtitle", default="2026 第二轮认证")
-    ap.add_argument("--level", default="提高级")
-    ap.add_argument("--time", default="2026 年 8 月 22 日 13:00~16:00")
+    ap.add_argument("--subtitle", default="")
+    ap.add_argument("--level", default="")
+    ap.add_argument("--time", default="")
     ap.add_argument("--problems", nargs="+", required=True, help="题目目录列表")
     ap.add_argument("--story-dir", default=None, help="故事强化版题面目录（可选）")
     ap.add_argument("--out", default="dist/csp-s-mock", help="输出根目录")
@@ -77,6 +80,11 @@ def main():
     args.problems = [os.path.abspath(p) for p in args.problems]
     if args.story_dir:
         args.story_dir = os.path.abspath(args.story_dir)
+    names = [os.path.basename(p) for p in args.problems]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        sys.exit("[error] 题目目录重名，产物会互相覆盖：%s" % "、".join(repeated))
+    prefix = os.path.join(args.out, spec_support.file_stem(args.contest))
     os.makedirs(args.out, exist_ok=True)
     common = ["--problems"] + args.problems
     if args.story_dir:
@@ -85,17 +93,20 @@ def main():
     if not args.skip_samples:
         # 会更新题面与附加文件，必须先于其余步骤完成
         run_all([("package_samples.py", common + [
-            "--combined", os.path.join(args.out, "%s-完整样例.zip" % args.contest)])])
+            "--combined", prefix + "-完整样例.zip"])])
     steps = []
+    if not args.skip_pdf and not shutil.which("xelatex"):
+        print("[warn] 没有找到 xelatex，跳过整卷 PDF。安装 TeX Live 后重新构建即可生成")
+        args.skip_pdf = True
     if not args.skip_pdf:
         steps.append(("build_statement_pdf.py", [
             "--contest", args.contest, "--subtitle", args.subtitle,
             "--level", args.level, "--time", args.time,
             "--problems"] + args.problems +
             (["--story-dir", args.story_dir] if args.story_dir else []) +
-            ["--out", os.path.join(args.out, "%s-题面.pdf" % args.contest)]))
+            ["--out", prefix + "-题面.pdf"]))
     if not args.skip_lemon:
-        lemon_args = ["--contest", args.contest, "--problems"] + args.problems + \
+        lemon_args = ["--contest", args.contest, "--subtitle", args.subtitle, "--time", args.time, "--problems"] + args.problems + \
             ["--out", os.path.join(args.out, "lemon")]
         if args.contest_title:
             lemon_args += ["--contest-title", args.contest_title]
@@ -107,19 +118,19 @@ def main():
         stem = os.path.basename(os.path.normpath(p))
         if not args.skip_hydro:
             steps.append(("build_package.py", [
-                p, "--out", os.path.join(args.out, "%s-%s.zip" % (args.contest, stem))]))
+                p, "--out", "%s-%s.zip" % (prefix, stem)]))
         if not args.skip_hoj:
             steps.append(("build_hoj_package.py", [
-                p, "--out", os.path.join(args.out, "%s-%s-hoj.zip" % (args.contest, stem))]))
+                p, "--out", "%s-%s-hoj.zip" % (prefix, stem)]))
         for target in args.also:
             if target == "syncoj":
                 continue
             steps.append(("build_oj_package.py", [
                 p, "--target", target, "--out",
-                os.path.join(args.out, "%s-%s-%s.zip" % (args.contest, stem, target))]))
+                "%s-%s-%s.zip" % (prefix, stem, target)]))
     if "syncoj" in args.also:
         steps.append(("build_oj_package.py", args.problems + [
-            "--target", "syncoj", "--out", os.path.join(args.out, "%s-syncoj.zip" % args.contest)]))
+            "--target", "syncoj", "--out", prefix + "-syncoj.zip"]))
     run_all(steps)
 
     print("\n[ok] 比赛构建完成：%s" % args.contest)

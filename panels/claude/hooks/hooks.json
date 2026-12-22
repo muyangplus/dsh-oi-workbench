@@ -1,0 +1,4 @@
+{
+  "description": "OI 出题工作台内置面板",
+  "modules": ["./register.js"]
+}

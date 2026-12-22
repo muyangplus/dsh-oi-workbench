@@ -21,14 +21,19 @@ build_statement_pdf.py —— 生成一份“官方风格”的整卷 PDF 题面
 说明：
   - 每题目录需含 spec.json（title/io/time/memory/cases）与 problem.md；
   - 若题面用“故事强化版”存放在单独目录，可用 --story-dir 指向含 <英文名>.md 的目录；
+  - --subtitle、--level、--time 不写就不出现在卷面上；
   - 依赖 XeLaTeX（TeX Live）+ Fandol 中文字体，Python 仅用标准库。
 """
 import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+
+import spec_support
 
 DEFAULT_NOTES = [
     "提交的源程序文件名必须使用英文小写。",
@@ -82,43 +87,50 @@ def load_problem(problem_dir, story_dir=None):
     spec_path = os.path.join(problem_dir, "spec.json")
     with open(spec_path, encoding="utf-8") as f:
         spec = json.load(f)
-    io = spec.get("io") or {}
-    if io.get("type") == "file" and io.get("input"):
-        stem = os.path.splitext(io["input"])[0]
-    else:
-        stem = os.path.basename(os.path.normpath(problem_dir))
+    io_mode, io_in, io_out = spec_support.resolve_io(spec)
+    stem = os.path.splitext(io_in)[0] if io_mode == "file" else os.path.basename(os.path.normpath(problem_dir))
     if story_dir:
         md_path = os.path.join(story_dir, stem + ".md")
     else:
         md_path = os.path.join(problem_dir, "problem.md")
     with open(md_path, encoding="utf-8") as f:
         md = f.read()
-    cases = spec.get("cases") or []
+    subtasks = spec.get("subtasks") or []
+    cases = spec.get("cases") or [c for subtask in subtasks for c in subtask.get("cases") or []]
     scores = [c.get("score") for c in cases if c.get("score") is not None]
-    equal = len(set(scores)) <= 1
+    points = len(cases)
+    if not points and os.path.isdir(os.path.join(problem_dir, "data")):
+        points = sum(name.endswith(".in") for name in os.listdir(os.path.join(problem_dir, "data")))
+    judge = spec_support.resolve_judge(spec)
+    if judge["interactor"] or judge["type"] in ("interactive", "grader"):
+        kind = "交互型"
+    else:
+        kind = "提交答案型" if judge["type"] == "answer_only" else "传统型"
     return {
         "file": stem,
         "name": spec.get("title", stem),
         "cpp": stem + ".cpp",
-        "io": io,
+        "kind": kind,
+        "input": io_in if io_mode == "file" else "标准输入",
+        "output": io_out if io_mode == "file" else "标准输出",
         "time": parse_time(spec.get("time", "1000ms")),
         "memory": parse_memory(spec.get("memory", "512m")),
-        "points": str(len(cases)),
-        "equal": "是" if equal else "否",
+        "points": str(points),
+        "equal": "否" if subtasks or len(set(scores)) > 1 else "是",
         "md": md,
     }
 
 
 # ---------- Markdown -> LaTeX ----------
 
+LATEX_ESCAPES = {
+    **{c: "\\" + c for c in "&%#_{}$"},
+    "\\": "\\textbackslash{}", "~": "\\textasciitilde{}", "^": "\\textasciicircum{}",
+}
+
+
 def esc_specials(s):
-    out = []
-    for c in s:
-        if c in "&%#_":
-            out.append("\\" + c)
-        else:
-            out.append(c)
-    return "".join(out)
+    return "".join(LATEX_ESCAPES.get(c, c) for c in s)
 
 
 def convert_inline(s):
@@ -155,9 +167,14 @@ def convert_inline(s):
         elif kind == "math":
             res.append("$" + val + "$")
         else:
+            # 反引号外的 \_ 等是 Markdown 转义，只保留后面的字符。
+            val = re.sub(r"(`[^`]+`)|\\([\\`*_{}\[\]()#+.!$|-])", lambda m: m.group(1) or m.group(2), val)
+            # 链接在纸面上只保留文字。
+            val = re.sub(r"!?\[([^\]]+)\]\([^)\s]*\)", r"\1", val)
+            val = esc_specials(val)
             val = re.sub(r"`([^`]+)`", r"\\texttt{\1}", val)
             val = re.sub(r"\*\*(.+?)\*\*", r"\\textbf{\1}", val)
-            res.append(esc_specials(val))
+            res.append(val)
     return "".join(res)
 
 
@@ -283,9 +300,9 @@ def cover_latex(args, problems):
     head = [
         "\\begin{center}",
         "{\\LARGE %s}\\\\[2pt]" % args.contest,
-        "{\\LARGE %s}\\\\[2pt]" % args.subtitle,
-        "{\\Huge\\bfseries %s}\\\\[6pt]" % args.level,
-        "时间：%s" % args.time,
+        *(["{\\LARGE %s}\\\\[2pt]" % args.subtitle] if args.subtitle else []),
+        *(["{\\Huge\\bfseries %s}\\\\[6pt]" % args.level] if args.level else []),
+        *(["时间：%s" % args.time] if args.time else []),
         "\\end{center}",
         "\\vspace{0.5em}",
         "\\small",
@@ -293,17 +310,17 @@ def cover_latex(args, problems):
         "\\renewcommand{\\arraystretch}{1.3}",
         "\\begin{tabular}{%s}" % colspec,
         "\\hline",
-        row("题目名称", [p["name"] for p in problems]),
+        row("题目名称", [convert_inline(p["name"]) for p in problems]),
         "\\hline",
-        row("题目类型", ["传统型"] * n),
+        row("题目类型", [p["kind"] for p in problems]),
         "\\hline",
-        row("目录", [p["file"] for p in problems]),
+        row("目录", [esc_specials(p["file"]) for p in problems]),
         "\\hline",
-        row("可执行文件名", [p["file"] for p in problems]),
+        row("可执行文件名", [esc_specials(p["file"]) for p in problems]),
         "\\hline",
-        row("输入文件名", [p["file"] + ".in" for p in problems]),
+        row("输入文件名", [esc_specials(p["input"]) for p in problems]),
         "\\hline",
-        row("输出文件名", [p["file"] + ".out" for p in problems]),
+        row("输出文件名", [esc_specials(p["output"]) for p in problems]),
         "\\hline",
         row("每个测试点时限", [p["time"] for p in problems]),
         "\\hline",
@@ -321,7 +338,7 @@ def cover_latex(args, problems):
         "\\renewcommand{\\arraystretch}{1.3}",
         "\\begin{tabular}{%s}" % colspec,
         "\\hline",
-        row("对于 C++ 语言", [p["cpp"] for p in problems]),
+        row("对于 C++ 语言", [esc_specials(p["cpp"]) for p in problems]),
         "\\hline",
         "\\end{tabular}",
         "\\end{center}",
@@ -339,9 +356,9 @@ def cover_latex(args, problems):
 
 
 def problem_latex(p):
-    body = md_to_latex(p["md"])
+    body, name = md_to_latex(p["md"]), convert_inline(p["name"])
     return "\\problemheader{%s}\n\n\\begin{center}{\\Large\\bfseries %s}\\end{center}\n\n%s" % (
-        p["name"], p["name"], body)
+        name, name, body)
 
 
 # ---------- 文档 ----------
@@ -353,7 +370,6 @@ PREAMBLE = r"""\documentclass[11pt,a4paper]{article}
 \usepackage{fancyvrb}
 \usepackage{fancyhdr}
 \usepackage{lastpage}
-\usepackage[hidelinks]{hyperref}
 
 \setCJKmainfont{FandolSong-Regular.otf}[BoldFont=FandolSong-Bold.otf]
 \setCJKsansfont{FandolHei-Regular.otf}
@@ -379,20 +395,24 @@ PREAMBLE = r"""\documentclass[11pt,a4paper]{article}
 def main():
     ap = argparse.ArgumentParser(description="生成官方风格整卷 PDF 题面")
     ap.add_argument("--contest", default="LKCP 非专业级软件能力认证")
-    ap.add_argument("--subtitle", default="2026 第二轮认证")
-    ap.add_argument("--level", default="提高级")
-    ap.add_argument("--time", default="2026 年 8 月 22 日 13:00~16:00")
+    ap.add_argument("--subtitle", default="")
+    ap.add_argument("--level", default="")
+    ap.add_argument("--time", default="")
     ap.add_argument("--problems", nargs="+", required=True,
                     help="一个或多个题目目录（含 spec.json 与 problem.md）")
     ap.add_argument("--story-dir", default=None,
                     help="故事强化版题面目录：按 <英文文件名>.md 读取（缺省用各题 problem.md）")
     ap.add_argument("--out", default="paper.pdf")
-    ap.add_argument("--workdir", default=None, help="XeLaTeX 工作目录（默认用脚本所在目录）")
+    ap.add_argument("--workdir", default=None, help="XeLaTeX 工作目录，会保留 .tex 与日志（默认用临时目录）")
     args = ap.parse_args()
+    if not shutil.which("xelatex"):
+        sys.exit("[error] 没有找到 xelatex，请先安装 TeX Live（包含中文支持）")
 
     problems = [load_problem(p, args.story_dir) for p in args.problems]
     args.notes = DEFAULT_NOTES
-    args.time = args.time.replace("~", "$\\sim$")
+    for field in ("contest", "subtitle", "level", "time"):
+        setattr(args, field, esc_specials(getattr(args, field)))
+    args.time = args.time.replace(LATEX_ESCAPES["~"], "$\\sim$")
 
     header = (
         PREAMBLE
@@ -406,26 +426,29 @@ def main():
         doc.append("\\clearpage")
     doc.append("\\end{document}")
 
-    workdir = os.path.abspath(args.workdir or os.path.dirname(os.path.abspath(args.out)))
-    os.makedirs(workdir, exist_ok=True)
-    tex_path = os.path.join(workdir, "exam.tex")
-    with open(tex_path, "w", encoding="utf-8") as f:
-        f.write("\n\n".join(doc))
+    out_path = os.path.abspath(args.out)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    if args.workdir:
+        os.makedirs(args.workdir, exist_ok=True)
+        compile_pdf("\n\n".join(doc), os.path.abspath(args.workdir), out_path)
+    else:
+        with tempfile.TemporaryDirectory(prefix="oiwb-pdf-", ignore_cleanup_errors=True) as tmp:
+            compile_pdf("\n\n".join(doc), tmp, out_path)
+    print("[ok] PDF: %s" % out_path)
 
+
+def compile_pdf(tex, workdir, out_path):
+    with open(os.path.join(workdir, "exam.tex"), "w", encoding="utf-8") as f:
+        f.write(tex)
     # 两次编译以得到正确的“共 Y 页”
     for _ in range(2):
-        r = subprocess.run(["xelatex", "-interaction=nonstopmode", "-halt-on-error", tex_path],
-                           cwd=workdir)
+        r = subprocess.run(["xelatex", "-interaction=nonstopmode", "-halt-on-error", "exam.tex"],
+                           cwd=workdir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if r.returncode != 0:
-            sys.exit("XeLaTeX 编译失败，请检查 %s.log" % (tex_path + ".log"))
-
-    pdf_path = os.path.join(workdir, "exam.pdf")
-    if not os.path.exists(pdf_path):
-        sys.exit("未生成 exam.pdf，请检查 XeLaTeX 日志")
-    out_path = os.path.abspath(args.out)
-    if pdf_path != out_path:
-        os.replace(pdf_path, out_path)
-    print("[ok] PDF: %s" % out_path)
+            log = r.stdout.decode("utf-8", "replace")
+            # 以 ! 开头的行是错误原因，其后几行给出位置
+            sys.exit("[error] XeLaTeX 编译失败\n%s" % log[max(0, log.find("\n! ")):][:2000].strip())
+    shutil.copyfile(os.path.join(workdir, "exam.pdf"), out_path)
 
 
 if __name__ == "__main__":

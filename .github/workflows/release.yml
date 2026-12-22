@@ -1,3 +1,4 @@
+# 由开发仓库的 scripts/public-release.yml 同步而来，不要在公共仓库直接修改。
 name: release
 
 on:
@@ -20,10 +21,17 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y g++
       - run: python -m compileall skills
       - run: python skills/oi-workbench/generator/build_all_reference.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # 旧版本不能更新到这份代码，或这份代码不能再更新时，不发布。
+      - run: node tools/update_drill.mjs
 
   publish:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.published.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,6 +65,29 @@ jobs:
           else
             npm publish $PROVENANCE --access public || { echo '=== npm publish failed ==='; LOG=$(ls -t "$HOME/.npm/_logs"/*.log 2>/dev/null | head -1); echo "npm debug log: $LOG"; if [ -n "$LOG" ]; then cat "$LOG"; fi; exit 1; }
           fi
+      - id: published
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+  # 测试版只保留一个 Release，标签固定为 beta；它是预发布，不影响 latest。
+  beta-release:
+    needs: publish
+    if: github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node tools/release_assets.mjs release-assets "$VERSION"
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+      - name: Replace the beta release
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete beta --yes --cleanup-tag || true
+          gh release create beta release-assets/* --prerelease --latest=false --target "$GITHUB_SHA" --title "beta: v$VERSION" --notes-file "version-records/changelog/v${VERSION%%-*}.md"
 
   release:
     needs: publish

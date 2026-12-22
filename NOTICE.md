@@ -9,8 +9,8 @@
 
 ## 依赖情况
 
-- npm：安装本插件不会拉取第三方 npm 依赖。独立面板与 MCP 服务把 React、MCP SDK 及其依赖打包在
-  `lib/panel.js` 与 `lib/vendor/mcp-sdk.js` 中，许可证原文见 `lib/THIRD_PARTY_LICENSES.txt`。
+- npm：安装本插件不会拉取第三方 npm 依赖。React、MCP SDK、markdown-it、KaTeX 及其依赖打包在
+  `lib/panel.js` 与 `lib/vendor/` 中，许可证原文见 `lib/THIRD_PARTY_LICENSES.txt`。
 - Python 侧仅使用 Python 标准库，无第三方 Python 包。
 
 ## 说明

@@ -24,6 +24,7 @@ compare 是没有 checker 时的比较方式：both（默认）忽略行末空�
 """
 
 import os
+import re
 
 # 题目包的压缩级别。测试数据上比默认的 6 级快约三倍，体积只大约 2%。
 ZIP_LEVEL = 4
@@ -102,3 +103,25 @@ def resolve_mode(spec):
     if spec.get("subtasks"):
         return "subtask"
     return "traditional"
+
+
+def subtask_type(spec, subtask):
+    """subtask 的计分方式：min（全部通过才得分，缺省）| sum | max。"""
+    average = str(spec.get("judgeCaseMode") or "").lower() == "subtask_average"
+    return subtask.get("type") or ("sum" if average else "min")
+
+
+def case_points(spec, subtask):
+    """subtask 中每个测试点单独计分时的分值：求和时均分，除非测试点写明 score；其余为整组分值。"""
+    cases = subtask.get("cases") or []
+    total = int(subtask.get("score") or 0)
+    if subtask_type(spec, subtask) != "sum":
+        return [total] * len(cases)
+    base, rem = divmod(total, max(1, len(cases)))
+    return [int(case["score"]) if case.get("score") is not None else base + (1 if i < rem else 0)
+            for i, case in enumerate(cases)]
+
+
+def file_stem(name):
+    """把比赛名变成各系统都能用的文件名；只影响文件名，标题照原样显示。"""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .") or "contest"

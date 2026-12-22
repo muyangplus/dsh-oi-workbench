@@ -5,7 +5,7 @@
  *   oi-workbench-<版本>.tgz  安装包
  *   update.tgz               版本、摘要与签名，以及最近各版本的更新日志；用 npm 包的格式，客户端才能用 npm 下载
  *
- * 用法：node tools/release_assets.mjs <输出目录>
+ * 用法：node tools/release_assets.mjs <输出目录> [测试版的版本号]
  */
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -20,8 +20,9 @@ const WAIT_MS = 20 * 60_000
 const NOTES = 20
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const { name, version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const [target] = process.argv.slice(2)
+const { name, version: base } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+// 测试版在发布时才编号，沿用下一个正式版的更新日志。
+const [target, version = base] = process.argv.slice(2)
 if (target === undefined) throw new Error('用法：node tools/release_assets.mjs <输出目录>')
 const out = resolve(target)
 const work = mkdtempSync(join(tmpdir(), 'oiwb-release-'))
@@ -50,10 +51,10 @@ if (!matches(data, integrity)) throw new Error('下载的安装包与摘要不�
 const changelog = join(root, 'version-records', 'changelog')
 const notes = (existsSync(changelog) ? readdirSync(changelog) : [])
   .flatMap((file) => /^v(\d+\.\d+\.\d+)\.md$/.exec(file)?.[1] ?? [])
-  .filter((item) => compareVersions(item, version) <= 0)
+  .filter((item) => compareVersions(item, base) <= 0)
   .sort((left, right) => compareVersions(right, left))
   .slice(0, NOTES)
-  .map((item) => ({ version: item, text: readFileSync(join(changelog, `v${item}.md`), 'utf8').trim() }))
+  .map((item) => ({ version: item === base ? version : item, text: readFileSync(join(changelog, `v${item}.md`), 'utf8').trim() }))
 if (notes[0]?.version !== version) throw new Error(`缺少 v${version} 的更新日志`)
 
 const manifest = join(work, 'manifest')

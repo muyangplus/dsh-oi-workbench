@@ -5,7 +5,7 @@ OI 出题工作台：帮助你和 AI agent 一起完成从选知识点到发布�
 - **出题**：锁定知识点，设计测试点与分数表，编写题面、标程和数据，并用错误解法检验数据强度。
 - **评测**：在本机逐点运行标程或任意源码，支持 testlib checker 与交互题。
 - **打包**：生成 Hydro、HOJ、SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包。
-- **发布**：把题目发布到你自己的 Hydro 或 HOJ，并管理比赛与团队。
+- **发布**：把题目发布到你自己的 Hydro 或 HOJ，创建比赛，并管理团队。
 - **整场比赛**：一次生成样例包、整卷 PDF、Lemon 数据和每题的题目包。
 
 可用于 DeepSeek Harness、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot 与 OpenCode，
@@ -41,7 +41,7 @@ npx @muyangplus/oi-workbench panel
 | g++，支持 C++14 | 本地评测与验证数据 |
 | Node.js >= 20 | `oiwb` 命令、MCP 服务与独立面板。DeepSeek Harness 自身可能要求更高的版本 |
 | DeepSeek Harness >= 0.1.5-rc.3，实际测试过的版本见[版本记录](version-records/VERSION.md#deepseek-harness-兼容范围) | 仅在 DeepSeek Harness 中使用时 |
-| XeLaTeX 与 Fandol 字体 | 仅在生成整卷 PDF 时，整场比赛构建默认包含这一步 |
+| XeLaTeX 与 Fandol 字体 | 仅在生成整卷 PDF 时，没有安装就跳过 |
 
 ## 文档
 
@@ -57,8 +57,9 @@ npx @muyangplus/oi-workbench panel
 
 ## 已知限制
 
-- Hydro 与 HOJ 的登录和发布只用模拟服务验证过，尚未在真实实例上验收。
-- SyncOJ 生成原生题目包，在它的后台导入，已在 0.6.0 的测试实例上验收；还不能一键发布。
+- Hydro 与 HOJ 的登录、发布和创建比赛只用模拟服务验证过，尚未在真实实例上验收。
+- SyncOJ 生成原生题目包，在它的后台导入，已在 0.6.0 的测试实例上验收；可以用访问令牌在面板内发布到选定的场次，
+  需要 SyncOJ 0.6.0 之后的版本。
 - HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 只生成题目包，需要你在网页上导入，尚未在真实 OJ 上验收。
 - Cursor、Windows 与 macOS 没有实测。
 

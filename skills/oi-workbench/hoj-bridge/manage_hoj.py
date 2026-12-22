@@ -8,19 +8,20 @@ manage_hoj.py —— HOJ（HimitZH/HOJ）完整管理命令行。
 用法示例:
 
     # 题目
-    python hoj-bridge\\manage_hoj.py problem-list --base ... --user root --password ...
+    python hoj-bridge\\manage_hoj.py problem-list --base ... --user root
     python hoj-bridge\\manage_hoj.py problem-delete --base ... --pid 1000
 
     # 比赛（OI）
     python hoj-bridge\\manage_hoj.py contest-create --base ... --title "OI 模拟" \
-        --type 1 --start "2025-11-01T08:30:00.000Z" --end "2025-11-01T12:00:00.000Z" \
+        --type 1 --start-time "2025-11-01T08:30:00.000Z" --end-time "2025-11-01T12:00:00.000Z" \
         --auth 0 --duration-seconds 12600
 
     # 用户批量导入
     python hoj-bridge\\manage_hoj.py user-batch-insert --base ... --users-file users.csv
 
 安全提示：
-    - 密码优先用环境变量 HOJ_PASSWORD 或 --cookie，不要明文写入聊天。
+    - 密码优先用环境变量 HOJ_PASSWORD，或用 HOJ_TOKEN 提供已有的 JWT，不要明文写入聊天。
+    - 加 --dry-run 只打印将要发送的内容，不登录、不发请求；其中的密码不显示。
     - 所有请求都在本机执行，不把凭据写进仓库。
 """
 
@@ -28,29 +29,51 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
+
+from hoj_api import HojClient, HojError
 
 
 def common_args(ap):
     ap.add_argument("--base", required=True)
     ap.add_argument("--user", default=None)
     ap.add_argument("--password", default=None, help="或用环境变量 HOJ_PASSWORD")
+    ap.add_argument("--token", default=None, help="已有的 JWT，或用环境变量 HOJ_TOKEN")
     ap.add_argument("--cookie", default=None)
     ap.add_argument("--dry-run", action="store_true")
 
 
+class DryRun:
+    """代替 HojClient：第一次调用接口时打印参数并退出。"""
+
+    def __getattr__(self, method):
+        def call(*args, **kwargs):
+            print(f"[dry-run] 将调用 {method}，未发送任何请求")
+            show(mask([*args, *([kwargs] if kwargs else [])]))
+            sys.exit(0)
+        return call
+
+
 def get_client(args):
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from hoj_api import HojClient
+    if args.dry_run:
+        return DryRun()
+    if args.cookie:
+        return HojClient(args.base, cookie=args.cookie)
+    token = args.token or os.environ.get("HOJ_TOKEN")
+    if token:
+        return HojClient(args.base, token=token)
     password = args.password or os.environ.get("HOJ_PASSWORD")
-    if not args.cookie and not (args.user and password):
-        sys.exit("需要 --user/--password（或环境变量 HOJ_PASSWORD）或 --cookie")
-    return HojClient(
-        args.base,
-        username=args.user if not args.cookie else None,
-        password=password if not args.cookie else None,
-        cookie=args.cookie,
-    )
+    if args.user and password:
+        return HojClient(args.base, username=args.user, password=password)
+    sys.exit("[error] 需要 --user 与环境变量 HOJ_PASSWORD，或环境变量 HOJ_TOKEN，或 --cookie")
+
+
+def mask(value):
+    """隐藏预演输出中的密码。"""
+    if isinstance(value, dict):
+        return {k: "***" if v and k in ("password", "pwd", "privatePwd") else mask(v) for k, v in value.items()}
+    return [mask(v) for v in value] if isinstance(value, list) else value
 
 
 def show(data):
@@ -135,7 +158,7 @@ def contest_payload(args):
                 "endTime", "duration", "sealRank", "autoRealRank", "visible",
                 "openPrint", "openAccountLimit", "rankShowName", "starAccount",
                 "openRank", "oiRankScoreType", "allowEndSubmit"):
-        val = getattr(args, key, None)
+        val = getattr(args, re.sub("[A-Z]", lambda m: "_" + m.group().lower(), key), None)
         if val is not None:
             payload[key] = val
     if args.duration_hours is not None:
@@ -156,9 +179,9 @@ def cmd_contest_get(args):
 def cmd_contest_create(args):
     oj = get_client(args)
     payload = contest_payload(args)
-    if args.dry_run:
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return
+    if not args.dry_run:
+        me = oj.me or oj.login_with_token(attempts=1) or {}
+        payload.update(uid=me.get("uid"), author=me.get("username"))
     oj.add_contest(payload)
     print(f"[ok] 比赛已创建: {payload.get('title')}")
 
@@ -166,9 +189,6 @@ def cmd_contest_create(args):
 def cmd_contest_update(args):
     oj = get_client(args)
     payload = contest_payload(args)
-    if args.dry_run:
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return
     oj.update_contest(payload)
     print(f"[ok] 比赛已更新: {args.id}")
 
@@ -199,9 +219,6 @@ def cmd_contest_problem_list(args):
 def cmd_contest_problem_add(args):
     oj = get_client(args)
     dto = {"pid": args.pid, "cid": args.cid, "displayId": args.display_id}
-    if args.dry_run:
-        print(json.dumps(dto, ensure_ascii=False, indent=2))
-        return
     oj.add_contest_problem_from_public(dto)
     print(f"[ok] 已从公共题库加入题目 {args.pid} -> 比赛 {args.cid}（{args.display_id}）")
 
@@ -219,18 +236,12 @@ def cmd_contest_problem_update(args):
         "displayId": args.display_id, "displayTitle": args.display_title,
         "color": args.color,
     }.items() if v is not None}
-    if args.dry_run:
-        print(json.dumps(obj, ensure_ascii=False, indent=2))
-        return
     show(oj.set_contest_problem(obj))
 
 
 def cmd_contest_announcement_add(args):
     oj = get_client(args)
     dto = {"cid": args.cid, "announcement": {"title": args.title, "content": args.content}}
-    if args.dry_run:
-        print(json.dumps(dto, ensure_ascii=False, indent=2))
-        return
     oj.add_contest_announcement(dto)
     print(f"[ok] 已添加比赛公告 {args.title}")
 
@@ -238,9 +249,6 @@ def cmd_contest_announcement_add(args):
 def cmd_contest_announcement_update(args):
     oj = get_client(args)
     dto = {"cid": args.cid, "announcement": {"id": args.aid, "title": args.title, "content": args.content}}
-    if args.dry_run:
-        print(json.dumps(dto, ensure_ascii=False, indent=2))
-        return
     oj.update_contest_announcement(dto)
     print(f"[ok] 已更新比赛公告 {args.aid}")
 
@@ -271,9 +279,6 @@ def cmd_training_create(args):
         "status": args.status,
         "rank": args.rank,
     }}
-    if args.dry_run:
-        print(json.dumps(dto, ensure_ascii=False, indent=2))
-        return
     oj.add_training(dto)
     print(f"[ok] 训练已创建: {args.title}")
 
@@ -285,9 +290,6 @@ def cmd_training_update(args):
         "auth": args.auth, "privatePwd": args.private_pwd,
         "status": args.status, "rank": args.rank,
     }.items() if v is not None}}
-    if args.dry_run:
-        print(json.dumps(dto, ensure_ascii=False, indent=2))
-        return
     oj.update_training(dto)
     print(f"[ok] 训练已更新: {args.tid}")
 
@@ -307,9 +309,6 @@ def cmd_training_status(args):
 def cmd_training_problem_add(args):
     oj = get_client(args)
     dto = {"pid": args.pid, "tid": args.tid, "displayId": args.display_id}
-    if args.dry_run:
-        print(json.dumps(dto, ensure_ascii=False, indent=2))
-        return
     oj.add_training_problem_from_public(dto)
     print(f"[ok] 已加入题目 {args.pid} -> 训练 {args.tid}（{args.display_id}）")
 
@@ -326,9 +325,6 @@ def cmd_training_problem_update(args):
         "tid": args.tid, "pid": args.pid, "displayId": args.display_id,
         "rank": args.rank,
     }.items() if v is not None}
-    if args.dry_run:
-        print(json.dumps(obj, ensure_ascii=False, indent=2))
-        return
     oj.update_training_problem(obj)
     print(f"[ok] 已更新训练题目 {args.pid} @ {args.tid}")
 
@@ -343,13 +339,10 @@ def cmd_user_edit(args):
     oj = get_client(args)
     dto = {"uid": args.uid, "username": args.username}
     for key, val in (("realname", args.realname), ("email", args.email),
-                     ("password", args.password), ("type", args.type),
+                     ("password", args.new_password), ("type", args.type),
                      ("status", args.status), ("setNewPwd", args.set_new_pwd)):
         if val is not None:
             dto[key] = val
-    if args.dry_run:
-        print(json.dumps(dto, ensure_ascii=False, indent=2))
-        return
     oj.edit_user(dto)
     print(f"[ok] 用户 {args.username} 已更新")
 
@@ -374,9 +367,6 @@ def cmd_user_generate(args):
     oj = get_client(args)
     with open(args.config, encoding="utf-8") as f:
         params = json.load(f)
-    if args.dry_run:
-        print(json.dumps(params, ensure_ascii=False, indent=2))
-        return
     show(oj.generate_users(params))
 
 
@@ -397,9 +387,6 @@ def cmd_group_create(args):
         "description": args.description, "auth": args.auth, "visible": args.visible,
         "code": args.code,
     }.items() if v is not None}
-    if args.dry_run:
-        print(json.dumps(obj, ensure_ascii=False, indent=2))
-        return
     oj.add_group(obj)
     print(f"[ok] 团队已创建: {args.name}")
 
@@ -411,9 +398,6 @@ def cmd_group_update(args):
         "brief": args.brief, "description": args.description, "auth": args.auth,
         "visible": args.visible, "code": args.code,
     }.items() if v is not None}
-    if args.dry_run:
-        print(json.dumps(obj, ensure_ascii=False, indent=2))
-        return
     oj.update_group(obj)
     print(f"[ok] 团队已更新: {args.gid}")
 
@@ -439,9 +423,6 @@ def cmd_group_member_update(args):
     obj = {k: v for k, v in {
         "gid": args.gid, "uid": args.uid, "auth": args.auth, "reason": args.reason,
     }.items() if v is not None}
-    if args.dry_run:
-        print(json.dumps(obj, ensure_ascii=False, indent=2))
-        return
     oj.update_group_member(obj)
     print(f"[ok] 已更新团队成员 {args.uid} @ {args.gid}")
 
@@ -460,9 +441,6 @@ def cmd_announcement_list(args):
 def cmd_announcement_create(args):
     oj = get_client(args)
     ann = {"title": args.title, "content": args.content}
-    if args.dry_run:
-        print(json.dumps(ann, ensure_ascii=False, indent=2))
-        return
     oj.add_announcement(ann)
     print(f"[ok] 公告已创建: {args.title}")
 
@@ -470,9 +448,6 @@ def cmd_announcement_create(args):
 def cmd_announcement_update(args):
     oj = get_client(args)
     ann = {"id": args.aid, "title": args.title, "content": args.content}
-    if args.dry_run:
-        print(json.dumps(ann, ensure_ascii=False, indent=2))
-        return
     oj.update_announcement(ann)
     print(f"[ok] 公告已更新: {args.aid}")
 
@@ -487,18 +462,12 @@ def cmd_announcement_delete(args):
 def cmd_tag_create(args):
     oj = get_client(args)
     tag = {"name": args.name, "color": args.color, "oj": args.oj}
-    if args.dry_run:
-        print(json.dumps(tag, ensure_ascii=False, indent=2))
-        return
     show(oj.add_tag(tag))
 
 
 def cmd_tag_update(args):
     oj = get_client(args)
     tag = {"id": args.tid, "name": args.name, "color": args.color, "oj": args.oj}
-    if args.dry_run:
-        print(json.dumps(tag, ensure_ascii=False, indent=2))
-        return
     oj.update_tag(tag)
     print(f"[ok] 标签已更新: {args.tid}")
 
@@ -611,7 +580,7 @@ def main():
 
     # 用户
     p = sub.add_parser("user-list"); common_args(p); p.add_argument("--limit", type=int, default=20); p.add_argument("--current-page", type=int, default=1); p.add_argument("--only-admin", action="store_true"); p.add_argument("--keyword"); p.set_defaults(func=cmd_user_list)
-    p = sub.add_parser("user-edit"); common_args(p); p.add_argument("--uid", required=True); p.add_argument("--username", required=True); p.add_argument("--realname"); p.add_argument("--email"); p.add_argument("--new-password", dest="password"); p.add_argument("--type", type=int); p.add_argument("--status", type=int); p.add_argument("--set-new-pwd", type=bool_arg, nargs="?", const=True); p.set_defaults(func=cmd_user_edit)
+    p = sub.add_parser("user-edit"); common_args(p); p.add_argument("--uid", required=True); p.add_argument("--username", required=True); p.add_argument("--realname"); p.add_argument("--email"); p.add_argument("--new-password"); p.add_argument("--type", type=int); p.add_argument("--status", type=int); p.add_argument("--set-new-pwd", type=bool_arg, nargs="?", const=True); p.set_defaults(func=cmd_user_edit)
     p = sub.add_parser("user-delete"); common_args(p); p.add_argument("--uids", required=True); p.set_defaults(func=cmd_user_delete)
     p = sub.add_parser("user-batch-insert"); common_args(p); p.add_argument("--users-file", required=True); p.set_defaults(func=cmd_user_batch_insert)
     p = sub.add_parser("user-generate"); common_args(p); p.add_argument("--config", required=True); p.set_defaults(func=cmd_user_generate)
@@ -644,10 +613,10 @@ def main():
     p = sub.add_parser("judge-cancel"); common_args(p); p.add_argument("--submit-id", required=True, type=int); p.set_defaults(func=cmd_judge_cancel)
 
     args = ap.parse_args()
-    if args.dry_run:
-        print(f"[dry-run] 命令 {args.cmd} 已解析，未发送任何请求")
-        return
-    args.func(args)
+    try:
+        args.func(args)
+    except HojError as e:
+        sys.exit(f"[error] {e}")
 
 
 if __name__ == "__main__":

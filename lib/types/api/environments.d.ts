@@ -79,10 +79,15 @@ export declare class EnvironmentManager {
     private launch;
     private markerVersion;
     private skillStatus;
+    private panelStatus;
+    /** 面板落后，或 MCP 服务是还没有面板的旧版本接入的。 */
+    private panelNeedsUpdate;
     private mcpStatus;
     /** agent 自带的插件或扩展机制已安装的版本。 */
     private nativeVersion;
     private writeSkill;
+    /** 面板插件只负责显示，数据与操作都通过安装时记下的命令交给 `oiwb`。 */
+    private writePanel;
     /** 没有任何用户级环境再指向系统副本时把它一并移除；用户数据在同级其他目录，不受影响。 */
     private removeUnusedApp;
     private installApp;

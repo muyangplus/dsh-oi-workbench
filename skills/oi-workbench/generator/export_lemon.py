@@ -241,8 +241,9 @@ def build_readme(contest_title, cdf_filename, args, problems):
     readme = (
         "%s —— Lemon 评测机比赛数据\n" % contest_title
         + "==================================================\n"
-        + "比赛：%s / %s\n" % (contest_title, args.subtitle)
-        + "时间：%s\n\n" % args.time
+        + "比赛：%s\n" % " / ".join(filter(None, (contest_title, args.subtitle)))
+        + ("时间：%s\n" % args.time if args.time else "")
+        + "\n"
         + "目录说明\n--------\n"
         + "  %s              LemonLime 比赛文件（可直接“打开比赛”选择）\n" % cdf_filename
         + "  data\\<英文题名>\\      每题的测试点（<英文题名><编号>.in/.out）\n"
@@ -272,8 +273,8 @@ def build_readme(contest_title, cdf_filename, args, problems):
 def main():
     ap = argparse.ArgumentParser(description="导出 Lemon 评测机比赛数据（含 std 选手与 .cdf）")
     ap.add_argument("--contest", default="LKCP")
-    ap.add_argument("--subtitle", default="2026 第二轮认证")
-    ap.add_argument("--time", default="2026 年 8 月 22 日 13:00~16:00")
+    ap.add_argument("--subtitle", default="")
+    ap.add_argument("--time", default="")
     ap.add_argument("--problems", nargs="+", required=True,
                     help="一个或多个题目目录（含 spec.json、data/、std/）")
     ap.add_argument("--out", default="dist/lemon", help="输出根目录")
@@ -298,9 +299,10 @@ def main():
     if not problems:
         print("[warn] 没有可以导出到 LemonLime 的题目，未生成比赛数据")
         return
-    contest_dir = os.path.join(args.out, args.contest)
+    folder = spec_support.file_stem(args.contest)
+    contest_dir = os.path.join(args.out, folder)
     contest_title = args.contest_title or args.contest
-    cdf_filename = args.cdf_name or (args.contest + ".cdf")
+    cdf_filename = spec_support.file_stem(args.cdf_name or folder)
     if not cdf_filename.lower().endswith(".cdf"):
         cdf_filename += ".cdf"
     cdf_path = os.path.join(contest_dir, cdf_filename)
@@ -354,7 +356,7 @@ def main():
 
     print("[ok] Lemon 数据目录: %s" % contest_dir)
     if not args.no_zip:
-        zip_path = os.path.join(args.out, "%s-Lemon比赛数据.zip" % args.contest)
+        zip_path = os.path.join(args.out, "%s-Lemon比赛数据.zip" % folder)
         if os.path.exists(zip_path):
             os.remove(zip_path)
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
