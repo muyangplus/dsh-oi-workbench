@@ -32,6 +32,8 @@ import shutil
 import subprocess
 import zipfile
 
+import spec_support
+
 DEFAULT_NOTE = "每个测试点等分，总分 100。"
 
 
@@ -328,7 +330,7 @@ def main():
         zip_path = os.path.join(args.out, "%s-Lemon比赛数据.zip" % args.contest)
         if os.path.exists(zip_path):
             os.remove(zip_path)
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
             for root, _, files in os.walk(contest_dir):
                 for f in files:
                     full = os.path.join(root, f)

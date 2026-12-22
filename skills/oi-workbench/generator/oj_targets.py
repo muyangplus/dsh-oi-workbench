@@ -520,7 +520,7 @@ TARGETS = {
 
 def zip_bytes(files):
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as archive:
         for name, content in files.items():
             archive.writestr(name, content)
     return buffer.getvalue()
