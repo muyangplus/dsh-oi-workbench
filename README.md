@@ -39,8 +39,8 @@ npx @muyangplus/dsh-oi-workbench panel
 |---|---|
 | Python 3 | 必需。所有脚本只用标准库 |
 | g++，支持 C++14 | 本地评测与验证数据 |
-| Node.js >= 20 | DeepSeek Harness 插件、`oiwb` 命令、MCP 服务与独立面板 |
-| DeepSeek Harness >= 0.2.1-rc.2，已在 0.3.0-rc.4 上测试 | 仅在 DeepSeek Harness 中使用时 |
+| Node.js >= 20 | `oiwb` 命令、MCP 服务与独立面板。DeepSeek Harness 自身可能要求更高的版本 |
+| DeepSeek Harness >= 0.1.5-rc.3，实际测试过的版本见[版本记录](version-records/VERSION.md#deepseek-harness-兼容范围) | 仅在 DeepSeek Harness 中使用时 |
 | XeLaTeX 与 Fandol 字体 | 仅在生成整卷 PDF 时，整场比赛构建默认包含这一步 |
 
 ## 文档
