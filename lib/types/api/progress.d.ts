@@ -8,5 +8,7 @@ export declare function packagePath(dir: string, kind: PackageKind): string;
  * @param dataFiles - `data/` 中的文件名，由调用方读取一次后共用。
  */
 export declare function problemStages(dir: string, badges: ProblemBadges, dataFiles: readonly string[]): ProblemStage[];
+/** 下一步要做的阶段，即第一个未完成的；全部完成时为 null。 */
+export declare function nextStage(stages: readonly ProblemStage[]): string | null;
 /** 供会话显示的一行进度，例如 `demo  ■■■■■□ 5/6  待完成：打包`。 */
 export declare function progressLine({ name, stages }: Pick<ProblemEntry, 'name' | 'stages'>): string;

@@ -1,4 +1,4 @@
-import type { ActionOutcome, PanelHost, ProblemEntry, PublishJob, WorkbenchAction, WorkbenchState } from './contract.js';
+import type { ActionOutcome, PanelHost, ProblemEntry, ProblemStatement, PublishJob, VerifyJob, WorkbenchAction, WorkbenchState } from './contract.js';
 import { type CredentialStore } from './credentials.js';
 import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
@@ -15,7 +15,7 @@ export interface WorkbenchServiceOptions {
     readonly skillsDir?: string;
     /** Python executable used to run the bundled tool scripts. */
     readonly python?: string;
-    /** Override the command that reveals a directory (`explorer` / `open` / `xdg-open` by platform). */
+    /** Override the command that reveals a directory; the platform's file manager by default. */
     readonly openDir?: string;
     /** What serves the panel; defaults to `dsh`. */
     readonly host?: PanelHost;
@@ -66,6 +66,8 @@ export declare class WorkbenchService {
     private readonly environments;
     private readonly credentials;
     private job;
+    /** Latest verification of each problem, by path relative to the root. */
+    private readonly verifications;
     constructor(options: WorkbenchServiceOptions);
     /**
      * Full panel snapshot: problems, OJ profiles, contests, and version facts.
@@ -82,8 +84,16 @@ export declare class WorkbenchService {
      * @returns the version string, or `''` when unreadable.
      */
     version(): Promise<string>;
+    /**
+     * Render the statement of one problem for the panel.
+     * @param dir - problem directory, absolute or relative to the root.
+     * @throws {BadRequestError} when the directory is not a problem or has no readable `problem.md`.
+     */
+    statement(dir: unknown): Promise<ProblemStatement>;
     /** The running or most recent publication. */
     get publishJob(): PublishJob | null;
+    /** The running or most recent verification of each problem. */
+    get verifyJobs(): readonly VerifyJob[];
     /**
      * Execute one panel action.
      * @param action - the action payload from the panel.
@@ -97,6 +107,15 @@ export declare class WorkbenchService {
     private build;
     /** Run `generator/local_judge.py` against one source file. */
     private judge;
+    /** Run `generator/validate_data.py`; a problem without a validator only gets a note. */
+    private validate;
+    /** Run `generator/stress_test.py`. A counterexample is a failure only for the reference solution. */
+    private stress;
+    /** Run one heavy task, refusing a second one. No await before the assignment, so two requests cannot both start. */
+    private runAlone;
+    /** Run `generator/verify_solutions.py`, keeping its progress and report in {@link verifyJobs}. */
+    private verify;
+    private runVerification;
     /** Reveal one directory in the platform file manager. */
     private open;
     /** Upsert one OJ connection profile (secrets are never persisted). */
@@ -116,7 +135,26 @@ export declare class WorkbenchService {
      * background job, because uploads can outlast one HTTP request.
      */
     private publish;
-    /** Check, then publish, updating {@link publishJob} from the script's `[step i/n]` lines. */
+    /** List the contests of a SyncOJ server, so that the panel can offer them. */
+    private syncojContests;
+    /**
+     * Import problems into a SyncOJ contest. The dry run uploads the
+     * package for SyncOJ to review, which leaves the contest unchanged. The script
+     * reviews again before writing, and stops at an overwrite or a running contest
+     * that the request does not accept.
+     */
+    private syncojPublish;
+    /** Find one SyncOJ connection by id. */
+    private requireSyncoj;
+    /** Start the one background job allowed at a time. */
+    private startJob;
+    /** Create a contest on an OJ from published problems. A dry run contacts nothing. */
+    private contestPublish;
+    /** Problem ids of a contest on the OJ, in contest order. */
+    private contestPids;
+    /** Find one saved contest plan by id. */
+    private requireContest;
+    /** Run a publish script, updating {@link publishJob} from its `[step i/n]` lines. */
     private runPublishJob;
     /** Run the publish script of one OJ, passing the secret through its environment only. */
     private runPublisher;

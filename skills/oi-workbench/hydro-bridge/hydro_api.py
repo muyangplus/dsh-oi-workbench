@@ -135,9 +135,9 @@ class HydroClient:
         self.session["Cookie"] = cookie_header
         return self
 
-    def check_access(self):
-        """确认会话有效且有权在当前域创建题目，否则抛出 HydroError。"""
-        res = self._json("GET", "problem/import/hydro")
+    def check_access(self, page="problem/import/hydro"):
+        """确认会话有效且有权打开该页面（缺省为题目导入页），否则抛出 HydroError。"""
+        res = self._json("GET", page)
         redirect = str(res.get("url", ""))
         if "/login" in redirect:
             raise HydroError("未登录，或 Cookie 已失效")
@@ -163,6 +163,14 @@ class HydroClient:
             if e.status == 404:
                 return None
             raise
+
+    def resolve_doc_ids(self, pids):
+        """把题目编号换成创建比赛要用的数字 docId；有题目不存在时抛出 HydroError。"""
+        found = [self.get_problem(pid) for pid in pids]
+        missing = [str(pid) for pid, pdoc in zip(pids, found) if not pdoc]
+        if missing:
+            raise HydroError(f"没有找到这些题目，未创建比赛: {'、'.join(missing)}。请先发布题目，或填写实际编号")
+        return [pdoc["docId"] for pdoc in found]
 
     def create_problem(self, title, content="", pid="", hidden=False, difficulty=0, tag=None):
         """创建题目，返回 docId（数字）或自定义 pid。字段见 ProblemCreateHandler。"""
@@ -241,13 +249,14 @@ class HydroClient:
     def create_contest(self, title, begin_at_date, begin_at_time, duration_hours, content="",
                        rule="oi", pids=None, rated=False, auto_hide=False, langs=None, lock_minutes=None):
         """创建比赛。rule: oi|acm|ioi|strictioi|homework|ledo。
-        pids: 题目 docId 列表（如 [1000, 1001]）。
+        pids: 题目 docId 列表（如 [1000, 1001]），编号要先用 resolve_doc_ids 换算。
+        content 不能为空，缺省用标题。
         字段见 ContestEditHandler.postUpdate（operation=update）。"""
         data = {
             "operation": "update",
             "title": title,
-            "content": content,
-            "beginAtDate": begin_at_date,   # YYYY-MM-DD（服务器本地时区）
+            "content": content or title,
+            "beginAtDate": begin_at_date,   # YYYY-MM-DD（账号设置的时区）
             "beginAtTime": begin_at_time,   # HH:mm
             "duration": str(duration_hours),
             "rule": rule,
@@ -263,6 +272,9 @@ class HydroClient:
         if not res.get("tid"):
             raise HydroError(f"创建比赛失败: {res}")
         return res["tid"]
+
+    def get_contest(self, tid):
+        return self._json("GET", f"contest/{tid}").get("tdoc") or {}
 
     def edit_contest(self, tid, **kwargs):
         """编辑比赛，字段同 create_contest。"""

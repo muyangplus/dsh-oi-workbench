@@ -11,6 +11,7 @@
 ## 文件
 
 - `hoj_api.py` —— HojClient 类（登录、题目、比赛、训练、用户、团队、公告、标签、评测、系统）
+- `publish_contest.py` —— 创建比赛并加入已发布的题目
 - `publish_problem.py` —— 发布题目包（HOJ 原生 zip / Hydro zip / admin API 直传）
 - `manage_hoj.py` —— 命令行完整管理
 
@@ -53,10 +54,14 @@ $env:HOJ_PASSWORD = "你的密码"
 # 题目列表
 python hoj-bridge\manage_hoj.py problem-list --base ... --user root --limit 10
 
-# 创建 OI 比赛
+# 创建 OI 比赛并加入已发布的题目，默认对选手隐藏；先预演，确认后去掉 --dry-run
+python hoj-bridge\publish_contest.py --base ... --user root --title "OI 模拟赛" `
+  --start 2026-03-01T08:30 --duration 3.5 --rule oi --pids T1 T2 T3 --dry-run
+
+# 只创建比赛，可以设置封榜等更多选项
 python hoj-bridge\manage_hoj.py contest-create --base ... --user root `
-  --title "OI 模拟赛" --type 1 --start "2025-11-01T08:30:00.000Z" `
-  --end "2025-11-01T12:00:00.000Z" --duration-seconds 12600
+  --title "OI 模拟赛" --type 1 --start-time "2025-11-01T08:30:00.000Z" `
+  --end-time "2025-11-01T12:00:00.000Z" --duration-seconds 12600
 
 # 批量导入用户
 python hoj-bridge\manage_hoj.py user-batch-insert --base ... --user root --users-file users.csv

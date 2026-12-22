@@ -30,7 +30,8 @@ Hydro 官方源码（`packages/hydrooj/src/handler/*.ts`、`packages/ui-default/
 
 - `hydro_api.py` —— HydroClient 类（登录、题目、比赛、团队，纯标准库）
 - `publish_problem.py` —— 发布题目目录或题目包 zip 到 Hydro（走官方导入接口，导入后查询确认）
-- `manage_contest.py` —— 建比赛/加选手/建团队（命令行）
+- `publish_contest.py` —— 创建比赛并加入已发布的题目
+- `manage_contest.py` —— 建比赛/加选手/建团队（命令行，选项更多）
 
 ## 使用示例
 
@@ -45,23 +46,26 @@ python hydro-bridge\publish_problem.py --base https://hydro.example.com --user r
 python hydro-bridge\publish_problem.py --problem-dir examples\demo --base https://hydro.example.com --user root --hidden --dry-run
 python hydro-bridge\publish_problem.py --problem-dir examples\demo --base https://hydro.example.com --user root --hidden
 
-# 建 OI 比赛并挂题
-python hydro-bridge\manage_contest.py contest-create --base https://hydro.example.com `
-  --user root --password xxx --title "OI 模拟赛" --date 2025-03-01 --time 08:30 `
-  --duration 3.5 --rule oi --pids 1000,1001,1002 --rated
+# 建 OI 比赛并加入已发布的题目；先预演，确认后去掉 --dry-run
+python hydro-bridge\publish_contest.py --base https://hydro.example.com --user root `
+  --title "OI 模拟赛" --start 2026-03-01T08:30 --duration 3.5 --rule oi --pids T1 T2 T3 --dry-run
+
+# 需要计入 rating、封榜等选项时
+python hydro-bridge\manage_contest.py contest-create --base https://hydro.example.com --user root `
+  --title "OI 模拟赛" --date 2026-03-01 --time 08:30 --duration 3.5 --rule oi --pids T1,T2,T3 --rated
 
 # 加选手
-python hydro-bridge\manage_contest.py contest-add-users --base ... --user ... --password ... `
+python hydro-bridge\manage_contest.py contest-add-users --base ... --user ... `
   --tid <比赛id> --uids 2,3,4
 
 # 建团队
-python hydro-bridge\manage_contest.py group-update --base ... --user ... --password ... `
+python hydro-bridge\manage_contest.py group-update --base ... --user ... `
   --name "高一集训队" --uids 2,3,4
 ```
 
 ## 安全提示
 
-- **不要在命令行明文写密码**（会进 shell 历史）；发题脚本读取环境变量 `HYDRO_PASSWORD` 或 `HYDRO_COOKIE`（网页登录后复制 Cookie）。
+- **不要在命令行明文写密码**（会进 shell 历史）；脚本读取环境变量 `HYDRO_PASSWORD` 或 `HYDRO_COOKIE`（网页登录后复制 Cookie）。
 - 编号已存在时脚本会停止：Hydro 的导入接口遇到重复编号会静默改用自动编号，造成重复题目。
 - 登录接口有速率限制（60 秒 30 次 / 每账号 5 次），批量操作请串行。
 - 正式导入后请到网页核对：测试点/分数表、checker、题面渲染、隐藏状态。

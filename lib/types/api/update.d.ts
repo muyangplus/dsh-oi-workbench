@@ -15,13 +15,13 @@ export declare class Updater {
     constructor(options?: UpdaterOptions);
     /** 当前设置；文件缺失、损坏或个别字段无效时使用默认值。 */
     settings(): UpdateSettings;
-    /** 修改设置。更换来源、镜像或代理后，之前的检查结果作废。 */
+    /** 修改设置。更换通道、来源、镜像或代理后，之前的检查结果作废。 */
     configure(change: {
         readonly [Key in keyof UpdateSettings]?: UpdateSettings[Key] | undefined;
     }): UpdateSettings;
     /** 面板与命令行展示的完整状态；只读本地文件，不联网。 */
     state(): UpdateState;
-    /** 查询最新的正式版与更新日志。失败时记录原因并抛出 {@link EnvironmentError}。 */
+    /** 查询所选通道的最新版本与更新日志。失败时记录原因并抛出 {@link EnvironmentError}。 */
     check(): Promise<UpdateState>;
     /** 安装最近一次检查到的版本；没有检查过时先检查。 */
     install(): Promise<UpdateState>;

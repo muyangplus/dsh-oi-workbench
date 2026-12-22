@@ -20,6 +20,9 @@ python generator/verify_oj_package.py P01-luogu.zip --target luogu
 # 本地评测（C++ 固定 -O2 -std=c++14 -static）
 python generator/local_judge.py examples\demo --source std\std.cpp
 
+# 一键验题：标程、暴力与全部错解，核对 spec.json 中的预期结果
+python generator/verify_solutions.py examples\demo
+
 # 故事卡生成
 python generator/story_card.py --title 登山选拔 --topic 最长上升子序列 --characters "队长:冷面王" --output story.md
 
@@ -182,10 +185,41 @@ python generator/blind_review.py <路径>...
 - 编译：`g++ -O2 -std=c++14 -static`
 - 支持 stdio 与 `spec.json` 中的 `fileIO`
 - 输出比较：OI 全文比较（过滤行末空格及文末换行）
-- 逐点输出 AC/WA/TLE/RE 与得分
+- 逐点输出 AC/WA/TLE/MLE/RE 与得分
+- 计分：逐点相加；`acm` 模式全部通过才得分；`subtasks` 按 `type` 取最低（`min`，缺省）、求和（`sum`）或最高（`max`），
+  依赖的子任务全部通过后才计分
+- 内存：峰值超过题目的 `memory` 时判 MLE；Windows 上不检查
 - 支持 testlib checker（`judge.checker`）与交互题 interactor（`judge.interactor`）：
   自动加 `-I generator/testlib`；内置 testlib.h v0.9.41（MIT，见 `testlib/README.md`）
 - Windows 本地时间仅参考；正式时限以目标 OJ 的评测机为准
+
+## 数据合法性校验（validate_data.py）
+
+```bash
+python generator/validate_data.py examples/demo
+```
+
+- 用题目根目录的 `validator.cpp` 检查 `data/` 与 `sample/` 中的每个 `.in`，任何一个不合法时退出码为 1。
+- 没有 `validator.cpp` 时只给出 `[note]`，退出码为 0，打包不受影响。
+- 校验程序使用 testlib，以 `registerValidation(argc, argv)` 开头，以 `inf.readEof()` 结尾。空格与换行必须和题面格式完全一致。
+- `validator.group()` 是测试点名（`data/7.in` 为 `"7"`），用来检查各档的范围与特殊性质；为空时必须按总体范围检查。
+- `[warn] data/ 中没有取到` 列出没有达到总体上下界的变量，样例不计入。变量名不能含数字；
+  确实取不到的界，在名字前（下界）或后（上界）加 `~`，例如 `inf.readInt(1, n, "~k")`。
+
+## 自动对拍（stress_test.py）
+
+```bash
+python generator/stress_test.py examples/demo                          # 标程与暴力，1 万轮
+python generator/stress_test.py examples/demo --source wrong_int.cpp   # 寻找能击杀错解的数据
+```
+
+- 小数据由 `generator/gen_small.py`（或 `gen_small.cpp`）生成：第一个参数是种子，向标准输出写一组输入。
+- 有 `validator.cpp` 时每组数据先经过校验，不合法就停止并指出种子。
+- 反例保存为 `stress/<程序名>-<种子>.in`、`.ans`（参考程序的输出）与 `.out`（被测程序的输出），保留找到的最短一组。
+  不会自动加入 `data/`，也不进入题目包。下次运行先重跑已保存的反例。
+- `--rounds`、`--seed`、`--seconds`（缺省最多运行 120 秒）、`--reference`、`--generator` 见 `--help`。
+- 退出码：0 没有反例，1 找到反例或无法对拍；无法对拍时输出 `[error]`，没有 `[result]`。
+- 支持文件读写与 checker，不支持交互题、函数交互题与提交答案题。不检查内存限制，用时只用来发现死循环。
 
 ## 完整样例 / 整卷 PDF / Lemon（实战能力）
 
@@ -207,8 +241,10 @@ python generator/export_lemon.py --contest LKCP --contest-title "LKCP 非专业�
 约定：
 
 - **完整样例 zip 平铺**：`1.in/1.out`、`2.in/2.out`、`3.in/3.out`，无大/小样例子目录、无 readme；
-  样例 3 为大样例（默认 `data/6`）。
-- **PDF 大样例引用**：`见选手目录下的 <题>/<题>3.in 与 <题>/<题>3.ans。该样例满足测试点 6, 7, 8 的约束条件。`
+  样例 3 为大样例：有 `sample/3.*` 时直接使用，否则取 `data/6`，也可以用 `--big-points` 指定。
+  题面已有样例 3 时保留原文，明确指定大样例时才改写。
+- **PDF 大样例引用**：`见选手目录下的 <题>/<题>2.in 与 <题>/<题>2.ans。`
+  给出 `--big-ranges` 时再写该样例满足哪些测试点的约束条件。
 - **Lemon 目录**：`<contest>.cdf`（LemonLime 比赛文件）+ `data/<英文题名>/<英文题名><编号>.in/.out`
   + `source/std/<英文题名>.cpp`（std 选手）。
 
@@ -219,7 +255,7 @@ python generator/export_lemon.py --contest LKCP --contest-title "LKCP 非专业�
 
 ## 与管理面板的对应
 
-- 「题目」页的 检查 / 构建 / 本地评测按钮，分别调用 `tools/check_problem.py`、
-  `build_package.py`（或 `build_hoj_package.py`、`build_oj_package.py`）、`local_judge.py`，参数与本文命令一致。
+- 「题目」页的 检查 / 构建 / 本地评测 / 数据校验 / 自动对拍按钮，分别调用 `tools/check_problem.py`、
+  `build_package.py`（或 `build_hoj_package.py`、`build_oj_package.py`）、`local_judge.py`、`validate_data.py`、`stress_test.py`，参数与本文命令一致。
 - 「比赛」页的一键构建调用 `build_contest.py`；「总览」页显示 root、插件版本与题目数。
 - 面板的结构、接口与安全边界见 `specs/native-panel.md`。

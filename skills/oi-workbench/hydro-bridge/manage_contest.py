@@ -6,9 +6,9 @@ manage_contest.py —— 用 Hydro API 管理比赛与团队（OI 场景）。
 用法:
     # 创建 OI 规则比赛（部分分），挂题
     python manage_contest.py contest-create \
-        --base https://hydro.example.com --user root --password 密码 \
+        --base https://hydro.example.com --user root \
         --title "OI 模拟赛" --date 2025-03-01 --time 08:30 --duration 3.5 \
-        --rule oi --pids 1000,1001,1002
+        --rule oi --pids T1,T2,T3
 
     # 比赛加选手（uid 从 Hydro 用户列表获取）
     python manage_contest.py contest-add-users ... --tid <tid> --uids 2,3,4
@@ -17,29 +17,25 @@ manage_contest.py —— 用 Hydro API 管理比赛与团队（OI 场景）。
     python manage_contest.py group-update --name "高一集训队" --uids 2,3,4 ...
 
     # 比赛用户建议: 选手 uid 可通过 GET /d/{domain}/user 或网页查看
+
+凭据用环境变量 HYDRO_PASSWORD 或 HYDRO_COOKIE 提供，不要写在命令行里。
+只想建一场比赛时，用 publish_contest.py 更简单。
 """
 
 import argparse
 import sys
 
-from hydro_api import HydroClient
+from hydro_api import HydroError
+from publish_problem import client
 
 
 def common_args(ap):
     ap.add_argument("--base", required=True)
     ap.add_argument("--user", default=None)
-    ap.add_argument("--password", default=None)
-    ap.add_argument("--cookie", default=None)
+    ap.add_argument("--password", default=None, help="建议改用环境变量 HYDRO_PASSWORD")
+    ap.add_argument("--cookie", default=None, help="建议改用环境变量 HYDRO_COOKIE")
     ap.add_argument("--domain", default="system")
     ap.add_argument("--dry-run", action="store_true")
-
-
-def client(args):
-    if args.cookie:
-        return HydroClient(args.base, cookie=args.cookie, domain=args.domain)
-    if args.user and args.password:
-        return HydroClient(args.base, username=args.user, password=args.password, domain=args.domain)
-    sys.exit("需要 --user/--password 或 --cookie")
 
 
 def cmd_contest_create(args):
@@ -51,7 +47,7 @@ def cmd_contest_create(args):
         duration_hours=args.duration,
         content=args.content or "",
         rule=args.rule,
-        pids=[int(x) for x in args.pids.split(",")] if args.pids else None,
+        pids=oj.resolve_doc_ids([x.strip() for x in args.pids.split(",") if x.strip()]),
         rated=args.rated,
         auto_hide=args.auto_hide,
         lock_minutes=args.lock,
@@ -94,11 +90,11 @@ def main():
     p = sub.add_parser("contest-create", help="创建比赛（默认 OI 规则）")
     common_args(p)
     p.add_argument("--title", required=True)
-    p.add_argument("--date", required=True, help="开始日期 YYYY-MM-DD（服务器时区）")
+    p.add_argument("--date", required=True, help="开始日期 YYYY-MM-DD（Hydro 账号设置的时区）")
     p.add_argument("--time", required=True, help="开始时间 HH:mm")
     p.add_argument("--duration", type=float, required=True, help="时长（小时）")
     p.add_argument("--rule", default="oi", help="oi|acm|ioi|strictioi|homework|ledo")
-    p.add_argument("--pids", default="", help="逗号分隔的题目 docId，如 1000,1001")
+    p.add_argument("--pids", default="", help="逗号分隔的题目编号或 docId，如 T1,T2")
     p.add_argument("--content", default="")
     p.add_argument("--rated", action="store_true")
     p.add_argument("--auto-hide", action="store_true", help="比赛期间自动隐藏题目")
@@ -124,13 +120,17 @@ def main():
 
     args = ap.parse_args()
     if args.dry_run:
-        print(f"[dry-run] 命令 {args.cmd}，参数如上，未发送请求")
+        print(f"[dry-run] 命令 {args.cmd} 已解析，未发送请求")
         return
-    {"contest-create": cmd_contest_create,
-     "contest-add-users": cmd_contest_add_users,
-     "contest-remove-user": cmd_contest_remove_user,
-     "group-update": cmd_group_update,
-     "group-list": cmd_group_list}[args.cmd](args)
+    command = {"contest-create": cmd_contest_create,
+               "contest-add-users": cmd_contest_add_users,
+               "contest-remove-user": cmd_contest_remove_user,
+               "group-update": cmd_group_update,
+               "group-list": cmd_group_list}[args.cmd]
+    try:
+        command(args)
+    except HydroError as e:
+        sys.exit(f"[error] {e}")
 
 
 if __name__ == "__main__":

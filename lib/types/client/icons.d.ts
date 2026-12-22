@@ -62,3 +62,5 @@ export declare function HomeIcon(props: GlyphProps): ReactElement;
 export declare function UploadIcon(props: GlyphProps): ReactElement;
 /** Software update. */
 export declare function DownloadIcon(props: GlyphProps): ReactElement;
+/** Eye: preview. */
+export declare function EyeIcon(props: GlyphProps): ReactElement;

@@ -83,6 +83,11 @@ int main(int argc, char *argv[]) {
 """
 
 
+# 第 1 点答错、超时、运行错误；其余测试点正确
+FIRST_CASE = 'int main() { int a, b; scanf("%%d%%d", &a, &b); if (a == 1) { %s } printf("%%d\\n", a + b); }'
+WRONG, SLOW, CRASH = (FIRST_CASE % body for body in ("a++;", "for (;;);", "return 1;"))
+
+
 class PackageTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -323,6 +328,108 @@ class PackageTest(unittest.TestCase):
         for compare, score in (("both", "100/100"), ("strict", "0/100")):
             pdir = self.problem(judge={"compare": compare}, files={"std/std.cpp": program})
             self.assertIn("[result] " + score, self.script("local_judge.py", pdir))
+
+    def judge(self, program=None, **spec):
+        """本地评测，返回输出。program 是选手程序，缺省读两个数输出和。"""
+        files = spec.pop("files", {})
+        program = program or 'int main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a + b); }'
+        return self.script("local_judge.py", self.problem(files={
+            **files, "std/std.cpp": "#include <bits/stdc++.h>\nusing namespace std;\n" + program + "\n"}, **spec))
+
+    def test_local_judge_scoring(self):
+        # 只有第 1 点答错
+        wrong = 'int main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a == 1 ? 0 : a + b); }'
+        first, rest = {"score": 41, "cases": self.cases(1, 2)}, {"score": 59, "cases": self.cases(3, 4)}
+        for kind, score in ((None, 59), ("min", 59), ("sum", 79), ("max", 100)):
+            with self.subTest(kind):
+                self.assertIn("[result] %d/100" % score, self.judge(wrong, subtasks=[{**first, "type": kind} if kind else first, rest]))
+        average = self.judge(wrong, judgeCaseMode="subtask_average", subtasks=[first, rest])
+        self.assertIn("[result] 79/100", average)
+        depends = self.judge(wrong, subtasks=[{**first, "type": "sum"}, {**rest, "if": [1]}])
+        self.assertIn("[result] 20/100", depends)
+        self.assertIn("[result] 75/100", self.judge(wrong))
+        self.assertIn("[result] 0/100", self.judge(wrong, type="acm"))
+        self.assertIn("[result] 100/100", self.judge(type="acm"))
+
+    @unittest.skipIf(os.name == "nt", "Windows 上不检查内存")
+    def test_local_judge_memory(self):
+        use = 'int main() { int a, b; scanf("%%d%%d", &a, &b); vector<char> v(%d << 20, 1); printf("%%d\\n", a + b + v[a] - 1); }'
+        self.assertIn("100/100", self.judge(use % 40, memory="64m"))
+        self.assertEqual(self.judge(use % 100, memory="64m").count(": MLE"), 4)
+        # 远超限制时直接申请失败，不会占满整机内存
+        self.assertEqual(self.judge(use % 3000, memory="64m").count(": RE"), 4)
+        # 开了很大的数组但没有用到，不算超限
+        self.assertIn("100/100", self.judge("int big[50 << 20];\n" + use % 1, memory="64m"))
+
+    def test_local_judge_interactive(self):
+        spec = {"judge": {"type": "interactive", "interactor": "it.cpp"}, "files": {"data/it.cpp": INTERACTOR}, "count": 1, "time": "500ms"}
+        # interactor 先给出 secret，答案是 secret + 1；直接读到题目输入的程序会多读一个数
+        self.assertIn("100/100", self.judge("int main() { int x; cin >> x; cout << x + 1 << endl; int y; assert(!(cin >> y)); }", **spec))
+        noisy = 'int main() { int x; cin >> x; for (int i = 0; i < 200000; i++) fputs("log\\n", stderr); cout << x + 1 << endl; }'
+        self.assertIn("100/100", self.judge(noisy, **spec))
+        self.assertIn(": WA", self.judge("int main() { int x; cin >> x; cout << 0 << endl; for (;;) cin >> x; }", **spec))
+        self.assertIn(": TLE", self.judge("int main() { for (;;); }", **spec))
+        self.assertIn(": TLE", self.judge("int main() { int x; cin >> x; usleep(700000); cout << x + 1 << endl; }", **spec))
+        self.assertIn(": RE", self.judge("int main() { int x; cin >> x; cout << x + 1 << endl; return 3; }", **spec))
+
+    # ---------- 一键验题 ----------
+
+    def verify(self, files, code=0, **spec):
+        """验题，返回 (输出, 报告)。files 是各份解法的主体，缺省的标程读两个数输出和。"""
+        header = "#include <bits/stdc++.h>\nusing namespace std;\n"
+        std = 'int main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a + b); }'
+        for old in [*self.root.glob("sum/wrong*"), *self.root.glob("sum/brute*")]:
+            old.unlink()
+        pdir = self.problem(files={name: body if name.endswith(".py") else header + body
+                                   for name, body in {"std/std.cpp": std, **files}.items()}, **{"time": "300ms", **spec})
+        report = self.root / "report.json"
+        report.unlink(missing_ok=True)
+        run = subprocess.run([sys.executable, str(GEN / "verify_solutions.py"), str(pdir), "--json", str(report)],
+                             capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+        return run.stdout + run.stderr, json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
+
+    def test_verify_reports_where_each_solution_fails(self):
+        python = "a, b = map(int, input().split())\nprint(a + b)\n"
+        out, report = self.verify({"brute.py": python, "wrong_a.cpp": WRONG, "wrong_b.cpp": SLOW}, count=11, time="1000ms",
+                                  solutions=[{"source": "wrong_a.cpp", "expect": "WA", "score": [80, 95]}])
+        self.assertEqual([s["source"] for s in report["solutions"]], ["std/std.cpp", "brute.py", "wrong_a.cpp", "wrong_b.cpp"])
+        self.assertEqual(report["cases"], ["%d.in" % i for i in range(1, 12)])
+        verdicts = [[name for name, case in s["cases"].items() if case["verdict"] != "AC"] for s in report["solutions"]]
+        self.assertEqual(verdicts, [[], [], ["1.in"], ["1.in"]])
+        self.assertIn("没有写明预期结果，只确认了不能通过：wrong_b.cpp", out)
+        self.assertIsNone(report["solutions"][3]["maxMs"])
+
+    def test_verify_rejects_unexpected_results(self):
+        right = 'int main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a + b); }'
+        wrong_is = lambda **entry: [{"source": "wrong.cpp", **entry}]
+        for name, files, solutions, message in (
+                ("错解通过", {"wrong.cpp": right}, [], "没有在任何测试点上得到 WA 或 TLE 或 MLE"),
+                ("错解只有 RE", {"wrong.cpp": CRASH}, [], "预期之外的 RE"),
+                ("应 WA 却 TLE", {"wrong.cpp": SLOW}, wrong_is(expect="WA"), "预期之外的 TLE"),
+                ("得分不符", {"wrong.cpp": WRONG}, wrong_is(score=50), "得分 75，预期 50"),
+                ("暴力答错", {"brute.cpp": WRONG}, [], "预期之外的 WA"),
+                ("标程答错", {"std/std.cpp": WRONG}, [], "预期之外的 WA"),
+                ("编译失败", {"wrong.cpp": "broken"}, [], "编译失败")):
+            with self.subTest(name):
+                out, report = self.verify(files, code=1, solutions=solutions)
+                self.assertIn(message, out)
+                self.assertFalse(report["ok"])
+
+    def test_verify_time_margins(self):
+        pause = 'int main() { int a, b; scanf("%%d%%d", &a, &b); usleep(%d); printf("%%d\\n", a + b); }'
+        out, report = self.verify({"std/std.cpp": pause % 500000, "wrong.cpp": pause % 1100000}, count=1, time="1000ms")
+        self.assertTrue(report["ok"])
+        self.assertIn("超过时限 1000ms 的三分之一", out)
+        self.assertIn("只比时限慢一点", out)
+        self.assertNotIn("三分之一", self.verify({"std/std.cpp": pause % 100000}, count=1, time="1000ms")[0])
+
+    def test_verify_checks_the_configuration(self):
+        for entry, message in (({"source": "none.cpp"}, "不存在"), ({"source": "../x.cpp"}, "不在题目目录内"), ({}, "source"),
+                               ({"source": "std/std.cpp", "expect": "OK"}, "expect"), ({"source": "std/std.cpp", "role": "x"}, "role"),
+                               ({"source": "std/std.cpp", "score": [9, 1]}, "score")):
+            with self.subTest(entry):
+                self.assertIn(message, self.verify({}, code=1, solutions=[entry])[0])
 
     # ---------- Hydro、HOJ 与 LemonLime ----------
 

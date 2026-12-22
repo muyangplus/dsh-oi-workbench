@@ -87,15 +87,19 @@ def prepare_package(source, target, overrides):
     return scalar(blocks, "title"), scalar(blocks, "pid")
 
 
-def connect(args):
+def client(args):
+    """用命令行参数或环境变量中的凭据建立会话。"""
     cookie = args.cookie or os.environ.get("HYDRO_COOKIE")
     password = args.password or os.environ.get("HYDRO_PASSWORD")
     if cookie:
-        oj = HydroClient(args.base, cookie=cookie, domain=args.domain)
-    elif args.user and password:
-        oj = HydroClient(args.base, username=args.user, password=password, domain=args.domain)
-    else:
-        sys.exit("[error] 需要 --user 与环境变量 HYDRO_PASSWORD，或环境变量 HYDRO_COOKIE")
+        return HydroClient(args.base, cookie=cookie, domain=args.domain)
+    if args.user and password:
+        return HydroClient(args.base, username=args.user, password=password, domain=args.domain)
+    sys.exit("[error] 需要 --user 与环境变量 HYDRO_PASSWORD，或环境变量 HYDRO_COOKIE")
+
+
+def connect(args):
+    oj = client(args)
     oj.check_access()
     print(f"[ok] 已登录 {args.user or '(Cookie)'}，可以在域 {oj.domain} 创建题目")
     return oj
