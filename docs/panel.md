@@ -8,7 +8,7 @@
 - **其他环境**：在存放题目的目录运行下面的命令，浏览器会自动打开。
 
   ```bash
-  npx @muyangplus/dsh-oi-workbench panel
+  npx @muyangplus/oi-workbench panel
   ```
 
   没有自动打开时，请使用终端给出的完整地址，其中包含本次启动的访问令牌。按 Ctrl+C 停止。

@@ -1,6 +1,11 @@
 import type { AgentId, EnvironmentEntry, EnvironmentScope } from './contract.js';
 /** 包根目录，从 `lib/api/environments.js` 推出。 */
 export declare const PACKAGE_ROOT: string;
+/**
+ * 默认的系统数据目录。改名前的目录只要还在就继续使用，已有的数据与 MCP 配置不需要搬动；
+ * 技能文本按同一条规则告诉 agent 去哪里找用户内容。
+ */
+export declare function defaultHomeDir(userDir?: string): string;
 /** 可以直接展示给用户的失败；其余异常视为程序错误。 */
 export declare class EnvironmentError extends Error {
     constructor(message: string);
@@ -13,7 +18,7 @@ export interface EnvironmentManagerOptions {
     readonly projectDir: string;
     /** 用户主目录；仅测试需要覆盖。 */
     readonly userDir?: string;
-    /** 系统数据目录，默认 `~/.dsh-oi-workbench`（环境变量 `OIWB_HOME` 优先）。 */
+    /** 系统数据目录，默认见 {@link defaultHomeDir}（环境变量 `OIWB_HOME` 优先）。 */
     readonly homeDir?: string;
 }
 export interface InstallOptions {

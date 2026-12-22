@@ -18,5 +18,5 @@
 
 ## 注意
 
-- 本组件为第三方 MIT 代码，与 dsh-oi-workbench 的 Apache-2.0 原创代码分开管理；
+- 本组件为第三方 MIT 代码，与 oi-workbench 的 Apache-2.0 原创代码分开管理；
   在发布/分发时保留本目录及 `LICENSE`。

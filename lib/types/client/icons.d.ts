@@ -7,7 +7,7 @@
  * `currentColor` and inherits the shell's text color, so light, dark and skinned
  * themes all render correctly.
  *
- * @module @muyangplus/dsh-oi-workbench/client/icons
+ * @module @muyangplus/oi-workbench/client/icons
  */
 import type { ReactElement } from 'react';
 /** The shell's icon share: square edge and selection state. */

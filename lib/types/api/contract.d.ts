@@ -5,12 +5,12 @@
  * no Node built-ins, no Cordis, no React. The client bundle inlines the
  * constants and erases the types; the host imports the types only.
  *
- * @module @muyangplus/dsh-oi-workbench/api/contract
+ * @module @muyangplus/oi-workbench/api/contract
  */
 /** Prefix of every host HTTP route this plugin owns. */
 export declare const API_PREFIX = "/oi-workbench/api";
 /** Plugin package name, echoed by `/state`. */
-export declare const PLUGIN_NAME = "@muyangplus/dsh-oi-workbench";
+export declare const PLUGIN_NAME = "@muyangplus/oi-workbench";
 /** Online judges a problem package can be built for, in display order. */
 export declare const PACKAGE_LABELS: {
     readonly hydro: "Hydro";

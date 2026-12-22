@@ -93,7 +93,7 @@ python <技能目录>/generator/blind_review.py --problem apple
 你可以添加自己的知识点卡片和参考题，它们存放在用户主目录，更新工作台时不受影响：
 
 ```text
-~/.dsh-oi-workbench/
+~/.oi-workbench/
 ├── kb/<层级>/<主题>.md           # 知识点卡片
 └── reference/<层级>/<题目>/      # 参考题，结构与题目目录相同
 ```
