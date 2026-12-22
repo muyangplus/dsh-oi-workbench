@@ -5,7 +5,7 @@
  * `oiwb_status` 状态工具；client 侧：DSH Web 面板（`src/client`，由
  * package.json 的 `dsh.client` 声明加载）。
  *
- * 配置：`rootDir`（题目工作台根目录，默认进程 cwd）、`python`（解释器名）。
+ * 配置：`rootDir`（题目工作台根目录，默认进程 cwd）、`python`（解释器名，默认自动查找）。
  */
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
@@ -15,7 +15,7 @@ export declare const inject: string[];
 export interface Config {
     /** Workbench root scanned for problem packages; empty means `process.cwd()`. */
     rootDir: string;
-    /** Python executable used for the bundled tool scripts. */
+    /** Python executable used for the bundled tool scripts; empty means the first of `python3` / `python` that runs. */
     python: string;
 }
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{

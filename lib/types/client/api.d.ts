@@ -11,7 +11,7 @@
  *
  * @module @muyangplus/dsh-oi-workbench/client/api
  */
-import type { ActionOutcome, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, PublishJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Readable success/failure result; never throws. */
 export type ApiResult<T> = {
     readonly ok: true;
@@ -25,6 +25,8 @@ export type ApiResult<T> = {
  * @returns the state, or a readable error string.
  */
 export declare function fetchState(): Promise<ApiResult<WorkbenchState>>;
+/** Read the running or most recent publication. */
+export declare function fetchPublishJob(): Promise<ApiResult<PublishJob | null>>;
 /**
  * Ask the host to perform one action.
  * @param action - contract action payload.

@@ -13,7 +13,8 @@ build_all_reference.py —— 一键校验/构建 reference/ 下全部自出参�
     2. data/ 中每个 .in 都有对应 .out
     3. Hydro 包 build_package.py --check
     4. HOJ 包 build_hoj_package.py --check
-    5. 若 --build，则实际生成 zip 并调用 verify_package.py / verify_hoj_package.py
+    5. 其他 OJ 的题目包 build_oj_package.py --check
+    6. 若 --build，则实际生成 zip 并调用 verify_package.py / verify_hoj_package.py
 """
 
 import argparse
@@ -21,6 +22,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+import oj_targets
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE_ROOT = ROOT / "reference"
@@ -124,6 +127,15 @@ def main():
             failed = True
         else:
             print("  [ok] HOJ --check")
+
+        for target in oj_targets.TARGETS:
+            result = run_check(pkg, "build_oj_package.py", "--target", target, "--check")
+            if result.returncode != 0:
+                print(f"  [error] {target} --check")
+                print(result.stdout + result.stderr)
+                failed = True
+            else:
+                print(f"  [ok] {target} --check")
 
         if args.build:
             ok, msg = build_package(pkg, out_dir, "build_package.py", "verify_package.py", "hydro")

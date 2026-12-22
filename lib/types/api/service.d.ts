@@ -1,4 +1,5 @@
-import type { ActionOutcome, ProblemEntry, WorkbenchAction, WorkbenchState } from './contract.js';
+import type { ActionOutcome, PanelHost, ProblemEntry, PublishJob, WorkbenchAction, WorkbenchState } from './contract.js';
+import { type CredentialStore } from './credentials.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
 export declare class BadRequestError extends Error {
     constructor(message: string);
@@ -15,7 +16,17 @@ export interface WorkbenchServiceOptions {
     readonly python?: string;
     /** Override the command that reveals a directory (`explorer` / `open` / `xdg-open` by platform). */
     readonly openDir?: string;
+    /** What serves the panel; defaults to `dsh`. */
+    readonly host?: PanelHost;
+    /** Where OJ credentials come from; defaults to the process environment. */
+    readonly credentials?: CredentialStore;
 }
+/**
+ * Find a Python 3 command. Most Linux and macOS systems only have `python3`; on
+ * Windows `python3` is often the Store placeholder.
+ * @returns the first candidate that runs, or the preferred name when none does.
+ */
+export declare function findPython(): string;
 /** Outcome of skill frontmatter parsing. */
 interface ParsedSkillFile {
     /** Frontmatter `name`, when it matches the public kebab-case grammar. */
@@ -47,6 +58,11 @@ export declare class WorkbenchService {
     readonly python: string;
     /** Command override used to reveal a directory. */
     readonly openDir: string | undefined;
+    /** What serves the panel. */
+    readonly host: PanelHost;
+    private readonly environments;
+    private readonly credentials;
+    private job;
     constructor(options: WorkbenchServiceOptions);
     /**
      * Full panel snapshot: problems, OJ profiles, contests, and version facts.
@@ -63,6 +79,8 @@ export declare class WorkbenchService {
      * @returns the version string, or `''` when unreadable.
      */
     version(): Promise<string>;
+    /** The running or most recent publication. */
+    get publishJob(): PublishJob | null;
     /**
      * Execute one panel action.
      * @param action - the action payload from the panel.
@@ -72,7 +90,7 @@ export declare class WorkbenchService {
     act(action: WorkbenchAction): Promise<ActionOutcome>;
     /** Run `tools/check_problem.py` against one problem directory. */
     private check;
-    /** Build the Hydro and/or HOJ package zips next to the problem directory. */
+    /** Build the requested package zips next to the problem directory. */
     private build;
     /** Run `generator/local_judge.py` against one source file. */
     private judge;
@@ -86,12 +104,27 @@ export declare class WorkbenchService {
     private ojSetActive;
     /** Probe one OJ profile with an unauthenticated GET; only the HTTP status is reported. */
     private ojTest;
+    /** Sign in with the stored credential and report the account; nothing on the OJ changes. */
+    private ojLogin;
+    /** Store or forget the credential of one OJ profile. */
+    private changeCredential;
+    /**
+     * Publish one problem. A dry run answers with the plan; a real run starts a
+     * background job, because uploads can outlast one HTTP request.
+     */
+    private publish;
+    /** Check, then publish, updating {@link publishJob} from the script's `[step i/n]` lines. */
+    private runPublishJob;
+    /** Run the publish script of one OJ, passing the secret through its environment only. */
+    private runPublisher;
     /** Upsert one saved contest plan. */
     private contestSave;
     /** Delete one saved contest plan by id. */
     private contestDelete;
     /** Build every deliverable of one saved contest with `generator/build_contest.py`. */
     private contestBuild;
+    /** Connect or disconnect one agent environment. */
+    private changeEnvironment;
     /**
      * Walk the root for directories holding `spec.json`.
      * @returns absolute paths, ordered by relative name.
@@ -158,6 +191,7 @@ export declare class WorkbenchService {
      * ANSI code page and garble the panel log.
      * @param script - absolute script path.
      * @param args - argv after the script path.
+     * @param options - timeout, output listener, and environment overrides.
      * @returns the captured command result.
      */
     private runPython;
@@ -166,6 +200,12 @@ export declare class WorkbenchService {
      * @param target - canonical absolute directory path.
      */
     private reveal;
+    /** Find one OJ profile by id. */
+    private requireOjProfile;
+    /** Resolve the credential of one OJ profile. */
+    private requireSecret;
+    /** Availability of every credential the profiles refer to. */
+    private describeCredentials;
     /** Absolute path of the OJ configuration file. */
     private get ojFile();
     /** Absolute path of the contest configuration file. */

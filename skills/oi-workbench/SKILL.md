@@ -1,6 +1,6 @@
 ---
 name: oi-workbench
-description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/专家级）、设计测试点表格与分数表、针对性构造测试数据与击杀矩阵、制作大样例附件、生成题目变式、编写故事题面或整场连载、本地评测、打包 Hydro/HOJ 原生题目包、把题目/比赛/团队发布到 Hydro 与 HOJ、或在 DSH Web 图形界面中原生管理出题工作台时调用。覆盖知识点锁定、分数表设计、数据构造、评测验证、打包、双 OJ 发布与原生面板管理的完整流程。
+description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/专家级）、设计测试点表格与分数表、针对性构造测试数据与击杀矩阵、制作大样例附件、生成题目变式、编写故事题面或整场连载、本地评测、打包 Hydro/HOJ 原生题目包或 HUSTOJ/QDUOJ/洛谷/UOJ/DOMjudge/DMOJ 题目包、把题目/比赛/团队发布到 Hydro 与 HOJ、或在 DSH Web 图形界面中原生管理出题工作台时调用。覆盖知识点锁定、分数表设计、数据构造、评测验证、打包、双 OJ 发布与原生面板管理的完整流程。
 ---
 
 # 角色
@@ -13,8 +13,10 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 # 快速上手
 
-- 环境：DSH >= 0.2.1-rc.2，插件 `@muyangplus/dsh-oi-workbench` 0.3.0；`dsh plugin --profile web add @muyangplus/dsh-oi-workbench` 安装后重启 DeepSeek Harness。
-- 技能由插件自带，会话技能目录中的 `oi-workbench` 即本技能，无需单独安装；Web GUI 侧边栏「OI 工作台」为原生管理面板，能力见 §9。
+- 环境：Python 3 与 g++；本技能可在 DeepSeek Harness、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode 等支持 Agent Skills 的环境中使用，出题流程完全一致。
+- 路径：文中 `generator/`、`specs/`、`tools/` 等相对路径都以**本技能目录**（`SKILL.md` 所在目录）为基准，而会话的工作目录通常是用户项目。执行脚本时用脚本的绝对路径，例如 `python <技能目录>/generator/local_judge.py <题目目录> --source std/std.cpp`；没有 `python` 命令时改用 `python3`。
+- 产物：题目目录、题目包与 PDF 一律写到用户的工作目录，不要写进技能目录，技能更新时其中的内容会被整体替换。
+- 工具优先：会话中有 `oiwb_status`、`oiwb_check`、`oiwb_judge`、`oiwb_build` 等工具时优先调用，对应关系见 §9；没有对应工具时直接运行脚本，两者结果一致。
 - 主流程：锁定知识点 → 测试点与分数表 → 代码矩阵 → 数据构造与击杀矩阵 → 题面/样例 → 盲审 → 打包 → 发布。
 - 上手先看成品：`python tools/check_problem.py examples/demo`；题面风格参考 `reference/entry/` 与 `reference/intermediate/`。
 
@@ -141,14 +143,18 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
    校验 `python generator/verify_package.py <ID>.zip`。
 2. **HOJ 原生包**：`python generator/build_hoj_package.py <题目目录> --out <ID>-hoj.zip`；
    校验 `python generator/verify_hoj_package.py <ID>-hoj.zip`。
-3. 包内布局：
+3. **其他 OJ**：`python generator/build_oj_package.py <题目目录> --target <OJ> --out <ID>-<OJ>.zip`，
+   `<OJ>` 为 `hustoj` / `qduoj` / `luogu` / `uoj` / `domjudge` / `dmoj`，生成时自动校验。
+   输出中的 `[note]` 是导入后要手动处理的事项，必须转告用户；`[error]` 表示目标 OJ 不能正确评测这道题，
+   不要通过删减 checker 或 subtask 绕过。各 OJ 的支持范围见 `generator/README.md`。这些 OJ 由用户在网页上导入，没有发布脚本。
+4. 包内布局：
    - Hydro：`problem.yaml` + `problem.md` + `testdata/`（config.yaml + 数据）
      + `data/sample/` + `additional_file/` + `std/` + `solution/`
    - HOJ：`problem_<pid>.json` + `problem_<pid>/测试数据` + `problem_<pid>/info`
      （`info` 为官方导出必需：mode/judgeCaseMode/version/testCasesSize/testCases，
      每个测试点含 outputMd5/outputSize/allStrippedOutputMd5/EOFStrippedOutputMd5）
-4. 校验必须全绿。
-5. 完整样例与整卷交付（可选但推荐）：`python generator/package_samples.py --problems <题目录>...
+5. 校验必须全绿。
+6. 完整样例与整卷交付（可选但推荐）：`python generator/package_samples.py --problems <题目录>...
    --story-dir <故事题面目录> --combined <汇总.zip>`（平铺 1/2/3 完整样例 zip 并更新题面引用）、
    `python generator/build_statement_pdf.py --problems <题目录>... --out paper.pdf`（官方风格整卷 PDF）、
    `python generator/export_lemon.py --contest <比赛名> --problems <题目录>... --out <目录>`（Lemon 数据，含 std 选手）、
@@ -163,39 +169,59 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 ## Hydro
 
-1. 发题：`python hydro-bridge/publish_problem.py <ID>.zip --base <实例> --user <账号> --password <密码>`；
-   不要把密码写进聊天，建议 `--cookie` 或环境变量。
+1. 发题：`python hydro-bridge/publish_problem.py --problem-dir <题目目录> --base <实例> --user <账号> --hidden --dry-run`，
+   用户确认计划后去掉 `--dry-run` 执行。凭据由用户写入环境变量 `HYDRO_PASSWORD` 或 `HYDRO_COOKIE`，不要写进聊天或命令行。
+   输出中的 docId 用于建比赛。
 2. 建比赛：`python hydro-bridge/manage_contest.py contest-create ... --rule oi --pids ...`；
    加选手 / 建团队：`contest-add-users` / `group-update`。
 
 ## HOJ（HimitZH/HOJ）
 
-1. 导入题目包：`python hoj-bridge/publish_problem.py --base <实例> --user <账号> --password <密码> --problem-dir <题目目录>`
+1. 导入题目包：`python hoj-bridge/publish_problem.py --base <实例> --user <账号> --problem-dir <题目目录>`，凭据用环境变量 `HOJ_PASSWORD` 或 `HOJ_TOKEN`；
    或 `--zip <HOJ包.zip>`；`--direct` 走 admin API 直传（需 problem_admin/admin）。
 2. 完整管理：`python hoj-bridge/manage_hoj.py --help`，子命令覆盖题目、比赛、训练、用户、团队、公告、标签、重判、系统信息。
 3. 发布后告知用户到网页核对：测试点/分数表、特殊/交互程序、file IO、题面渲染、隐藏状态。
 
-# 9. DSH 原生面板与工具
+用户也可以在管理面板中自行发布：「OJ」页填写凭据并检查登录，「题目」页先预演再确认发布。
 
-插件安装后 Web GUI 侧边栏出现「OI 工作台」，主面板五个标签页：**总览** 显示工作台根目录、插件版本、题目数与
-`oi-workbench` 技能注册状态；**题目** 扫描含 `spec.json` 的题目目录，提供检查、构建（Hydro / HOJ / 两者）、
-本地评测与打开目录；**OJ** 管理 Hydro/HOJ 档案（`id`/`kind`/`name`/`base`/`user`/`credentialEnv`）与连接测试；
-**比赛** 保存比赛计划并一键构建；**帮助** 给出用法与安全边界。
+# 9. 管理面板与工具
 
-面板按钮与脚本一一对应（路径相对本技能目录）：
+出题系统的同一套操作有三个入口，题目、比赛计划与 OJ 档案共用一份数据：
 
-| 面板动作 | 等价命令 |
-|---|---|
-| 检查 | `python tools/check_problem.py <题目目录>` |
-| 构建 Hydro | `python generator/build_package.py <题目目录> --out <ID>.zip` |
-| 构建 HOJ | `python generator/build_hoj_package.py <题目目录> --out <ID>-hoj.zip` |
-| 本地评测 | `python generator/local_judge.py <题目目录> --source std/std.cpp --time <ms>` |
-| OJ 连接测试 | 对档案 `base` 做 HTTP 可达性探测（只回显状态码与耗时，不发送凭据） |
-| 比赛一键构建 | `python generator/build_contest.py --contest <标题> --problems <题目列表> --out dist/<id>` |
+- **MCP 工具**：由 `oi-workbench` MCP 服务提供。根目录取自会话所在项目；提示无法确定根目录时，请用户在项目目录中启动会话，或为服务设置环境变量 `OIWB_ROOT`。
+- **管理面板**：DeepSeek Harness 的 Web GUI 侧边栏「OI 工作台」；其他环境由用户运行 `npx @muyangplus/dsh-oi-workbench panel`，在浏览器中打开同一个面板。
+- **脚本**：下表的等价命令。
+
+DeepSeek Harness 的会话工具只有 `oiwb_status`，其余操作使用脚本或面板。
+
+**会话内进度**：每完成一个阶段（题面、标程、数据、样例、题解、打包）调用一次 `oiwb_status`，
+把正在处理的题目的进度条原样展示给用户，例如 `apple  ■■■■□□ 4/6  待完成：题解、打包`。
+进度取自题目目录中的文件，不代表评测、击杀矩阵与盲审已通过，这些结果要另外说明。
+
+面板六个标签页：**总览** 显示工作台根目录、插件版本、题目数与
+`oi-workbench` 技能注册状态；**题目** 扫描含 `spec.json` 的题目目录，提供检查、构建（Hydro、HOJ 与其他六种 OJ）、
+本地评测、发布与打开目录，并显示每道题的出题进度；**OJ** 管理 Hydro/HOJ 档案（`id`/`kind`/`name`/`base`/`user`/`credentialEnv`）、凭据、连接测试与登录检查；
+**比赛** 保存比赛计划并一键构建；**环境** 把技能与 MCP 服务接入各个 agent；**帮助** 给出用法与安全边界。
+
+面板、工具与脚本一一对应（路径相对本技能目录）：
+
+| 面板动作 | MCP 工具 | 等价命令 |
+|---|---|---|
+| 检查 | `oiwb_check` | `python tools/check_problem.py <题目目录>` |
+| 构建 Hydro | `oiwb_build` | `python generator/build_package.py <题目目录> --out <ID>.zip` |
+| 构建 HOJ | `oiwb_build` | `python generator/build_hoj_package.py <题目目录> --out <ID>-hoj.zip` |
+| 构建其他 OJ | `oiwb_build` | `python generator/build_oj_package.py <题目目录> --target <OJ> --out <ID>-<OJ>.zip` |
+| 本地评测 | `oiwb_judge` | `python generator/local_judge.py <题目目录> --source std/std.cpp --time <ms>` |
+| OJ 连接测试 | `oiwb_oj_test` | 对档案 `base` 做 HTTP 可达性探测（只回显状态码与耗时，不发送凭据） |
+| 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`） |
+| 发布 | 无 | 见第 8 节；面板必须先预演 |
+| 保存比赛计划 | `oiwb_contest_save` | 无 |
+| 比赛一键构建 | `oiwb_contest_build` | `python generator/build_contest.py --contest <标题> --problems <题目列表> --out dist/<id>` |
 
 - 面板只是安全封装：路径限定在工作台 root 内，凭据只以环境变量名引用、不保存明文，批量/远程操作先 `--dry-run`。
 - 面板不替代出题流程：产物与校验标准同 §5-§8，盲审与题面自检仍是打包前闸口。
-- Agent 工具 `oiwb_status` 返回 root、题目数、插件版本、skill 是否注册，用于确认工作台已就绪。
+- `oiwb_status` 返回根目录、版本、题目与比赛等概况，用于确认工作台已就绪。
+- 工具不提供发布：发布到 OJ 仍按 §8 执行脚本，并先取得用户确认。
 - Host HTTP API：`GET /oi-workbench/api/state`、`GET /oi-workbench/api/problems`、
   `POST /oi-workbench/api/action`；契约见 `src/api/contract.ts`，面板规范见 `specs/native-panel.md`。
 

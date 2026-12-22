@@ -25,10 +25,16 @@ max-number/
 ├── problem.md        # 题面
 ├── spec.json         # Hydro/HOJ 通用配置
 ├── sample/           # 题面样例
-├── data/             # 10 个测试点 in/out
 ├── std/std.cpp       # 标程
 ├── brute.cpp         # 暴力对拍程序
-└── generator/gen.py  # 数据生成器
+├── generator/gen.py  # 数据生成器
+└── VERIFICATION.md   # 验证记录
+```
+
+测试数据 `data/`（每题 20 或 25 个测试点）不入库，也不随安装包分发。需要时在本机生成：
+
+```bash
+python generator/regenerate_reference.py
 ```
 
 ## 说明

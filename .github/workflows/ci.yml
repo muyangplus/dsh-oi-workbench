@@ -24,7 +24,10 @@ jobs:
       - name: Code quality checks (version/spec/io/judge/user-content/package-mapping)
         run: python tools/ci_quality.py
 
-      - name: Validate all reference packages (Hydro/HOJ check)
+      - name: Other OJ package tests (HUSTOJ/QDUOJ/Luogu/UOJ/DOMjudge/DMOJ)
+        run: python tools/test_oj_packages.py
+
+      - name: Validate all reference packages (all OJ targets)
         run: python skills/oi-workbench/generator/build_all_reference.py
 
       - name: Build and verify all reference packages
@@ -47,3 +50,9 @@ jobs:
           npm pack --dry-run 2>&1 | tee /tmp/npm-pack.txt
           grep -q "skills/oi-workbench/generator/build_contest.py" /tmp/npm-pack.txt
           grep -q "skills/oi-workbench/generator/spec_support.py" /tmp/npm-pack.txt
+          grep -q "skills/oi-workbench/generator/oj_targets.py" /tmp/npm-pack.txt
+          grep -q "lib/cli.js" /tmp/npm-pack.txt
+          grep -q "lib/panel.js" /tmp/npm-pack.txt
+          grep -q "lib/vendor/mcp-sdk.js" /tmp/npm-pack.txt
+          grep -q ".claude-plugin/plugin.json" /tmp/npm-pack.txt
+          grep -q "gemini-extension.json" /tmp/npm-pack.txt
