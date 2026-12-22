@@ -1,4 +1,4 @@
-# Opt-in OI Workbench plugin row (DSH 0.2.1+).
+# Opt-in OI Workbench plugin row (DSH 0.1.5-rc.3+).
 # The node half (exports ".") registers the host API, the oi-workbench skill
 # provider, and the oiwb_status tool; the `dsh.client` declaration in
 # package.json loads the browser half (exports "./client") into the Web GUI.
