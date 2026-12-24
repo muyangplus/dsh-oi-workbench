@@ -12,6 +12,7 @@
   ],
   "time": "1000ms",
   "memory": "512m",
+  "answer": { "max": "5*10^5 * (5*10^5 + 1) / 2" },
   "stackLimit": 512,
   "difficulty": 3,
   "compile": {

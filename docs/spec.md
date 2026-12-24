@@ -19,14 +19,27 @@
 
 | 字段 | 作用 | 不写时 |
 |---|---|---|
-| `time` | 每个测试点的时限，例如 `1000ms`、`1.5s`，没有单位时按毫秒 | `1000ms` |
+| `time` | 每个测试点的时限，适用于 C 与 C++，例如 `1000ms`、`1.5s`，没有单位时按毫秒 | `1000ms` |
+| `timeFactors` | 其他语言的时限是 `time` 的几倍，例如 `{"java": 2, "kotlin": 2, "python": 3}`，取 1 到 10 的数字 | 三种语言都是 2 倍 |
 | `memory` | 内存限制，例如 `256m`、`1g`，没有单位时按 MB | `256m` |
 | `stackLimit` | 栈空间，写法与 `memory` 相同 | HOJ 与内存限制相同，其他由 OJ 决定 |
 | `io` | `{"type": "file", "input": "a.in", "output": "a.out"}` 表示文件读写 | 标准输入输出 |
-| `compile.cpp` | 编译参数，写进 SyncOJ 题目包 | SyncOJ 的默认参数 |
-| `languages` | HOJ 上允许提交的语言 | `["C++"]` |
+| `compile.cpp` | C++ 解法的编译选项，例如 `-O2 -std=c++20 -static`，见[下文](#编译选项) | `-O2 -std=c++14 -static` |
+| `languages` | HOJ 上允许提交的语言，使用 HOJ 中的名称 | `["C++"]`，再加上与 `compile.cpp` 对应的 C++ 版本，以及标程使用的 C、Java 或 Python |
 
-无法识别的时限与内存写法会报错，不会改用默认值。Hydro 的文件读写只支持主名相同的 `.in` 与 `.out`。
+无法识别的时限、倍数、编译选项与内存写法会报错，不会改用默认值。Hydro 的文件读写只支持主名相同的 `.in` 与 `.out`。
+
+### 编译选项
+
+`compile.cpp` 中可以选择两项，没有写的使用默认值：
+
+- 标准，例如 `-std=c++14`、`-std=c++17`、`-std=c++20`。本机的 g++ 支持的更新标准也可以使用；
+- 优化级别：`-O0`（不开优化）、`-O1`、`-O2` 或 `-O3`。C 解法使用相同的级别。
+
+本地评测、一键验题、对拍、重造数据与整卷 PDF 都使用它。本地编译总是加上 `-static`，其他参数只写进 SyncOJ 题目包。
+checker、interactor、校验程序与数据生成器固定使用 `-O2 -std=c++14 -static`。
+
+新题的编译选项与时限倍数取自[模板预设](presets.md)。修改预设不影响已经写在 `spec.json` 中的值。
 
 ## 测试点与计分
 
@@ -83,13 +96,30 @@ checker、interactor 与 grader 的源码放在题目的 `data/` 或 `checker/` 
 | 字段 | 作用 | 不写时 |
 |---|---|---|
 | `generator` | 怎样生成数据，格式见[生成器说明](../skills/algohone/generator/README.md#一键重造数据make_datapy) | 使用 `generator/gen.py` 或 `gen.cpp` |
-| `solutions` | 各份解法的预期结果，见[一键验题](checking.md#一键验题) | 按文件名判断 |
+| `answer` | 按题面范围推算的答案上界，用来[核对溢出](checking.md#答案上界)，例如 `{"max": "2*10^5 * 10^9"}` | 不核对，检查题目时提醒 |
+| `solutions` | 各份解法的预期结果与类别，见[一键验题](checking.md#一键验题) | 按文件名判断 |
+
+## 题面
+
+`statement` 决定选手看到的题面包含哪些部分，`problem.md` 不变。整个字段可以省略，省略时全部显示：
+
+```json
+"statement": { "hide": ["bigSamples", "来源"], "misleading": true, "trap": "wrong_greedy.cpp" }
+```
+
+| 字段 | 作用 |
+|---|---|
+| `statement.hide` | 不显示的部分：`background` 题目背景，`explanation` 样例解释，`bigSamples` 大样例，`table` 测试点表格与特殊性质，`limits` 时间与空间限制，`notes` 说明与提示，或自己增加的小节的标题 |
+| `statement.misleading` | 样例解释是[误导向](authoring.md#误导向样例解释)的 |
+| `statement.trap` | 样例解释引向的错误解法，要写在 `solutions` 中 |
+
+不显示大样例时，打包样例也不会自动加入大样例。已经放进 `additional_file/` 的附件不会删除。
 
 ## 只用于 HOJ 的字段
 
 | 字段 | 作用 | 不写时 |
 |---|---|---|
-| `hint` | 题目的「提示」区 | 题面的「数据范围」与自己增加的小节 |
+| `hint` | 题目的「提示」区 | 题面的「数据范围」、样例解释与自己增加的小节 |
 | `codeShare` | 允许分享代码 | `true` |
 | `openCaseResult` | 公开各测试点的结果，赛后分析需要它 | `true` |
 | `isRemoveEndBlank` | 比较时忽略行末空白 | `true` |

@@ -10,7 +10,8 @@
 | Hydro | 支持 | 面板或脚本 |
 | HOJ | 支持 | 面板或脚本 |
 | SyncOJ | 支持，原生格式 | 面板或脚本，也可以在 SyncOJ 后台手动导入 |
-| HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ | 支持，有功能差异 | 在 OJ 网页上手动导入 |
+| DOMjudge、QDUOJ、UOJ 社区版 | 支持，有功能差异 | 面板或脚本，也可以在 OJ 网页上手动导入 |
+| HUSTOJ、洛谷、DMOJ | 支持，有功能差异 | 在 OJ 网页上手动导入 |
 
 除 Hydro 与 HOJ 外，各 OJ 对题面、分值、捆绑计分、checker 与交互题的支持各不相同，
 见[生成器说明中的对照表](../skills/algohone/generator/README.md#其他-ojbuild_oj_packagepy)。
@@ -21,7 +22,8 @@
 |---|---|
 | Hydro 5.1.5、4.19.1 与 HOJ | 发布、核对、更新与创建比赛，在本地搭建的实例上验证，没有在正式站点上验收 |
 | SyncOJ | 题目包在 0.6.0 的测试实例上验收 |
-| UOJ 社区版、QDUOJ、DOMjudge 9.0.3、DMOJ 评测机 4.1.0 | 题目包在本地搭建的实例上导入并评测 |
+| DOMjudge 9.0.3、QDUOJ、UOJ 社区版 | 发布与覆盖，在本地搭建的实例上验证。QDUOJ 与 UOJ 分别是 2021 年与 2019 年的镜像，没有在正式站点上验收 |
+| DMOJ 评测机 4.1.0 | 题目包在本地搭建的实例上评测 |
 | HUSTOJ、洛谷 | 没有在真实实例上验收 |
 
 首次发布到自己的 OJ 时，请先用一道对选手隐藏的题目试验，并到网页上核对。
@@ -61,6 +63,22 @@ python <技能目录>/generator/build_oj_package.py apple pear plum --target syn
 发布方法见[发布到 SyncOJ](#发布到-syncoj)。也可以在 SyncOJ 后台的比赛中导入这个 zip，格式会自动识别。传统题需要 SyncOJ 0.2.0 或更高版本；
 交互题、函数交互题、提交答案题与非默认的比较方式需要 0.5.0 或更高版本，打包时会给出提示。
 各项设置的对应关系见[生成器说明](../skills/algohone/generator/README.md#syncoj)。
+
+### 语言时限与编译选项
+
+本地按 `spec.json` 的 [`timeFactors` 与 `compile.cpp`](spec.md#限制与读写) 评测，OJ 上不一定能写成一样，打包时会用 `[note]` 说明没有写入的部分：
+
+| OJ | 各语言的时限 | C++ 标准与优化级别 |
+|---|---|---|
+| Hydro | 写入题目包 | 由选手提交时选择 |
+| HOJ | 固定为 C 与 C++ 以外的语言给 2 倍时限与内存，不能修改 | C++14、17、20 配合 `-O0` 或 `-O2` 时，把对应的语言加进允许提交的语言 |
+| SyncOJ | 只有 C 与 C++，没有差别 | 写入题目包 |
+| HUSTOJ、DOMjudge | 由服务器的设置决定 | 由服务器的设置决定 |
+| QDUOJ、洛谷、UOJ、DMOJ | 由 OJ 决定 | 由 OJ 或选手选择 |
+
+HOJ 默认只允许名为 `C++` 的语言，它是不开优化的 C++14。需要 `-O2` 时，在 `languages` 中写 `["C++ With O2"]`。
+
+导出到 LemonLime 时按 `compile.cpp` 选择编译配置，例如「C++20 O2」。LemonLime 的编译器设置中要有同名的配置。
 
 ## 发布到 Hydro
 
@@ -126,6 +144,37 @@ python <技能目录>/syncoj-bridge/publish_problem.py --base http://192.168.1.1
 - 一次发布的题目全部写入，或全部不写入。
 - SyncOJ 默认使用 HTTP，令牌以明文传输，只在可信的内网中使用，并给令牌限定场次与较短的有效期。
 - SyncOJ 不保存题面、样例与附件，请另行分发。
+
+## 发布到 DOMjudge、QDUOJ 或 UOJ
+
+需要能管理题目的账号，凭据只支持密码：
+
+| OJ | 账号 | 发布后 |
+|---|---|---|
+| DOMjudge | 有 admin 角色 | 题目在题库中，参赛队看不到，需要在后台加入比赛 |
+| QDUOJ | 管理员，并且能管理题目，没有开启两步验证 | 默认隐藏 |
+| UOJ 社区版 | 超级管理员 | 默认隐藏，编号由 UOJ 分配 |
+
+在面板中：
+
+1. 在「OJ」页新增连接，填写首页地址、用户名与密码；
+2. 在「题目」页的「发布」中选择这个连接，点击「预演」，再确认发布。
+
+题目发布过之后，表单会改为覆盖。预演时会登录并显示将被覆盖的题目，确认后才会改动。
+覆盖保留编号与可见性，不备份线上内容，已有提交不会自动重测。
+
+也可以运行脚本：
+
+```bash
+export DOMJUDGE_PASSWORD='你的密码'     # QDUOJ 用 QDUOJ_PASSWORD，UOJ 用 UOJ_PASSWORD
+python <技能目录>/oj-bridge/publish_problem.py --oj domjudge \
+    --base https://judge.example.com --user 账号 --problem-dir apple --dry-run
+```
+
+- QDUOJ 不支持带 checker、捆绑计分的题目与交互题，打包时会报错。DOMjudge 没有部分分。
+- 分值、公式与附件的支持范围见[生成器说明](../skills/algohone/generator/README.md#其他-ojbuild_oj_packagepy)。
+- 不支持在这些 OJ 上创建比赛与读取成绩，请在 OJ 网页上操作。
+- 各 OJ 的版本差异与失败时的处理见[对接说明](../skills/algohone/oj-bridge/README.md)。
 
 ## 发布后核对
 

@@ -60,6 +60,7 @@ import sys
 import zipfile
 
 import spec_support
+import statement_parts
 
 
 def load_spec(pdir):
@@ -91,6 +92,10 @@ def build_problem_yaml(spec):
     return "\n".join(lines) + "\n"
 
 
+# Hydro 的语言编号。评测时按完整的编号查找倍数，所以每个版本都要写。
+LANGUAGE_IDS = {"java": ("java",), "kotlin": ("kt", "kt.jvm"), "python": ("py", "py.py2", "py.py3", "py.pypy3")}
+
+
 def build_config_yaml(spec, data_files, subtask_cases):
     """生成 testdata/config.yaml（ProblemConfigFile）。"""
     lines = []
@@ -101,6 +106,10 @@ def build_config_yaml(spec, data_files, subtask_cases):
         lines.append(f"type: {jtype}")
     lines.append(f"time: {spec_support.parse_time_ms(spec.get('time', '1000ms'))}ms")
     lines.append(f"memory: {spec_support.parse_memory_mb(spec.get('memory', spec_support.DEFAULT_MEMORY))}m")
+    # Hydro 缺省给 Java 与 Kotlin 两倍时限，倍数是 1 时也要写明。
+    lines.append("time_limit_rate:")
+    for name, factor in spec_support.resolve_time_factors(spec).items():
+        lines += ["  %s: %g" % (language, factor) for language in LANGUAGE_IDS[name]]
     lines.append(f"score: 100")
     if io_mode == "file":
         lines.append(f"filename: {os.path.splitext(io_in)[0]}")
@@ -244,7 +253,11 @@ def main():
         # 题面
         md = os.path.join(pdir, "problem.md")
         if os.path.exists(md):
-            z.write(md, "problem.md")
+            # 没有要去掉的部分时原样写入
+            if statement_parts.settings(spec)["hide"]:
+                z.writestr("problem.md", statement_parts.read_statement(pdir, spec))
+            else:
+                z.write(md, "problem.md")
         # 测试数据 + config.yaml
         written = set()
         for f, o in pairs:
@@ -309,6 +322,8 @@ def main():
         extra.append("additional_file")
     print(f"     布局: problem.yaml + problem.md + testdata/（含 config.yaml，{len(pairs)} 个数据点）"
           + (f" + {' + '.join(extra)}" if extra else ""))
+    for note in spec_support.language_notes(spec, "Hydro", rates=spec_support.resolve_time_factors(spec)):
+        print(f"[note] {note}")
     print("     导入: 网页『从 Hydro 导入』选择本 zip，或 POST /d/{domain}/problem/import/hydro")
 
 

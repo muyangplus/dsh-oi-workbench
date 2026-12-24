@@ -101,11 +101,13 @@ problem_P1001.zip
   "languages": ["C++"],
   "auth": 1,                       // 1公开 2私有 3比赛中
   "stackLimit": 512,               // MB
+  "answer": {"max": "2*10^5 * 10^9", "type": "long long"},     // 按题面范围推算的答案上界，用来核对溢出
   "isRemoveEndBlank": true,
   "openCaseResult": true,
   "codeShare": true,
   "fileIO": {"input": "number.in", "output": "number.out"},   // 旧字段，等价 io.type=file
-  "compile": {"cpp": "-O2 -std=c++14 -static"}
+  "timeFactors": {"java": 2, "kotlin": 2, "python": 2},        // 其他语言的时限是 time 的几倍，C 与 C++ 总是 1 倍
+  "compile": {"cpp": "-O2 -std=c++14 -static"}                 // 只有标准与优化级别（-O0 到 -O3）可以选
 }
 ```
 

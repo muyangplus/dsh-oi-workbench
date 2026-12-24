@@ -8,6 +8,8 @@ export declare class PresetError extends Error {
 }
 /** Replace the tags in the text of a `spec.json`, leaving the rest as the user formatted it. */
 export declare function replaceTags(text: string, tags: readonly string[]): string;
+/** Choose what the statement shows in the text of a `spec.json`; fields that are not given here are kept. */
+export declare function replaceStatement(text: string, hide: readonly string[], misleading: boolean): string;
 /** Fill in a contest description. */
 export declare function fillContest(text: string, values: Readonly<Record<typeof CONTEST_FIELDS[number], string>>): string;
 export declare class PresetStore {

@@ -6,12 +6,13 @@ review_problem.py —— 题目审查：取得审查要求，保存与查看审�
 用法:
     python review_problem.py <题目目录>                              查看上次的审查结果
     python review_problem.py <题目目录> --plan [--items <项,项>]     输出审查要求、题目现状与报告格式
+    python review_problem.py <题目目录> --plan --items blind [--out <目录>]   盲审：只导出题面，缺省放进新建的临时目录
     python review_problem.py <题目目录> --save <报告.json>           保存审查结果，写 - 时从标准输入读取
     以上都可以加 --json <文件>，把审查结果写入文件
 
 审查是可选的，由 agent 或出题人按 specs/problem-review.md 进行，脚本本身不判断题目好坏，也不改动题目。
 可选的项：statement 题面打磨、difficulty 难度评估、mistakes 可能的错解、idea 选题判断、scores 部分分、
-limits 时限与数据范围。不写 --items 时为前三项。
+limits 时限与数据范围、blind 盲审。不写 --items 时为前三项。
 
 报告是一个 JSON 对象，只写这次审查的项：
     {
@@ -27,6 +28,9 @@ limits 时限与数据范围。不写 --items 时为前三项。
     difficulty  只用于难度评估，1 到 10 的整数；reasons 必填，expected 是预计得分，可以省略
     mistakes    只用于可能的错解；layer 为 思路、复杂度 或 实现，source 可以省略
 
+盲审的报告由看不到标程与难度的审题者填写，格式写在导出目录的 README.md 中。其中的 id 对应最近一次导出，
+没有导出过或 id 不符时不能保存；结果是否过期与导出时的题面比较。
+
 结果保存在题目目录的 .oiwb/review.json，按项合并：没有审查的项保留上次的结果。之后改动过相关文件会标为过期。
 每种错解是否被数据卡住，从最近一次验题的结果中读取，见 verify_solutions.py。
 
@@ -38,22 +42,29 @@ import json
 import os
 import re
 import sys
+import uuid
 
-from check_state import FOLDER, FORMAT, changed_files, input_names, load_record, match_files, now, read_spec, take_snapshot, write_record
+from check_state import FOLDER, FORMAT, changed_files, load_record, match_files, now, read_spec, take_snapshot, write_record
+from misleading import enabled, trap_state, verified_solutions
 from presets import Preset, SKILL, fold
 from solutions import SUFFIXES
+from statement_pack import export_pack
+from statement_parts import list_parts
 
 RECORD = "review"
+BLIND = "blind"        # 也是最近一次导出的记录名
 SPEC_FILE = os.path.join(SKILL, "specs", "problem-review.md")
 
 # 项 -> (名称, 说明, 缺省是否选中, 影响结论的文件, spec.json 中影响结论的字段)
 ITEMS = {
-    "statement": ("题面打磨", "歧义、漏写的约束、做法提示与语句", True, ("problem.md",), ("title", "io", "judge")),
+    "statement": ("题面打磨", "歧义、漏写的约束、做法提示与语句", True, ("problem.md",), ("title", "io", "judge", "statement")),
     "difficulty": ("难度评估", "估计难度系数与预计得分，和现有设置对照", True, ("problem.md", "std/*"), ("difficulty", "tags")),
     "mistakes": ("可能的错解", "选手容易写出的错误做法，以及数据能否卡住", True, ("problem.md", "std/*"), ()),
     "idea": ("选题判断", "关键的一步、是否拼凑、适合放在什么位置", False, ("problem.md", "std/*"), ()),
     "scores": ("部分分", "每一档对应的做法与区分度", False, ("problem.md",), ("judge", "judgeCaseMode", "cases", "subtasks")),
     "limits": ("时限与数据范围", "时限能否分开正解与次优做法，溢出与空间", False, ("problem.md", "std/*"), ("time", "memory")),
+    BLIND: ("盲审", "只把题面交给独立的审题者，交回后再与现有难度、标签和标程对照", False, ("problem.md",),
+            ("time", "memory", "io", "fileIO", "judge", "statement")),
 }
 LEVELS = {"must": "需要修改", "should": "建议"}
 # 错解的类型 -> 怎样才算被数据卡住，见 data-design.md
@@ -144,25 +155,33 @@ class Checker:
             } for where, entry in self.objects(value.get("findings"), key + ".findings")],
         }
         known = {"summary", "findings"}
-        if key == "difficulty":
+        if key == BLIND:
+            known |= {"id", "solved", "solution", "complexity", "tags"}
+            if not isinstance(value.get("solved"), bool):
+                self.errors.append("blind.solved 应为 true 或 false")
+            result["solved"] = value.get("solved")
+            result["solution"] = self.text(value.get("solution"), "blind.solution")
+            result["complexity"] = self.text(value.get("complexity"), "blind.complexity", required=False)
+            result["tags"] = [self.text(entry, "blind.tags 的每一项") for entry in self.entries(value.get("tags"), "blind.tags")]
+        if key in ("difficulty", BLIND):
             known |= {"difficulty", "reasons", "expected"}
             number = value.get("difficulty")
             if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= 10:
-                self.errors.append("difficulty.difficulty 应为 1 到 10 的整数")
+                self.errors.append("%s.difficulty 应为 1 到 10 的整数" % key)
             result["difficulty"] = number
-            result["reasons"] = [self.text(entry, "difficulty.reasons 的每一项") for entry in self.entries(value.get("reasons"), "difficulty.reasons")]
+            result["reasons"] = [self.text(entry, key + ".reasons 的每一项") for entry in self.entries(value.get("reasons"), key + ".reasons")]
             if not result["reasons"]:
-                self.errors.append("difficulty.reasons 至少写一条理由")
-            result["expected"] = self.text(value.get("expected"), "difficulty.expected", required=False)
-        if key == "mistakes":
+                self.errors.append("%s.reasons 至少写一条理由" % key)
+            result["expected"] = self.text(value.get("expected"), key + ".expected", required=False)
+        if key in ("mistakes", BLIND):
             known.add("mistakes")
             result["mistakes"] = [{
                 "layer": self.choice(entry.get("layer"), LAYERS, where + "的 layer"),
                 "idea": self.text(entry.get("idea"), where + "的 idea"),
                 "source": self.source(entry.get("source"), where + "的 source"),
-            } for where, entry in self.objects(value.get("mistakes"), "mistakes.mistakes")]
+            } for where, entry in self.objects(value.get("mistakes"), key + ".mistakes")]
             if not result["mistakes"]:
-                self.errors.append("mistakes.mistakes 至少写一种错解")
+                self.errors.append("%s.mistakes 至少写一种错解" % key)
         extra = sorted(set(value) - known)
         if extra:
             self.errors.append("%s 有不认识的字段：%s" % (key, "、".join(extra)))
@@ -205,26 +224,28 @@ def load_items(pdir):
 
 def check_shape(key, result):
     """保存时已经检查过内容，这里只防止手工改坏的记录让面板出错。"""
-    parts = {"difficulty": ("reasons",), "mistakes": ("mistakes",)}.get(key, ())
+    parts = {"difficulty": ("reasons",), "mistakes": ("mistakes",), BLIND: ("reasons", "mistakes", "tags")}.get(key, ())
     return isinstance(result["summary"], str) and all(isinstance(result[name], list) for name in ("findings", *parts))
+
+
+def exported_snapshot(pdir, report):
+    """盲审的报告对应的那次导出时的快照。没有导出过或不是最近一次时报错。"""
+    record = load_record(pdir, BLIND)
+    if record is None:
+        raise ReviewError("还没有导出过题面，盲审的报告不能直接保存。先用 --plan --items blind 导出，再交给独立的审题者")
+    if report.get("id") != record.get("id"):
+        raise ReviewError("blind.id 与最近一次导出不符，应为 README.md 中写明的 id。重新导出以后，之前的报告不能再保存")
+    return record["snapshot"]
 
 
 def save_report(pdir, report):
     result, finished = check_report(pdir, report), now()
+    snapshots = {key: exported_snapshot(pdir, report[key]) if key == BLIND else take_snapshot(pdir, _names(pdir, key), ITEMS[key][4]) for key in result}
     items = load_items(pdir)
     for key, value in result.items():
-        items[key] = {"finishedAt": finished, "snapshot": take_snapshot(pdir, _names(pdir, key), ITEMS[key][4]), "result": value}
+        items[key] = {"finishedAt": finished, "snapshot": snapshots[key], "result": value}
     write_record(pdir, RECORD, {"format": FORMAT, "items": items})
     return list(result)
-
-
-def verified(pdir):
-    """最近一次验题的 {源码: 结果}，已过期的为空。"""
-    record = load_record(pdir, "verify")
-    if record is None or changed_files(pdir, record["snapshot"], input_names(pdir, "verify")):
-        return {}
-    report = record.get("report")
-    return {entry["source"]: entry for entry in report["solutions"]} if isinstance(report, dict) else {}
 
 
 def mistake_status(mistake, results):
@@ -245,6 +266,13 @@ def level_name(value):
     return Preset().level_of(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def compare_tags(tags, current):
+    """审题者写的知识点与现有标签的差别：(只有现有标签中有的, 只有审题者写了的)。别名视为相同。"""
+    names = {fold(name): topic["name"] for topic in Preset().topics() for name in (topic["name"], *topic["aliases"])}
+    mine, theirs = ({fold(names.get(fold(tag), tag)): tag for tag in group} for group in (current, tags))
+    return [tag for key, tag in mine.items() if key not in theirs], [tag for key, tag in theirs.items() if key not in mine]
+
+
 def review_state(pdir):
     """全部审查项与上次的结果，供面板与 agent 显示。"""
     saved, spec, states = load_items(pdir), read_spec(pdir), []
@@ -253,10 +281,13 @@ def review_state(pdir):
         entry = saved.get(key)
         if entry is not None:
             result = dict(entry["result"])
-            if key == "difficulty":
+            if key in ("difficulty", BLIND):
                 result.update(level=level_name(result["difficulty"]), current=spec.get("difficulty"), currentLevel=level_name(spec.get("difficulty")))
+            if key == BLIND:
+                current = [str(tag) for tag in spec["tags"]] if isinstance(spec.get("tags"), list) else []
+                result.update(zip(("tagsMissed", "tagsAdded"), compare_tags(result["tags"], current)))
             if key == "mistakes":
-                results = verified(pdir)
+                results = verified_solutions(pdir) or {}
                 result["mistakes"] = [dict(mistake, **dict(zip(("status", "cases"), mistake_status(mistake, results)))) for mistake in result["mistakes"]]
             state.update(finishedAt=entry["finishedAt"], changed=changed_files(pdir, entry["snapshot"], _names(pdir, key)), result=result)
         states.append(state)
@@ -272,14 +303,27 @@ def sections():
     return {title.strip(): body.strip() for title, body in zip(parts[1::2], parts[2::2])}
 
 
+def shown_parts(pdir, spec):
+    try:
+        with open(os.path.join(pdir, "problem.md"), encoding="utf-8-sig") as f:
+            return list_parts(f.read(), spec)
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
 def facts(pdir, items):
     """题目现状，只列与所选各项有关的内容。"""
     spec, preset, lines = read_spec(pdir), Preset(), []
-    results = verified(pdir)
+    results = verified_solutions(pdir) or {}
+    if "statement" in items:
+        hidden = [part["label"] for part in shown_parts(pdir, spec) if part["present"] and not part["shown"]]
+        if hidden:
+            lines.append("题面不显示这些部分，选手看不到，不必审查：%s" % "、".join(hidden))
+        if enabled(spec):
+            lines.append("样例解释是有意误导的，引向 %s。引偏做法不算问题，仍要逐句核对是否属实、是否与题面矛盾、会不会让题意有歧义，"
+                         "有就写成 must。%s" % (trap_state(pdir, spec)["source"] or "（没有写明）", trap_state(pdir, spec)["message"]))
     if "difficulty" in items:
-        value = spec.get("difficulty")
-        level = level_name(value)
-        lines.append("现有难度系数：%s%s" % ("没有设置" if value is None else value, "（%s）" % level if level else ""))
+        # 不列现有难度：先看到它，估计就会向它靠拢。保存以后再对照。
         lines.append("难度等级：%s" % "，".join("%s %g–%g" % (entry["name"], entry["min"], entry["max"]) for entry in preset.levels))
         known = {fold(name): topic for topic in preset.topics() for name in (topic["name"], *topic["aliases"])}
         tags = spec.get("tags") if isinstance(spec.get("tags"), list) else []
@@ -313,6 +357,49 @@ def print_plan(pdir, items):
     print("\n## 报告格式\n\n%s" % __doc__[__doc__.index("报告是一个"):__doc__.index("结果保存在")].strip())
 
 
+def blind_guide(token, limits):
+    """写给审题者的说明。不出现题目目录的位置。"""
+    preset = Preset()
+    groups = {}
+    for topic in preset.topics():
+        groups.setdefault(topic["group"], []).append("%s %g" % (topic["name"], topic["difficulty"]))
+    example = {BLIND: {
+        "id": token, "solved": True, "summary": "一两句结论", "solution": "关键步骤，以及为什么正确", "complexity": "时间 O(n log n)，空间 O(n)",
+        "tags": ["用到的知识点"], "difficulty": 5, "reasons": ["思维：...", "知识：...", "实现：...", "得分：..."], "expected": "多数人 60，前 10% 满分",
+        "findings": [{"level": "must", "where": "数据范围", "issue": "没有写 m 的下界", "suggestion": "改为 1≤m≤n"}],
+        "mistakes": [{"layer": "思路", "idea": "每次取最大的两堆，在 ... 时出错"}],
+    }}
+    return "\n\n".join([
+        "# 审题说明", sections()["审题者须知"], "## 评测设置", "\n".join("- " + line for line in limits),
+        "## 报告格式", "写成 `report.json`，`id` 原样保留：", "```json\n%s\n```" % json.dumps(example, ensure_ascii=False, indent=2),
+        "- `solved`：是否想出能得满分的做法。没有想出时写 `false`，并在 `solution` 中写清想到哪一步。\n"
+        "- `tags`：没有把握时可以是空数组。\n"
+        "- `findings`：题面的问题，没有时写空数组。`level` 为 `must`（会造成误解或误判）或 `should`（改了更好），`suggestion` 可以省略。\n"
+        "- `mistakes`：至少一种，`layer` 为 `思路`、`复杂度` 或 `实现`。",
+        "## 难度尺度", "难度是 1 到 10 的整数：%s。" % "，".join("%s %g–%g" % (level["name"], level["min"], level["max"]) for level in preset.levels),
+        "下面是通用的知识点与参考难度，只用来统一名称和尺度，与这道题无关：",
+        "\n".join("- %s：%s" % (group, "、".join(names)) for group, names in groups.items()),
+    ])
+
+
+def print_blind(pdir, folder, rest):
+    """导出题面，并说明怎样交给审题者。"""
+    token = uuid.uuid4().hex[:12]
+    snapshot = take_snapshot(pdir, _names(pdir, BLIND), ITEMS[BLIND][4])
+    pack = export_pack(pdir, folder, lambda limits: blind_guide(token, limits))
+    write_record(pdir, BLIND, {"format": FORMAT, "id": token, "message": "已导出题面", "finishedAt": now(), "snapshot": snapshot})
+    folder = pack["folder"]
+    print("# 盲审：%s\n\n%s" % (os.path.basename(os.path.abspath(pdir)), sections()["盲审"]))
+    print("\n## 这次导出\n\n- 题面目录：%s" % folder)
+    for note in pack["notes"]:
+        print("- 注意：%s" % note)
+    if rest:
+        print("- 其余的项（%s）等盲审结果保存以后，再用 --items %s 取得要求" % ("、".join(ITEMS[key][0] for key in rest), ",".join(rest)))
+    print("\n交给审题者的话，原样使用，不要补充对题目的看法：\n")
+    print("> 你是独立的审题者。只阅读 %s 目录中的文件，从 README.md 开始，按其中的要求审题，把结果写到 %s。"
+          "不要打开其他目录，不要联网搜索这道题。" % (folder, os.path.join(folder, "report.json")))
+
+
 def print_state(state):
     done = [item for item in state["items"] if "result" in item]
     if not done:
@@ -322,12 +409,22 @@ def print_state(state):
         print("%s：%s（%s）" % (item["label"], result["summary"], item["finishedAt"]))
         if item["changed"]:
             print("  [warn] 结果已过期，之后改动过 %s" % "、".join(item["changed"][:3]))
-        if item["key"] == "difficulty":
+        if item["key"] == BLIND:
+            print("  %s：%s" % ("想出的做法" if result["solved"] else "没有想出满分做法", result["solution"]))
+            if result["complexity"]:
+                print("  复杂度：%s" % result["complexity"])
+            for label, tags in (("现有标签中有、审题者没有写", result["tagsMissed"]), ("审题者写了、现有标签中没有", result["tagsAdded"])):
+                if tags:
+                    print("  %s：%s" % (label, "、".join(tags)))
+        if item["key"] in ("difficulty", BLIND):
             current = result["current"]
             print("  估计难度 %d，现有设置 %s" % (result["difficulty"], "没有" if current is None else current))
             for reason in result["reasons"] + (["预计得分：" + result["expected"]] if result["expected"] else []):
                 print("  - %s" % reason)
         for mistake in result.get("mistakes", ()):
+            if item["key"] == BLIND:
+                print("  - [%s] %s" % (mistake["layer"], mistake["idea"]))
+                continue
             print("  - [%s] %s：%s%s" % (mistake["layer"], mistake["idea"], STATUS[mistake["status"]], "，%s" % mistake["source"] if mistake["source"] else ""))
         for finding in result["findings"]:
             print("  - [%s] %s%s%s" % (LEVELS[finding["level"]], finding["where"] + "：" if finding["where"] else "", finding["issue"],
@@ -339,6 +436,7 @@ def main():
     ap.add_argument("problem_dir")
     ap.add_argument("--plan", action="store_true", help="输出审查要求、题目现状与报告格式")
     ap.add_argument("--items", help="审查哪几项，用逗号分隔：%s" % "、".join(ITEMS))
+    ap.add_argument("--out", metavar="目录", help="盲审时导出题面的目录，须为空，并在题目目录之外；缺省新建临时目录")
     ap.add_argument("--save", metavar="报告.json", help="检查并保存审查结果，- 表示标准输入")
     ap.add_argument("--json", metavar="文件", help="把审查结果写入 JSON 文件，供管理面板读取")
     args = ap.parse_args()
@@ -351,8 +449,13 @@ def main():
     try:
         if args.items is not None and not args.plan:
             raise ReviewError("--items 只能与 --plan 一起使用")
-        if args.plan:
-            print_plan(pdir, parse_items(args.items) if args.items is not None else [key for key in ITEMS if ITEMS[key][2]])
+        items = parse_items(args.items) if args.items is not None else [key for key in ITEMS if ITEMS[key][2]]
+        if args.out is not None and not (args.plan and BLIND in items):
+            raise ReviewError("--out 只能与 --plan --items blind 一起使用")
+        if args.plan and BLIND in items:
+            print_blind(pdir, args.out, [key for key in items if key != BLIND])
+        elif args.plan:
+            print_plan(pdir, items)
         elif args.save:
             if args.save == "-":
                 report = json.load(sys.stdin)

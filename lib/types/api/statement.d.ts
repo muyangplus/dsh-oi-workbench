@@ -4,4 +4,4 @@ import type { ProblemStatement } from './contract.js';
  * @param text - `problem.md` 的内容。
  * @param dir - 题目目录，用于查找图片。
  */
-export declare function renderStatement(text: string, dir: string): Promise<ProblemStatement>;
+export declare function renderStatement(text: string, dir: string): Promise<Pick<ProblemStatement, 'html' | 'warnings'>>;

@@ -1,0 +1,176 @@
+# Management panel
+
+This page explains how to open the panel, how to use each tab, the compact panels inside agents, and security limits.
+The panel's interface is in Chinese, so the label of each button or tab is given in parentheses. For the full definition of the API and fields, see the [panel specification](../../skills/algohone/specs/native-panel.md) (Chinese).
+
+## Open the panel
+
+- **DeepSeek Harness**: install the plugin, restart, and click "算砚" in the sidebar.
+- **Other environments**: run the command below in the directory where you keep your problems. Your browser opens automatically.
+
+  ```bash
+  npx @muyangplus/algohone panel
+  ```
+
+  In WSL, the default Windows browser is opened. If no browser opens, use the full address printed in the terminal, which contains the access token for this run. Press Ctrl+C to stop.
+
+Both ways open the same panel. It only manages problems inside the workbench root, which is the directory where it was started by default.
+For the standalone panel, you can set it with `--root <directory>`. Problem directories can be at most four levels below the root.
+
+## Tabs
+
+| Tab | Purpose |
+|---|---|
+| Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
+| Problems (题目) | Search, filter, and [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
+| OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, enter credentials, and test the connection and login |
+| Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, and run the [post-contest analysis](contests.md#post-contest-analysis) |
+| Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics and difficulty |
+| Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
+| Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
+| Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the update source, and the download route |
+| Help (帮助) | Requirements, and which command each button corresponds to |
+
+- The navigation is on the left, with the refresh button at its bottom. In a narrow panel it shows only icons, whose names appear when you hover over them. In an even narrower one it moves to the top.
+- The Problems, OJ, Contests, and Environments tabs have a list and a details view. In a very narrow panel the list comes first, and you can go back after opening an item.
+- The panel refreshes when you switch back to its window.
+- Command output appears in the details of the selected problem. Output of other operations appears at the bottom of the panel.
+
+## Problem details
+
+The details are divided into five steps in the order of setting a problem. Each step shows its status. Click it to show its tools. What you have entered is kept when you switch:
+
+| Step | Tools |
+|---|---|
+| Write (编写) | See which files are missing, [duplicate search](checking.md#duplicate-search) |
+| Data (数据) | [Regenerate data](checking.md#regenerate-data), [validate data](checking.md#validate-data), [stress testing](checking.md#stress-testing) |
+| Verify (验题) | [Verify solutions](checking.md#verify-solutions), [local judging](checking.md#local-judging), [problem review](checking.md#problem-review) |
+| Publish (发布) | [Publish and update](#connect-a-judge-and-publish), [export packages](publishing.md#packaging) |
+| Versions (版本) | [Save, view, and restore this problem](#save-problem-versions) |
+
+The buttons next to the title are always available: [preview the statement](#preview-a-statement) (预览题面), [check the problem](checking.md#check-a-problem) (检查题目), and open the directory (打开目录).
+
+"Next step" (下一步) at the top tells you what to do now. It is only a suggestion, and you can use the tools of other steps at any time:
+
+| Next step | When it appears | What to do |
+|---|---|---|
+| Complete the files | The statement, model solution, data, or samples are missing | Copy the prompt for the agent, or write them yourself |
+| Verify | Never verified, failed, or changed since | Start verification directly |
+| Publish | Verified but not published | Do a dry run and confirm. The package is built automatically, so you do not need to build it first |
+| Update | Changed locally after publishing | Compare with the online problem, then confirm the update |
+
+- An orange dot next to a step means that it has an outdated result, see [Saved results and outdated reminders](checking.md#saved-results-and-outdated-reminders). The dry run before publishing lists these reminders too, and you can still publish.
+- Only one problem is verified at a time.
+- Publishing records are kept in `.oiwb/` in the problem directory and only apply to this computer. A problem published from the command line or the website is recorded after you compare it with the online version once.
+- Packages are generated next to the problem directory, and contest deliverables in `dist/<contest-id>/` under the root.
+- Import package (导入题目包) accepts zip files up to 1 GB. Import larger ones with `algohone import`.
+- Each contest plan keeps its latest post-contest analysis, which is deleted together with the plan.
+
+## Preview a statement
+
+Select a problem in the Problems (题目) tab and click Preview statement (预览题面) to see the formulas, tables, samples, and images in `problem.md`. After editing the file, click refresh.
+Above the preview, you can tick the [parts the statement contains](authoring.md#choose-what-a-statement-contains) and turn on [misleading sample explanations](authoring.md#misleading-sample-explanations).
+
+- Formulas are rendered with KaTeX. Those that cannot be recognized are marked in red, with their number shown at the top.
+- Images are read from the problem's `additional_file/` and the problem directory, up to 5 MB each. Images from external addresses are not loaded.
+- HTML tags in the statement are shown as text, and comments are not shown. A judge may support some tags, so rely on the published page.
+
+## Save problem versions
+
+The panel records versions of each problem with git and needs git 2.26 or later. The first time, click Start recording versions (开始记录版本) in the Versions (版本) tab to create a repository in the workbench root.
+If the root is already in a git repository, that one is used.
+
+- **See changes**: "改 3" in the problem list means that 3 files have not been saved. See the changes under Versions (版本) in the problem details.
+- **Save**: save one problem in its details, or save all problems as one version in the Versions tab. Only files in problem directories are committed, and anything else you have staged is not affected.
+- **Restore**: click Restore (退回) on an earlier version in the problem details. The current content is saved first, so you can come back to it.
+- **Push**: pushes to the remote repository you have already configured, using your computer's git login. Check the address and content first, then confirm. Remote content is never overwritten by force.
+
+Test data is not saved by default, and problems with a generator can [regenerate it](checking.md#regenerate-data). Handwritten inputs go in `generator/manual/` and are saved with the problem.
+For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Once you have saved with it ticked, later versions always include the data.
+Files over 100 MB cannot be saved because GitHub does not accept them. `data-backup/`, `.oiwb/`, and build outputs are not saved.
+
+Before pushing, the remote repository is accessed once without login information to see whether it is public. If it is public or this cannot be determined, you must tick a box before pushing.
+This only shows whether it is visible without logging in, not who its members are.
+
+The panel does not handle branches, merges, or conflicts. It stops and explains why, and you can ask the agent or use git directly.
+
+## Connect a judge and publish
+
+1. Add a connection in the OJ tab with the type, address, user name, and password, and click Save and log in (保存并登录). If you add it while publishing a problem or contest, you return to that page after logging in.
+2. If a connection has no credential, you can also enter it where you publish.
+3. Select a problem in the Problems (题目) tab and open Publish (发布). Do a dry run, check the plan, and confirm.
+4. After publishing to Hydro or HOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
+5. If you change the problem later, click Compare online problem (核对线上题目) to see the differences and confirm the update, see [Update a published problem](publishing.md#update-a-published-problem).
+
+You can also provide credentials through environment variables. The credential name is in the Advanced settings (高级设置) of the connection and is filled in by default. It is the name of an environment variable, such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, not the password itself:
+
+| Connection | With an account | Without an account |
+|---|---|---|
+| Hydro | The credential is a password | The credential is the cookie from a browser login |
+| HOJ | The credential is a password | The credential is the token from a browser login |
+| SyncOJ | No account needed | The credential is an [access token](publishing.md#publish-to-syncoj) |
+| DOMjudge, QDUOJ, UOJ | An administrator who can manage problems. The credential is a password, see the [publishing notes](publishing.md#publish-to-domjudge-qduoj-or-uoj) | Not supported |
+
+For a non-default Hydro domain, include it in the address, for example `https://hydro.example.com/d/<domain>`.
+
+## Claude Code built-in panel
+
+After connecting with `algohone install --agent claude`, type `/algohone-panel` in Claude Code. The problems in the current directory, their progress, and the next step are listed next to the conversation,
+and the selected problem expands to show its stages, actions, and results. In a narrow window, the panel appears above the input box.
+
+| Key | Action |
+|---|---|
+| `c`, `j`, `b` | Check, judge the model solution, or package the current problem. Press twice to package |
+| `e` | Expand or collapse the output |
+| `a` | List all problems or collapse the list |
+| `r` | Refresh the progress. It also refreshes after each turn by Claude |
+| `o` | Open the full panel in the browser. It stops when the session ends |
+| Tab, up and down arrows, and Enter | Select a problem or button |
+| Esc | Return to the input box |
+| Ctrl+X, then Tab | Go from the input box back to the panel |
+| Ctrl+X, then X | Close the panel |
+
+- Requires Claude Code 2.1.287 or later, in the terminal or the Code tab of the Claude desktop app.
+- According to the official documentation, this kind of panel is not supported when the Windows desktop app connects to WSL or SSH. Use `algohone panel` instead. The Linux desktop app installed in WSL is not affected.
+- If another plugin's panel is open, Ctrl+X then Tab may go to that one. Type `/algohone-panel` again to return to this panel.
+- This panel is not available if you installed through the plugin marketplace.
+
+## OpenCode built-in panel
+
+After connecting with `algohone install --agent opencode`, the OpenCode terminal interface shows the progress and next step of the problems in the current directory in the session sidebar, and updates it after the agent changes files.
+Nothing is shown if the current directory has no problems.
+
+- Click a problem name to switch to it. Click Check (检查), Judge (评测), or Package (打包) to run it, and click the result to see the full output.
+- Click Open full panel (打开完整面板) to open the management panel in the browser. It quits together with OpenCode.
+- If the window is narrow and the sidebar is hidden, type `/algohone-panel`, or press `Ctrl+P` and search for "算砚 AlgoHone".
+
+Requires OpenCode 2.0.23 or later. Earlier versions do not show the panel, but the skill and MCP server still work. The desktop and web versions of OpenCode do not support this panel.
+To hide it, add `"-algohone.panel"` to `plugins` in the OpenCode configuration.
+
+## Cards in the conversation
+
+In clients that support MCP Apps, a card appears in the conversation after the agent views progress or checks, judges, or packages a problem.
+It shows the progress, the next step, and the result of each test, with buttons to check (检查), judge (评测), and package (打包). A button runs directly on your computer and calls the same tool as the agent.
+If the client supports it, the result is passed to the agent with your next message. Publishing, contests, and judge settings remain in the management panel.
+
+Connect the MCP server first as described in [Installation](installation.md). Nothing else needs to be installed.
+
+| Client | How to use it |
+|---|---|
+| Cursor | No setup needed. If no card appears, update to 3.12 or later and expand the collapsed steps in the reply |
+| GitHub Copilot in VS Code | An experimental VS Code feature that is off by default. Search for `chat.mcp.apps.enabled` in the settings and turn it on |
+| Codex desktop app | Some versions do not show cards. You still get the text result |
+| Codex command line | We found no documentation saying that cards are supported, so expect text only |
+
+The card was tested with the official MCP Apps host component, not in the clients above. Other clients that support MCP Apps may show it too.
+If you do not see a card, the tools still return text and work as usual.
+
+## Security limits
+
+- The standalone panel only listens on your own computer and cannot be reached from others.
+- In DeepSeek Harness 0.2.2 and earlier, the panel API requires no login and only accepts access through an IP address or localhost. We recommend 0.2.3 or later.
+- The workbench never saves passwords in its own files. In DeepSeek Harness, its credential service stores them. Credentials entered in the standalone panel stay in memory, so after closing it you need to enter them again or use environment variables.
+- The panel can only write credential names that start with `HYDRO_`, `HOJ_`, `SYNCOJ_`, `DOMJUDGE_`, `QDUOJ_`, `UOJ_`, or `OIWB_`.
+- Pushing problem versions does not read or save your git account or token, and login information is removed from the repository address shown.
+- Updating a published problem always requires comparing and then confirming, and the online content is backed up first.
+- Publishing a problem and creating a contest always require a dry run and then confirmation, one at a time. Problems and HOJ contests are hidden from contestants by default. A new Hydro contest appears in the contest list.

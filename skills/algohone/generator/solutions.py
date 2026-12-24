@@ -4,14 +4,15 @@
 solutions.py —— 一道题的解法清单：标程、暴力与错解各在哪里，预期得到什么结果。
 
 不写配置时按文件名查找：
-    std/*.cpp、std/*.py        标程，预期全部 AC；std/std.cpp 排在最前
-    brute*.cpp、brute*.py      暴力，可以 TLE 或 MLE，不能 WA 或 RE
-    wrong*.cpp、wrong*.py      错解，至少在一个测试点上 WA、TLE 或 MLE；RE 不算数
+    std/*      标程，预期全部 AC；std/std.cpp 排在最前，其次是其他语言的 std/std.*
+    brute*     暴力，可以 TLE 或 MLE，不能 WA 或 RE
+    wrong*     错解，至少在一个测试点上 WA、TLE 或 MLE；RE 不算数
+语言按扩展名区分，支持 C++、C、Java、Python 与 Kotlin，见 languages.py。
 
 spec.json 的 solutions 补充或覆盖上面的结果，每项只有 source 必填：
     "solutions": [
-        {"source": "wrong_int.cpp", "expect": "WA"},
-        {"source": "wrong_scan.cpp", "expect": "TLE", "score": 68},
+        {"source": "wrong_int.cpp", "kind": "detail", "expect": "WA"},
+        {"source": "wrong_scan.cpp", "kind": "slow", "expect": "TLE", "score": 68},
         {"source": "half.cpp", "role": "brute", "expect": ["AC", "TLE"], "score": [40, 60]}
     ]
 
@@ -19,20 +20,34 @@ spec.json 的 solutions 补充或覆盖上面的结果，每项只有 source 必
     expect  预期的结果，一个或多个。出现预期之外的结果算不符合；
             没有写 AC 时，还必须至少在一个测试点上得到其中一种结果
     score   预期得分，一个数或 [最低, 最高]，不写就不检查
+    kind    错在哪里，决定最多能得多少分，见 KINDS 与 specs/data-design.md 的“得分标准”：
+                detail  做法基本正确，只错一处少见的细节，可以得高分
+                idea    思路错误，不超过 75 分
+                slow    做法太慢，不超过 75 分
+                close   答案正确，只比正解慢一档，不能满分，预期默认为 AC、TLE 或 MLE
+            标程不能写。错解没有写而超过 75 分时，验题会提醒标注
+    keep    只用于 close：卡掉它会误伤正解时，写明保留的理由。写了就允许满分，理由显示在验题结果中
 
 用法（供其他脚本使用）:
-    from solutions import find_solution, load_solutions
+    from solutions import find_solution, load_solutions, main_std
     load_solutions(pdir, spec)            全部解法，按标程、暴力、错解排序
     find_solution(pdir, spec, "brute")    第一份不会答错的暴力，没有时返回 None
+    main_std(pdir)                        打包与题解使用的标程，std/std.* 中的一份，没有时返回 None
 """
 
 import glob
 import os
 
+from languages import NAMES, SUFFIXES
+
 ROLES = {"std": "标程", "brute": "暴力", "wrong": "错解"}
 VERDICTS = ("AC", "WA", "TLE", "MLE", "RE")
 DEFAULT_EXPECT = {"std": ("AC",), "brute": ("AC", "TLE", "MLE"), "wrong": ("WA", "TLE", "MLE")}
-SUFFIXES = (".cpp", ".py")
+# 类别: (名称, 最高得分)。detail 能否满分由 expect 检查，因此不另设上限。
+KINDS = {"detail": ("细节错误", None), "idea": ("思路错误", 75), "slow": ("做法太慢", 75), "close": ("慢一档", 99)}
+# 没有写 kind 的错解超过这个分数时，需要标注类别。
+UNLABELED_LIMIT = 75
+STD_SOURCES = tuple("std/std" + suffix for suffix in SUFFIXES)
 
 
 class SolutionError(ValueError):
@@ -42,11 +57,23 @@ class SolutionError(ValueError):
 class Solution:
     """一份解法。source 是相对题目目录的路径，用正斜杠；declared 表示预期结果写在 spec.json 里。"""
 
-    def __init__(self, source, role, expect=None, score=None):
+    def __init__(self, source, role, expect=None, score=None, kind=None, keep=None):
         self.source, self.role = source, role
         self.declared = expect is not None
-        self.expect = tuple(expect or DEFAULT_EXPECT[role])
-        self.score = score
+        # 慢一档的解法答案正确，与暴力的预期相同；能否满分由类别的上限检查。
+        self.expect = tuple(expect or DEFAULT_EXPECT["brute" if kind == "close" else role])
+        self.score, self.kind, self.keep = score, kind, keep
+
+    @property
+    def limit(self):
+        """不算得分过高的最高分；标程与没有写类别的暴力没有上限，返回 None。"""
+        if self.role == "std" or (self.role == "brute" and self.kind is None):
+            return None
+        if self.keep:
+            return self.score[1] if self.score else None
+        top = UNLABELED_LIMIT if self.kind is None else KINDS[self.kind][1]
+        limits = [99 if top is None else top] + ([self.score[1]] if self.score else [])
+        return min(limits)
 
     def path(self, pdir):
         return os.path.join(pdir, *self.source.split("/"))
@@ -62,6 +89,9 @@ class Solution:
         if self.score is not None and not self.score[0] <= score <= self.score[1]:
             low, high = self.score
             found.append("得分 %d，预期 %s" % (score, low if low == high else "%d 到 %d" % (low, high)))
+        name, top = KINDS.get(self.kind, (None, None))
+        if top is not None and score > top and not self.keep:
+            found.append("得分 %d，%s的解法%s" % (score, name, "不能满分" if top == 99 else "不应超过 %d 分" % top))
         return found
 
 
@@ -79,7 +109,7 @@ def _parse(pdir, entry):
     if os.path.isabs(source) or source.split("/")[0] == ".." or ":" in source:
         raise SolutionError("solutions: %s 不在题目目录内" % entry["source"])
     if not source.endswith(SUFFIXES):
-        raise SolutionError("solutions: %s 不是 C++ 或 Python 源码" % source)
+        raise SolutionError("solutions: %s 的语言不支持，可以用 %s" % (source, NAMES))
     if not os.path.isfile(os.path.join(pdir, source)):
         raise SolutionError("solutions: %s 不存在" % source)
     role = entry.get("role") or guess_role(source)
@@ -95,7 +125,13 @@ def _parse(pdir, entry):
         score = score if isinstance(score, list) else [score, score]
         if len(score) != 2 or any(isinstance(n, bool) or not isinstance(n, int) for n in score) or score[0] > score[1]:
             raise SolutionError("solutions: %s 的 score 应为整数或 [最低, 最高]" % source)
-    return Solution(source, role, expect, score)
+    kind = entry.get("kind")
+    if kind is not None and (not isinstance(kind, str) or kind not in KINDS or role == "std"):
+        raise SolutionError("solutions: %s 的 kind 应为 %s，标程不写" % (source, "、".join(KINDS)))
+    keep = entry.get("keep")
+    if keep is not None and (kind != "close" or not isinstance(keep, str) or not keep.strip()):
+        raise SolutionError("solutions: %s 的 keep 应写明保留的理由，并且只能用于 kind 为 close 的解法" % source)
+    return Solution(source, role, expect, score, kind, keep and " ".join(keep.split()))
 
 
 def load_solutions(pdir, spec):
@@ -118,7 +154,16 @@ def load_solutions(pdir, spec):
         declared.add(solution.source)
         found[solution.source] = solution
     order = list(ROLES)
-    return sorted(found.values(), key=lambda s: (order.index(s.role), s.source != "std/std.cpp", s.source))
+    return sorted(found.values(), key=lambda s: (order.index(s.role), _std_rank(s.source), s.source))
+
+
+def _std_rank(source):
+    return STD_SOURCES.index(source) if source in STD_SOURCES else len(STD_SOURCES)
+
+
+def main_std(pdir):
+    """打包与题解使用的标程，相对题目目录；没有时返回 None。"""
+    return next((source for source in STD_SOURCES if os.path.isfile(os.path.join(pdir, *source.split("/")))), None)
 
 
 def find_solution(pdir, spec, role):

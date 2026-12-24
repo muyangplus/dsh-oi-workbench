@@ -24,7 +24,7 @@ LAYOUT = {
     "qduoj": ["1/problem.json"],
     "luogu": ["config.yml"],
     "uoj": ["problem.conf"],
-    "domjudge": ["problem.yaml", "domjudge-problem.ini", "problem.html", "submissions/accepted/std.cpp"],
+    "domjudge": ["problem.yaml", "domjudge-problem.ini", "problem.html"],
     "dmoj": [],
 }
 

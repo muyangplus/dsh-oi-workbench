@@ -37,8 +37,8 @@ FOLDER = ".oiwb"
 FORMAT = 1
 KINDS = {"verify": "验题", "validate": "数据校验", "stress": "对拍"}
 # spec.json 中影响结果的字段。改标题、标签等不会让结果过期。
-JUDGE_KEYS = ("time", "memory", "type", "judge", "judgeCaseMode", "io", "fileIO", "cases", "subtasks", "solutions")
-SPEC_KEYS = {"verify": JUDGE_KEYS, "validate": (), "stress": ("time", "memory", "judge", "io", "fileIO", "solutions")}
+JUDGE_KEYS = ("time", "timeFactors", "memory", "compile", "type", "judge", "judgeCaseMode", "io", "fileIO", "cases", "subtasks", "solutions", "answer")
+SPEC_KEYS = {"verify": JUDGE_KEYS, "validate": (), "stress": ("time", "timeFactors", "memory", "compile", "judge", "io", "fileIO", "solutions")}
 CONFIG = "spec.json"
 
 
@@ -153,16 +153,21 @@ def input_names(pdir, kind):
 
 # ── 记录 ────────────────────────────────────────────────────────────────
 
-def write_record(pdir, name, record):
-    """写入 .oiwb/<name>.json。先写临时文件再改名，中断时保留原来的记录。"""
+def state_folder(pdir):
+    """建立 .oiwb/ 并返回它的路径。"""
     folder = os.path.join(pdir, FOLDER)
-    path = os.path.join(folder, name + ".json")
-    temporary = "%s.%d.tmp" % (path, os.getpid())
     os.makedirs(folder, exist_ok=True)
     ignore = os.path.join(folder, ".gitignore")
     if not os.path.exists(ignore):
         with open(ignore, "w", encoding="utf-8") as f:
             f.write("*\n")
+    return folder
+
+
+def write_record(pdir, name, record):
+    """写入 .oiwb/<name>.json。先写临时文件再改名，中断时保留原来的记录。"""
+    path = os.path.join(state_folder(pdir), name + ".json")
+    temporary = "%s.%d.tmp" % (path, os.getpid())
     with open(temporary, "w", encoding="utf-8") as f:
         json.dump(record, f, ensure_ascii=False)
     os.replace(temporary, path)

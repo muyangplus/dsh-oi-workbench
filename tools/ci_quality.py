@@ -16,6 +16,8 @@ ci_quality.py —— CI 代码质量检查（仅 Python 标准库，无需 g++�
   6. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档，格式与用词符合文档规范；
   7. 参考文档：docs/reference.md 没有遗漏命令、MCP 工具、环境变量与脚本。
 
+英文文档落后于中文时只显示提醒，见 tools/docs_en.py。
+
 退出码 0 = 全绿。
 """
 
@@ -189,7 +191,7 @@ def docs_check():
                 problems.append("%s: 技能单独安装时链接会失效 %s" % (name, link))
             if not internal and (target == REPO / "DEVELOPMENT.md" or target == dev_docs or dev_docs in target.parents):
                 problems.append("%s: 使用者文档链接了开发文档 %s" % (name, link))
-    for folder in (REPO / "docs", dev_docs):
+    for folder in (REPO / "docs", REPO / "docs" / "en", dev_docs):
         if folder.is_dir():
             index = (folder / "README.md").read_text(encoding="utf-8")
             problems += ["%s 未在目录 README.md 中登记" % p.relative_to(REPO).as_posix()
@@ -232,7 +234,7 @@ def format_problems(page, text):
 
 
 # 能直接运行，但只供其他脚本调用或自测，不写进参考文档。
-INTERNAL_SCRIPTS = {"run_limited.py", "hoj_api.py"}
+INTERNAL_SCRIPTS = {"run_limited.py", "python_host.py", "hoj_api.py"}
 
 
 def reference_coverage_check():
@@ -243,10 +245,10 @@ def reference_coverage_check():
     expected |= set(re.findall(r"^  (OIWB_\w+) ", cli, re.M))
     expected |= set(re.findall(r"'(algohone_\w+)'", (REPO / "lib" / "mcp.js").read_text(encoding="utf-8")))
     assert len(expected) > 20, "没有从 lib/ 中读出命令与工具，请检查这里的写法"
-    for folder in ("generator", "tools", "hydro-bridge", "hoj-bridge", "syncoj-bridge"):
+    for folder in ("generator", "tools", "hydro-bridge", "hoj-bridge", "syncoj-bridge", "oj-bridge"):
         for script in (SKILL / folder).glob("*.py"):
             code = script.read_text(encoding="utf-8")
-            expected |= set(re.findall(r"environ\.get\(\s*[\"']((?:HYDRO|HOJ|SYNCOJ)_\w+)", code))
+            expected |= set(re.findall(r"environ\.get\(\s*[\"']((?:HYDRO|HOJ|SYNCOJ|DOMJUDGE|QDUOJ|UOJ)_\w+)", code))
             if script.name not in INTERNAL_SCRIPTS and re.search(r"^if __name__ ==", code, re.M):
                 expected.add(script.name)
     missing = sorted(name for name in expected if not re.search(r"(?<![\w-])%s(?!\w)" % re.escape(name), reference))
@@ -260,6 +262,16 @@ def example_style_check():
             r = subprocess.run([sys.executable, str(GEN / "check_statement_style.py"), str(problem)],
                                capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
             assert r.returncode == 0, r.stdout + r.stderr
+
+
+def english_docs_notice():
+    """英文文档可以晚于中文更新，只提醒，不影响是否通过。"""
+    import docs_en
+    problems = docs_en.report()
+    for problem in problems:
+        print("[warn] docs/en/%s" % problem)
+    if problems:
+        print("[warn] 更新英文后运行 python tools/docs_en.py --update <文档>")
 
 
 def main():
@@ -281,6 +293,7 @@ def main():
         ("reference-coverage", reference_coverage_check),
     ]:
         check(name, fn)
+    english_docs_notice()
     if failures:
         print("[result] %d 项失败: %s" % (len(failures), ", ".join(failures)))
         sys.exit(1)

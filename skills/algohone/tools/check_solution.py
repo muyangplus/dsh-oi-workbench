@@ -7,7 +7,7 @@
 没有问题时输出 OK，否则列出 [error] 并以 1 退出；[warn] 需要自行判断。
 小节以 --template 为准，缺省为正在使用的模板预设中的题解模板，见 generator/presets.py。
 有部分分的题可以写「部分分」一节，按题通过的题不需要，与采用哪套预设无关。
---write-code 先把 std/std.cpp 原样写入「参考代码」一节。
+--write-code 先把标程原样写入「参考代码」一节。
 证明是否正确、做法能否通过、例子是否算对都检查不了，要按自查清单人工核对。
 """
 import argparse
@@ -18,6 +18,9 @@ import sys
 
 from consistency import Column, compress, parse_numbers, plain, tables_of  # 同时把 generator/ 加入模块路径
 import presets  # noqa: E402
+from languages import CPP, language_of  # noqa: E402
+from misleading import solution_errors  # noqa: E402
+from solutions import main_std  # noqa: E402
 from spec_support import resolve_mode  # noqa: E402
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*([\w+]*)\s*$")
@@ -227,15 +230,15 @@ def check_code(sections, pdir):
         if section.blocks and section.title != "参考代码":
             errors.append("「%s」中有代码，代码只能放在参考代码一节" % (section.title or "开头"))
     code = next((section for section in sections if section.title == "参考代码"), None)
-    std = os.path.join(pdir, "std", "std.cpp")
-    if code is not None and os.path.isfile(std):
-        if ["\n".join(block).rstrip() for block in code.blocks] != [read_text(std).rstrip()]:
-            errors.append("参考代码与 std/std.cpp 不完全相同，用 --write-code 写入")
+    std = main_std(pdir)
+    if code is not None and std:
+        if ["\n".join(block).rstrip() for block in code.blocks] != [read_text(os.path.join(pdir, std)).rstrip()]:
+            errors.append("参考代码与 %s 不完全相同，用 --write-code 写入" % std)
     return errors
 
 
 def check_code_template(pdir, template):
-    """模板中除注释与空行以外的每一行，都要按顺序出现在标程中。没有 main 的函数交互题不检查。"""
+    """模板中除注释与空行以外的每一行，都要按顺序出现在标程中。没有 main 的函数交互题与 C++ 以外的标程不检查。"""
     std = os.path.join(pdir, "std", "std.cpp")
     if not os.path.isfile(std):
         return []
@@ -263,7 +266,7 @@ def check_solution(pdir, template=None, code_template=None):
         if check:
             errors += check(section, pdir)
     wording, warns = check_wording(sections)
-    errors += wording + check_code(sections, pdir)
+    errors += wording + check_code(sections, pdir) + solution_errors(pdir, "\n".join(section.text for section in sections))
     if code_template is not None:
         errors += check_code_template(pdir, code_template)
     return errors, warns
@@ -272,7 +275,8 @@ def check_solution(pdir, template=None, code_template=None):
 def write_code(pdir):
     """把标程写入「参考代码」一节的代码块，其余内容不动。返回是否成功。"""
     path = os.path.join(pdir, "solution", "solution.md")
-    code = read_text(os.path.join(pdir, "std", "std.cpp")).rstrip()
+    std = main_std(pdir)
+    code, language = read_text(os.path.join(pdir, std)).rstrip(), language_of(std)
     lines, inside, fence, start = read_text(path).split("\n"), False, None, None
     for index, line in enumerate(lines):
         match = FENCE.match(line)
@@ -280,6 +284,9 @@ def write_code(pdir):
             if match and match.group(1).startswith(fence) and not match.group(2):
                 if inside:
                     lines[start + 1:index] = code.split("\n")
+                    if language is not CPP:
+                        # 题解模板的代码块写的是 cpp，换成标程的语言。
+                        lines[start] = fence + language.fence
                     with open(path, "w", encoding="utf-8", newline="\n") as f:
                         f.write("\n".join(lines))
                     return True
@@ -298,7 +305,7 @@ def main():
     parser.add_argument("problems", nargs="+", metavar="题目目录")
     parser.add_argument("--template", default=None, help="题解模板，缺省为模板预设中的题解模板")
     parser.add_argument("--preset", default=None, help="模板预设 id，缺省为正在使用的预设")
-    parser.add_argument("--write-code", action="store_true", help="先把 std/std.cpp 写入参考代码一节")
+    parser.add_argument("--write-code", action="store_true", help="先把标程写入参考代码一节")
     args = parser.parse_args()
     try:
         preset = presets.Preset(args.preset)
@@ -310,8 +317,8 @@ def main():
         print("== %s ==" % pdir)
         if not os.path.isfile(os.path.join(pdir, "solution", "solution.md")):
             errors, warns = ["没有 solution/solution.md"], []
-        elif args.write_code and not os.path.isfile(os.path.join(pdir, "std", "std.cpp")):
-            errors, warns = ["没有 std/std.cpp，不能写入参考代码"], []
+        elif args.write_code and not main_std(pdir):
+            errors, warns = ["没有标程 std/std.*，不能写入参考代码"], []
         elif args.write_code and not write_code(pdir):
             errors, warns = ["没有找到「参考代码」一节中的代码块，不能写入"], []
         else:

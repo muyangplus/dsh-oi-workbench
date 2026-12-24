@@ -104,8 +104,9 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
 | `solution.md` | 题解模板，用法见 `solution-style.md` 第 1 节 |
 | `statement.md` | 题面模板。「题目描述」「输入格式」「输出格式」「数据范围」四个小节不能去掉或改名，打包器按它们拆分题面 |
 | `requirements.md` | 出题要求，出题前必须读，与内置规范冲突时以它为准 |
+| `misleading.md` | 误导向提示词，样例解释开启误导向时按它写，见 `statement-style.md` 第 7 节 |
 | `contest.md` | 在 OJ 上创建比赛时的说明，可以使用 `{{比赛名称}}`、`{{题数}}`、`{{赛制}}`、`{{开始时间}}`、`{{结束时间}}`、`{{时长}}` |
-| `preset.json` | 其余项目，只写修改过的：`rules`、`cover`、`levels`、`topics` |
+| `preset.json` | 其余项目，只写修改过的：`rules`、`parts`（题面包含的部分）、`cover`、`levels`、`topics` |
 
 - 读取用 `python generator/presets.py [--preset <预设>] [--topics] [--json]` 或 `algohone_status`、`algohone_preset`，不要自行拼路径。
 - 修改在面板「模板」页或用 `algohone preset`、`algohone template` 进行。agent 只在用户要求时修改。
@@ -129,7 +130,7 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
   大数组按 8 字节计算内存，超出限制时把数组改用 `int32_t`。
 - 模板关闭了流同步时，不要混用 `cin`/`cout` 与 `scanf`/`printf`。
 - 交互题每次输出后都要刷新。模板把 `endl` 定义为 `'\n'` 时，它没有刷新作用，改用 `cout.flush()`。
-- 模板不能按 `-std=c++14` 编译时，告诉用户原因，不要自行修改模板文件。
+- 模板不能按预设的 C++ 标准编译时，告诉用户原因，不要自行修改模板文件。
 
 ## 6. 安全与边界
 

@@ -18,7 +18,7 @@ int main(int argc, char *argv[]) {
     bool freeRelay = in(5, 6) || in(9, 14);
     const int MAX_COST = 1000000000;
 
-    int n = inf.readInt(1, maxN, "n");
+    int n = inf.readInt(2, maxN, "n");
     inf.readSpace();
     int m = inf.readInt(1, maxM, "m");
     inf.readSpace();

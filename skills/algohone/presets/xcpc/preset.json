@@ -1,7 +1,9 @@
 {
   "name": "XCPC",
   "summary": "按题通过，没有部分分",
-  "rules": { "scoring": "all", "contest": "acm", "io": "standard" },
+  "rules": { "scoring": "all", "contest": "acm", "io": "standard", "cppStandard": "c++20", "optimize": "O2",
+    "timeFactors": { "java": 1, "kotlin": 1, "python": 1 } },
+  "parts": { "hide": ["bigSamples", "table"], "misleading": false },
   "cover": {
     "subtitle": "",
     "level": "",
