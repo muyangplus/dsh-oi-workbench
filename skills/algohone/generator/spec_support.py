@@ -27,6 +27,7 @@ import contextlib
 import math
 import os
 import re
+import subprocess
 import tempfile
 
 # 题目包的压缩级别。测试数据上比默认的 6 级快约三倍，体积只大约 2%。
@@ -93,6 +94,16 @@ def replacing(path):
         partial = os.path.join(staging, name)
         yield partial
         os.replace(partial, path)
+
+
+def run_captured(command, **options):
+    """运行命令并取回文本输出。
+
+    内置脚本的输出固定为 UTF-8：Windows 上重定向的输出默认用系统编码，直接读取会乱码或报错。
+    选手程序与 checker 可能输出任意字节，不能识别的部分显示为替换字符。
+    """
+    return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **options)
 
 
 def resolve_io(spec):

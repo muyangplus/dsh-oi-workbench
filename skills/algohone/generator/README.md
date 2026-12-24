@@ -1,30 +1,35 @@
 # 生成器与本地评测（generator/）
 
-把「题目目录」打包为 **Hydro** / **HOJ** 原生题目包，或 SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包，并支持本地 OI 评测。
+本文说明 `generator/` 中各脚本的参数、输入与产物，包括打包、评测、数据、整场比赛与盲审。
+命令中的路径以技能目录为基准，PowerShell 中同样可以使用正斜杠。
 
 ## 使用
 
-```powershell
+```bash
 # Hydro 包
-python generator/build_package.py examples\demo --out P01.zip
+python generator/build_package.py examples/demo --out P01.zip
 python generator/verify_package.py P01.zip
 
 # HOJ 包
-python generator/build_hoj_package.py examples\demo --out P01-hoj.zip
+python generator/build_hoj_package.py examples/demo --out P01-hoj.zip
 python generator/verify_hoj_package.py P01-hoj.zip
 
 # 其他 OJ：syncoj / hustoj / qduoj / luogu / uoj / domjudge / dmoj
-python generator/build_oj_package.py examples\demo --target luogu --out P01-luogu.zip
+python generator/build_oj_package.py examples/demo --target luogu --out P01-luogu.zip
 python generator/verify_oj_package.py P01-luogu.zip --target luogu
 
 # 本地评测（C++ 固定 -O2 -std=c++14 -static）
-python generator/local_judge.py examples\demo --source std\std.cpp
+python generator/local_judge.py examples/demo --source std/std.cpp
 
-# 一键验题：标程、暴力与全部错解，核对 spec.json 中的预期结果
-python generator/verify_solutions.py examples\demo
+# 一键验题：运行标程、暴力解法与全部错误解法，核对 spec.json 中的预期结果
+python generator/verify_solutions.py examples/demo
 
 # 原题查重：检查 similar.txt 是否脱敏，列出查重网站，不联网
-python generator/find_similar.py examples\demo
+python generator/find_similar.py examples/demo
+
+# 题目审查（可选）：取得审查要求，保存与查看结果
+python generator/review_problem.py examples/demo --plan --items statement,difficulty,mistakes
+python generator/review_problem.py examples/demo --save review.json
 
 # 故事卡生成
 python generator/story_card.py --title 登山选拔 --topic 最长上升子序列 --characters "队长:冷面王" --output story.md
@@ -33,24 +38,24 @@ python generator/story_card.py --title 登山选拔 --topic 最长上升子序�
 python generator/story_continuity.py templates/story.yaml
 python generator/story_continuity.py --all <剧本仓库目录>
 
-# 一键出整场比赛：完整样例 + PDF + Lemon(.cdf) + Hydro/HOJ
+# 构建整场比赛：完整样例、整卷 PDF、Lemon 数据、Hydro 与 HOJ 题目包
 python generator/build_contest.py --contest LKCP --problems <题目目录>... --story-dir <故事目录> --out dist
 
-# 从比赛描述 manifest 一键生成整场（generate_contest）
+# 按描述文件生成整场比赛
 python generator/generate_contest.py --manifest contest.json
 
-# spj/交互题样例验证自动化（标程 AC + 错误程序被击杀）
+# 验证 checker 与 interactor：标程应通过，错误程序应被卡住
 python generator/validate_spj.py --problem <题目目录>
 
-# 一键校验 reference/ 全部自出参考题
+# 校验 reference/ 中的全部参考题
 python generator/build_all_reference.py
-# 一键构建并校验 Hydro/HOJ zip
+# 构建并校验它们的 Hydro 与 HOJ 题目包
 python generator/build_all_reference.py --build --out tmp/reference-zips
 
 # 盲审：代码发布前审读仓库文本
 python generator/blind_review.py --release
 # 盲审：生成题目文件后审读该题目目录
-python generator/blind_review.py --problem examples\demo
+python generator/blind_review.py --problem examples/demo
 ```
 
 ## 题目目录结构
@@ -161,9 +166,9 @@ P01-hoj.zip
 
 ## 盲审（blind_review.py）
 
-两道闸口各跑一次，审读“脱离上下文显得奇怪 / 不合体”的文本表达：
+找出脱离上下文、读者看不懂的表述。发布代码前与生成题目文件后各运行一次：
 
-```powershell
+```bash
 # 代码发布前：扫仓库用户面向文本
 python generator/blind_review.py --release
 # 生成题目文件后：审读题目目录（problem.md / solution / spec.json 等）
@@ -284,9 +289,24 @@ python generator/check_state.py <题目目录>
 - `spec.json` 只比较影响结果的字段，例如 `time`、`cases` 与 `solutions`。
 - 其他脚本可以用其中的 `take_snapshot` 与 `changed_files` 判断一组文件是否改动过，用法见文件开头。
 
-## 完整样例 / 整卷 PDF / Lemon（实战能力）
+## 题目审查（review_problem.py）
 
-```powershell
+审查由 agent 或出题人按 `specs/problem-review.md` 进行，脚本给出要求与题目现状，检查报告格式并保存结果，不判断题目好坏。
+
+```bash
+python generator/review_problem.py <题目目录>                                  # 查看上次的结果
+python generator/review_problem.py <题目目录> --plan --items difficulty,limits  # 审查要求、题目现状与报告格式
+python generator/review_problem.py <题目目录> --save review.json                # 保存结果，- 表示标准输入
+```
+
+- 六项都可以单独选：`statement`、`difficulty`、`mistakes`、`idea`、`scores`、`limits`。不写 `--items` 时为前三项。
+- 结果按项合并到 `.oiwb/review.json`，每一项各自判断是否过期，不影响 `tools/check_problem.py` 的结果。
+- 错解是否被数据卡住取自最近一次验题。思路与实现类的错解要 WA，复杂度类要 TLE 或 MLE，否则显示为没有按预期的方式出错。
+- 报告有误时列出全部问题，不保存，退出码为 1。
+
+## 完整样例、整卷 PDF 与 Lemon
+
+```bash
 # 完整样例打包：additional_file/<题>_samples.zip 平铺 1/2/3 + 更新题面引用
 python generator/package_samples.py --problems examples/demo --story-dir <故事题面目录> --combined samples.zip
 
@@ -346,7 +366,7 @@ python generator/analyze_contest.py results.json --problems <题目目录>... --
 
 ## 与管理面板的对应
 
-- 「题目」页的 检查 / 构建 / 本地评测 / 数据校验 / 自动对拍 / 重造数据按钮，分别调用 `tools/check_problem.py`、
+- 「题目」页的检查、构建、本地评测、数据校验、自动对拍与重造数据按钮，分别调用 `tools/check_problem.py`、
   `build_package.py`（或 `build_hoj_package.py`、`build_oj_package.py`）、`local_judge.py`、`validate_data.py`、`stress_test.py`、`make_data.py`，参数与本文命令一致。
 - 「题目」页的「导入题目包」调用 `import_package.py`。
 - 「比赛」页的一键构建调用 `build_contest.py`，赛后分析调用 `analyze_contest.py`；「总览」页显示 root、插件版本与题目数。

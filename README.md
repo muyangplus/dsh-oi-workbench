@@ -4,12 +4,13 @@
 
 算砚 AlgoHone，算法竞赛出题工作台：帮助你和 AI agent 一起完成从选知识点到发布题目的整个出题流程。
 
-- **出题**：锁定知识点，设计测试点与分数表，编写题面、标程和数据，并用错误解法检验数据强度。
-- **评测**：在本机逐点运行标程或任意源码，支持 testlib checker 与交互题。
+- **出题**：锁定知识点，设计测试点与分数表，编写题面、标程、数据与题解。
+- **检验**：本地评测、随机对拍、校验数据，并用错误解法检验数据强度。支持 testlib checker 与交互题。
 - **导入**：把已有的 Hydro、HOJ 或 Polygon 题目包转成题目目录，继续修改、评测和重新打包。
-- **打包**：生成 Hydro、HOJ、SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 的题目包。
-- **发布**：把题目发布到你自己的 Hydro 或 HOJ，创建比赛，并管理团队。
-- **整场比赛**：一次生成样例包、整卷 PDF、Lemon 数据和每题的题目包。
+- **打包**：生成 Hydro、HOJ、SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge 与 DMOJ 的题目包。
+- **发布**：把题目发布到你自己的 Hydro、HOJ 或 SyncOJ。Hydro 与 HOJ 上的题目还可以核对并更新。
+- **办比赛**：按难度与知识点组卷，生成整卷 PDF、样例包与 Lemon 数据，在 Hydro 与 HOJ 上创建比赛，赛后分析成绩。
+- **管理**：用模板预设统一出题习惯，用 git 保存每道题的版本。
 
 可用于 DeepSeek Harness、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot 与 OpenCode，
 也可以脱离 agent，单独使用管理面板或命令行脚本。
@@ -36,6 +37,8 @@
 npx @muyangplus/algohone panel
 ```
 
+想先熟悉流程，可以跟着[入门教程](docs/getting-started.md)用示例题走一遍。
+
 ## 运行环境
 
 | 依赖 | 何时需要 |
@@ -51,23 +54,28 @@ npx @muyangplus/algohone panel
 
 | 文档 | 内容 |
 |---|---|
-| [安装与更新](docs/installation.md) | 各环境的安装、更新、卸载与写入位置 |
-| [出题指南](docs/authoring.md) | 出题流程、题目目录结构、自定义知识库、整场比赛 |
-| [管理面板](docs/panel.md) | 七个标签页的用法与安全限制 |
-| [打包与发布](docs/publishing.md) | 八种 OJ 的支持范围，发布到 Hydro 与 HOJ |
+| [入门教程](docs/getting-started.md) | 用示例题走一遍检查、验题、打包与预演发布 |
+| [安装与更新](docs/installation.md) | 各环境的安装、更新、迁移、卸载与写入位置 |
+| [出题指南](docs/authoring.md) | 让 agent 出题，题目目录，导入已有题目，自定义知识库 |
+| [检查与评测](docs/checking.md) | 检查、评测、校验、对拍、验题、题目审查与原题查重 |
+| [模板预设与知识点](docs/presets.md) | 计分方式、代码与题面模板、出题要求、知识点与难度 |
+| [整场比赛](docs/contests.md) | 选题、整卷 PDF 与题目包、创建比赛、赛后分析 |
+| [打包与发布](docs/publishing.md) | 九种 OJ 的支持范围，发布、核对与更新题目 |
+| [管理面板](docs/panel.md) | 九个标签页、agent 内的精简面板与安全限制 |
 | [命令与工具参考](docs/reference.md) | `algohone` 命令、MCP 工具、环境变量、数据位置、脚本索引 |
+| [`spec.json` 字段](docs/spec.md) | 题目配置文件的全部常用字段 |
+| [术语表](docs/glossary.md) | 文档与面板中反复出现的名称 |
 | [常见问题](docs/faq.md) | 安装、评测、打包与发布中的常见报错 |
 | [版本记录](version-records/README.md) | 当前版本、更新日志与路线图 |
 
 ## 已知限制
 
-- Hydro（5.1.5、4.19.1）与 HOJ 的发布、核对和更新在本地搭建的实例上验证过，没有在线上的正式站点验收。两者的创建比赛也在本地实例上用选手账号验证过。
-- SyncOJ 生成原生题目包，在它的后台导入，已在 0.6.0 的测试实例上验收；可以用访问令牌在面板内发布到选定的场次，
-  需要 SyncOJ 0.6.0 之后的版本。
-- HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 只生成题目包，需要你自己导入。UOJ、QDUOJ、DOMjudge 与 DMOJ 在本地搭建的实例上验证过，HUSTOJ 与洛谷尚未验收。
+- Hydro 与 HOJ 的发布、核对、更新与创建比赛只在本地搭建的实例上验证过，没有在正式站点上验收。
+- SyncOJ 可以用访问令牌在面板内发布，需要 0.6.0 之后的版本；更早的版本请在它的后台导入题目包。
+- HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge 与 DMOJ 只生成题目包，需要自己导入。HUSTOJ 与洛谷没有在真实实例上验收。
 - Cursor、Windows 与 macOS 没有实测。
 
-首次发布到正式实例前，请先用一道隐藏题目试验，并到网页上核对。
+各 OJ 验证过的版本见[验证情况](docs/publishing.md#验证情况)。首次发布到正式站点前，请先用一道对选手隐藏的题目试验，并到网页上核对。
 
 ## 许可证
 

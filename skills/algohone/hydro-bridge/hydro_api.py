@@ -20,6 +20,7 @@ import re
 import shutil
 import tempfile
 import uuid
+from http.client import HTTPException
 from urllib import error, parse, request
 
 DEFAULT_UA = "algohone-hydro-bridge/1.0"
@@ -34,13 +35,11 @@ class HydroError(RuntimeError):
 
 
 class HydroClient:
-    def __init__(self, base_url, username=None, password=None, cookie=None, domain="system",
-                 timeout=60, verify=True):
+    def __init__(self, base_url, username=None, password=None, cookie=None, domain="system", timeout=60):
         # 地址可以直接写到域：https://hydro.example.com/d/<domain>
         self.base, address_domain = re.fullmatch(r"(.*?)(?:/d/([^/]+))?", base_url.rstrip("/")).groups()
         self.domain = address_domain or domain
         self.timeout = timeout
-        self.verify = verify
         self.session = {}
         if cookie:
             self.session["Cookie"] = cookie
@@ -88,6 +87,10 @@ class HydroClient:
             raise HydroError(f"{path}: HTTP {e.code} {body[:300]}", e.code) from e
         except error.URLError as e:
             raise HydroError(f"{path}: 网络错误 {e.reason}") from e
+        except (HTTPException, OSError) as e:
+            # 请求已经发出，只是没有收到完整的回应
+            hint = "。请求可能已经生效，重试前请先到 Hydro 核对" if method != "GET" and path != "login" else ""
+            raise HydroError(f"{path}: 连接中断或等待超时（{e}）{hint}") from e
 
     def _json(self, method, path, data=None, headers=None):
         status, text, hdrs = self._request(method, path, data, headers)
@@ -270,9 +273,13 @@ class HydroClient:
         try:
             with request.urlopen(req, timeout=self.timeout) as resp, open(out_path, "wb") as f:
                 shutil.copyfileobj(resp, f)
+                # 分块读取时，连接中途断开不会报错，要自己核对长度
+                size = resp.headers.get("Content-Length")
+                if size and f.tell() != int(size):
+                    raise HydroError(f"下载 {os.path.basename(out_path)}: 连接中断，只收到 {f.tell()}/{size} 字节")
         except error.HTTPError as e:
             raise HydroError(f"下载 {os.path.basename(out_path)}: HTTP {e.code}", e.code) from e
-        except (error.URLError, OSError) as e:
+        except (error.URLError, HTTPException, OSError) as e:
             raise HydroError(f"下载 {os.path.basename(out_path)}: 网络错误 {getattr(e, 'reason', e)}") from e
         return out_path
 

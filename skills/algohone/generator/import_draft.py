@@ -7,6 +7,8 @@ import_draft.py —— 导入题目包的公用部分：读取 zip、保存读�
 """
 
 import json
+import bisect
+import contextlib
 import os
 import re
 import shutil
@@ -51,6 +53,7 @@ class Archive:
             self.files["/".join(parts)] = info
         if total > MAX_BYTES:
             raise ImportFailure("解压后超过 %d GB" % (MAX_BYTES // 1024 ** 3))
+        self.order = sorted(self.files)
 
     @staticmethod
     def decode(info):
@@ -74,13 +77,35 @@ class Archive:
         except (NotImplementedError, RuntimeError, zipfile.BadZipFile) as error:
             raise ImportFailure("无法读取包内的 %s: %s" % (name, error)) from error
 
+    def read(self, name):
+        if self.files[name].file_size > MAX_TEXT:
+            raise ImportFailure("%s 太大，不像文本文件" % name)
+        with self.open(name) as f, reporting_damage(name):
+            return f.read()
+
+    def below(self, prefix):
+        """以 prefix 开头的文件名。包里题目很多时，不必为每道题查看全部文件。"""
+        start = end = bisect.bisect_left(self.order, prefix)
+        while end < len(self.order) and self.order[end].startswith(prefix):
+            end += 1
+        return self.order[start:end]
+
+
+@contextlib.contextmanager
+def reporting_damage(name):
+    """读取包内文件时，把数据损坏说成这道题不能导入。"""
+    try:
+        yield
+    except (zipfile.BadZipFile, EOFError, zlib.error) as error:
+        raise ImportFailure("包内的 %s 已损坏: %s" % (name, error)) from error
+
 
 class Folder:
     """题目包里的一个目录，名称都相对这个目录。"""
 
     def __init__(self, archive, prefix=""):
         self.archive, self.prefix = archive, prefix
-        self.names = sorted((n[len(prefix):] for n in archive.files if n.startswith(prefix)), key=natural)
+        self.names = sorted((n[len(prefix):] for n in archive.below(prefix)), key=natural)
         self.index = set(self.names)
 
     def __contains__(self, name):
@@ -97,10 +122,7 @@ class Folder:
         return self.archive.files[self.prefix + name].file_size
 
     def read(self, name):
-        if self.size(name) > MAX_TEXT:
-            raise ImportFailure("%s 太大，不像文本文件" % name)
-        with self.open(name) as f:
-            return f.read()
+        return self.archive.read(self.prefix + name)
 
     def text(self, name):
         return decode_text(self.read(name), name)
@@ -287,21 +309,18 @@ class Writer:
                 out.write(source.replace(b"\r\n", b"\n") if unix_newlines else source)
                 return
             self.draft.used.add(source)
-            try:
-                with self.draft.folder.open(source) as f:
-                    if not unix_newlines:
-                        shutil.copyfileobj(f, out, 1 << 20)
+            with self.draft.folder.open(source) as f, reporting_damage(source):
+                if not unix_newlines:
+                    shutil.copyfileobj(f, out, 1 << 20)
+                    return
+                held = b""
+                while True:
+                    chunk = f.read(1 << 20)
+                    data = held + chunk
+                    held = b"\r" if chunk and data.endswith(b"\r") else b""
+                    out.write((data[:-1] if held else data).replace(b"\r\n", b"\n"))
+                    if not chunk:
                         return
-                    held = b""
-                    while True:
-                        chunk = f.read(1 << 20)
-                        data = held + chunk
-                        held = b"\r" if chunk and data.endswith(b"\r") else b""
-                        out.write((data[:-1] if held else data).replace(b"\r\n", b"\n"))
-                        if not chunk:
-                            return
-            except (zipfile.BadZipFile, EOFError, zlib.error) as error:
-                raise ImportFailure("包内的 %s 已损坏: %s" % (source, error)) from error
 
     def write(self):
         draft = self.draft

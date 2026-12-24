@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { GitState, ProblemEntry } from '../api/contract.ts';
-import type { RunAction } from './panel.js';
+import type { RunAction } from './shared.js';
 /** Read the repository again whenever the panel state was refreshed or an action finished; `null` before the first answer. */
 export declare function useGit(state: unknown, busy: boolean): GitState | null;
 /** Number of unsaved files of one problem. */

@@ -46,6 +46,8 @@ import os
 import subprocess
 import sys
 
+from spec_support import run_captured
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -107,8 +109,7 @@ def build_story_yaml(m, out_dir):
 
 
 def check_story(yaml_path):
-    r = subprocess.run([sys.executable, os.path.join(HERE, "story_continuity.py"), yaml_path],
-                       capture_output=True, text=True)
+    r = run_captured([sys.executable, os.path.join(HERE, "story_continuity.py"), yaml_path])
     print(r.stdout)
     if r.returncode != 0:
         sys.exit("[error] story.yaml 连续性检查失败")

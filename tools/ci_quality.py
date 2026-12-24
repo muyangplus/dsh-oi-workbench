@@ -13,7 +13,8 @@ ci_quality.py —— CI 代码质量检查（仅 Python 标准库，无需 g++�
      spj 输出 checker/testlib；subtasks 输出 subtasks；
   4. generator 打包器 --check 一个内置参考题（build_package / build_hoj_package）；
   5. 示例题与参考题的题面符合题面规范；
-  6. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档。
+  6. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档，格式与用词符合文档规范；
+  7. 参考文档：docs/reference.md 没有遗漏命令、MCP 工具、环境变量与脚本。
 
 退出码 0 = 全绿。
 """
@@ -184,6 +185,8 @@ def docs_check():
             elif anchor and target.suffix == ".md" and anchor not in heading_anchors(body(target)):
                 problems.append("%s: 锚点不存在 %s" % (name, link))
             internal = page.name == "DEVELOPMENT.md" or dev_docs in page.parents or name == "README.md"
+            if SKILL in page.parents and target != SKILL and SKILL not in target.parents:
+                problems.append("%s: 技能单独安装时链接会失效 %s" % (name, link))
             if not internal and (target == REPO / "DEVELOPMENT.md" or target == dev_docs or dev_docs in target.parents):
                 problems.append("%s: 使用者文档链接了开发文档 %s" % (name, link))
     for folder in (REPO / "docs", dev_docs):
@@ -191,7 +194,63 @@ def docs_check():
             index = (folder / "README.md").read_text(encoding="utf-8")
             problems += ["%s 未在目录 README.md 中登记" % p.relative_to(REPO).as_posix()
                          for p in sorted(folder.glob("*.md")) if p.name != "README.md" and "(%s)" % p.name not in index]
+    for page in pages:
+        if page.name in ("README.md", "DEVELOPMENT.md", "VERSION.md", "ROADMAP.md") or REPO / "docs" in page.parents:
+            problems += ["%s: %s" % (page.relative_to(REPO).as_posix(), text) for text in format_problems(page, body(page))]
     assert not problems, "\n  ".join([""] + problems)
+
+
+# 使用说明中容易混用的词，与 docs/dev/docs-style.md 的「用词」一致。
+WORDING = {"帐号": "账号", "登陆": "登录", "题包": "题目包", "缺省": "默认", "如何": "怎样"}
+
+
+def format_problems(page, text):
+    """一份文档不符合文档规范的地方；text 是去掉代码块后的正文。"""
+    found = []
+    raw = page.read_text(encoding="utf-8")
+    opening = True
+    for line in raw.splitlines():
+        if line.lstrip().startswith("```"):
+            if opening and line.strip() == "```":
+                found.append("有代码块没有标注语言")
+            opening = not opening
+    if not raw.endswith("\n") or raw.endswith("\n\n"):
+        found.append("文件末尾应当有且只有一个换行")
+    levels = [len(marks) for marks in re.findall(r"^(#{1,6}) ", text, re.M)]
+    if levels[:1] != [1] or levels.count(1) != 1:
+        found.append("应当以唯一的一级标题开头")
+    if any(after > before + 1 for before, after in zip(levels, levels[1:])):
+        found.append("标题跳级")
+    lead = [line for line in text.splitlines()[1:] if line.strip()]
+    if not lead or lead[0].startswith(("#", "|", "- ")):
+        found.append("一级标题下缺少说明")
+    # 规范本身要列出不使用的词；技能中的说明沿用脚本输出的用词。
+    if page.name != "docs-style.md" and SKILL not in page.parents:
+        prose = re.sub(r"`[^`\n]*`", "", text)
+        found += ["用词：「%s」应写作「%s」" % pair for pair in WORDING.items() if pair[0] in prose]
+    return found
+
+
+# 能直接运行，但只供其他脚本调用或自测，不写进参考文档。
+INTERNAL_SCRIPTS = {"run_limited.py", "hoj_api.py"}
+
+
+def reference_coverage_check():
+    """命令、MCP 工具、环境变量与可以直接运行的脚本都要写进 docs/reference.md。"""
+    reference = (REPO / "docs" / "reference.md").read_text(encoding="utf-8")
+    cli = (REPO / "lib" / "cli.js").read_text(encoding="utf-8")
+    expected = {"algohone " + name for name in re.findall(r"^  algohone (\w+)", cli, re.M)}
+    expected |= set(re.findall(r"^  (OIWB_\w+) ", cli, re.M))
+    expected |= set(re.findall(r"'(algohone_\w+)'", (REPO / "lib" / "mcp.js").read_text(encoding="utf-8")))
+    assert len(expected) > 20, "没有从 lib/ 中读出命令与工具，请检查这里的写法"
+    for folder in ("generator", "tools", "hydro-bridge", "hoj-bridge", "syncoj-bridge"):
+        for script in (SKILL / folder).glob("*.py"):
+            code = script.read_text(encoding="utf-8")
+            expected |= set(re.findall(r"environ\.get\(\s*[\"']((?:HYDRO|HOJ|SYNCOJ)_\w+)", code))
+            if script.name not in INTERNAL_SCRIPTS and re.search(r"^if __name__ ==", code, re.M):
+                expected.add(script.name)
+    missing = sorted(name for name in expected if not re.search(r"(?<![\w-])%s(?!\w)" % re.escape(name), reference))
+    assert not missing, "docs/reference.md 没有写到: " + "、".join(missing)
 
 
 def example_style_check():
@@ -219,6 +278,7 @@ def main():
         ("reference-consistency", reference_consistency_check),
         ("example-style", example_style_check),
         ("docs", docs_check),
+        ("reference-coverage", reference_coverage_check),
     ]:
         check(name, fn)
     if failures:

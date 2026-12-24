@@ -32,20 +32,18 @@ import itertools
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
 import zipfile
 
 from hydro_api import HydroClient, HydroError
-from remote_problem import examine, problem_diff, split_top_level
+from remote_problem import examine, problem_diff, split_top_level  # 同时把 generator/ 加入模块路径
+from spec_support import ZIP_LEVEL, run_captured
 
 GENERATOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator")
 # 导入在响应之后可能仍在进行，最多等待这么久
 IMPORT_TIMEOUT = 120
-# 与 generator/spec_support.py 的 ZIP_LEVEL 一致
-ZIP_LEVEL = 4
 
 
 def scalar(blocks, key):
@@ -141,8 +139,7 @@ def package_problem(args, tmp, overrides):
     source = args.zip_path
     if args.problem_dir:
         source = os.path.join(tmp, "source.zip")
-        built = subprocess.run([sys.executable, os.path.join(GENERATOR, "build_package.py"), args.problem_dir, "--out", source],
-                               capture_output=True, text=True, encoding="utf-8")
+        built = run_captured([sys.executable, os.path.join(GENERATOR, "build_package.py"), args.problem_dir, "--out", source])
         if built.returncode != 0:
             sys.exit(f"[error] 打包失败\n{built.stdout}{built.stderr}".rstrip())
     package = os.path.join(tmp, "problem.zip")
