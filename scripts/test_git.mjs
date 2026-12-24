@@ -1,0 +1,275 @@
+/**
+ * 版本功能测试：在临时仓库中真实运行 git，远程仓库为本机目录或模拟的 HTTP 服务。
+ *
+ * 用法：node --test scripts/test_git.mjs（先执行 npm run build:all）
+ */
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+
+// 与本机的 git 配置隔开。服务在同一进程内运行，因此直接改环境变量。
+const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'aho-git-test-')))
+process.on('exit', () => rmSync(HOME, { recursive: true, force: true }))
+const CONFIG = join(HOME, 'gitconfig')
+writeFileSync(CONFIG, '[user]\n\tname = 出题人\n\temail = setter@example.com\n')
+Object.assign(process.env, { HOME, USERPROFILE: HOME, XDG_CONFIG_HOME: HOME, GIT_CONFIG_GLOBAL: CONFIG, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: HOME })
+for (const name of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL']) delete process.env[name]
+
+const { anonymousUrl, visibilityOf } = await import('../lib/api/git.js')
+const { WorkbenchService } = await import('../lib/api/service.js')
+
+let count = 0
+/** 工作台，含有生成器的题 pear 与没有生成器的题 旧题/fig。 */
+function workbench(sub = '') {
+  const top = join(HOME, `case-${count += 1}`)
+  const root = join(top, sub)
+  const write = (path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  for (const name of ['pear', '旧题/fig']) {
+    write(`${name}/spec.json`, '{"title":"题"}')
+    write(`${name}/problem.md`, `# ${name}\n`)
+    write(`${name}/data/1.in`, '1\n')
+    write(`${name}/data/1.out`, '1\n')
+  }
+  write('pear/generator/gen.py', 'print(1)\n')
+  const git = (...args) => {
+    const { status, stdout, stderr } = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: top, encoding: 'utf8' })
+    assert.equal(status, 0, `git ${args.join(' ')}\n${stderr}`)
+    return stdout.trim()
+  }
+  const service = new WorkbenchService({ rootDir: root, homeDir: join(top, '.home'), host: 'standalone' })
+  const act = async (kind, extra = {}, ok = true) => {
+    const outcome = await service.act({ kind, ...extra })
+    assert.equal(outcome.ok, ok, outcome.message)
+    return outcome.message
+  }
+  const problem = async (name) => (await service.git()).problems.find((entry) => entry.name === name)
+  const read = (path) => readFileSync(join(root, path), 'utf8')
+  return { top, root, write, read, git, service, act, problem }
+}
+
+test('保存：默认不含测试数据，勾选一次后总是包含', async () => {
+  const { write, git, service, act, problem } = workbench()
+  assert.deepEqual(await service.git(), { status: 'none', problems: [] })
+  assert.match(await act('git-save', { dir: 'pear' }, false), /还不是 git 仓库/)
+  await act('git-init')
+  assert.match(await act('git-init', {}, false), /已经在 git 仓库中/)
+  assert.deepEqual(git('ls-files').split('\n'), ['.gitattributes', '.gitignore'])
+
+  const fresh = await service.git()
+  assert.deepEqual([fresh.status, fresh.branch, fresh.remote], ['ready', 'main', undefined])
+  assert.deepEqual(await problem('旧题/fig'), {
+    name: '旧题/fig', saved: false, changed: 2, data: 'unsaved', generator: false,
+    files: [{ path: 'problem.md', state: 'new' }, { path: 'spec.json', state: 'new' }],
+  })
+  assert.equal((await problem('pear')).generator, true)
+
+  // 可以重新生成的内容不保存
+  write('pear/.aho/verify.json', '{}')
+  write('pear/data-backup/x/1.in', '0')
+  write('pear/std.exe', 'x')
+  assert.match(await act('git-save', { dir: 'pear' }), /已保存 pear 的 3 个文件/)
+  assert.deepEqual(git('ls-files', 'pear').split('\n'), ['pear/generator/gen.py', 'pear/problem.md', 'pear/spec.json'])
+  assert.equal(git('log', '-1', '--format=%an %s'), '出题人 更新 pear')
+  assert.equal((await problem('pear')).changed, 0)
+  assert.match(await act('git-save', { dir: 'pear' }, false), /没有需要保存的改动/)
+
+  assert.match(await act('git-save', { dir: '旧题/fig', data: true, message: '-m 加入数据' }), /4 个文件/)
+  assert.equal(git('log', '-1', '--format=%s'), '-m 加入数据')
+  assert.equal((await problem('旧题/fig')).data, 'saved')
+  write('旧题/fig/data/2.in', '2\n') // 被 .gitignore 忽略，仍要算作改动
+  write('旧题/fig/data/1.in', '3\n')
+  assert.equal((await problem('旧题/fig')).changed, 2)
+  write('pear/problem.md', '# 新\n')
+  assert.match(await act('git-save'), /已保存 2 道题的 3 个文件/)
+  assert.deepEqual((await service.git()).problems.map((entry) => entry.changed), [0, 0])
+})
+
+test('保存只提交这道题，用户暂存的其他内容不受影响', async () => {
+  const { top, write, git, act } = workbench('sub/problems')
+  git('init', '-q', '-b', 'dev')
+  writeFileSync(join(top, 'other.txt'), 'a')
+  git('add', 'other.txt')
+  await act('git-save', { dir: 'pear' })
+  assert.deepEqual(git('show', '--name-only', '--format=').split('\n').every((path) => path.startsWith('sub/problems/pear/')), true)
+  assert.equal(git('status', '--porcelain', 'other.txt'), 'A  other.txt')
+  // 先暂存又删除的文件、名称含通配符的文件
+  write('pear/gone.txt', 'x')
+  git('add', 'sub/problems/pear/gone.txt')
+  rmSync(join(top, 'sub/problems/pear/gone.txt'))
+  write('pear/a[1]*.txt', 'x')
+  rmSync(join(top, 'sub/problems/pear/problem.md'))
+  assert.match(await act('git-save', { dir: 'pear' }), /已保存/)
+  assert.deepEqual(git('show', '--name-status', '--format=').split('\n'), ['A\tsub/problems/pear/a[1]*.txt', 'D\tsub/problems/pear/problem.md'])
+  assert.equal(git('status', '--porcelain', 'other.txt'), 'A  other.txt')
+})
+
+test('不能保存的情况都说明原因', async () => {
+  const { top, root, write, git, service, act } = workbench()
+  writeFileSync(CONFIG, '[user]\n\tuseConfigOnly = true\n')
+  try {
+    assert.match(await act('git-init', {}, false), /git config --global user\.name/)
+    assert.equal(existsSync(join(top, '.git')), false)
+  } finally {
+    writeFileSync(CONFIG, '[user]\n\tname = 出题人\n\temail = setter@example.com\n')
+  }
+  await act('git-init')
+  await act('git-save')
+  write('pear/big.bin', '')
+  truncateSync(join(root, 'pear/big.bin'), 100 * 1024 * 1024 + 1)
+  assert.match(await act('git-save', { dir: 'pear' }, false), /超过 100 MB.*pear\/big\.bin/)
+  rmSync(join(root, 'pear/big.bin'))
+
+  git('checkout', '-q', '-b', 'other')
+  write('pear/problem.md', 'other')
+  await act('git-save')
+  git('checkout', '-q', 'main')
+  write('pear/problem.md', 'main')
+  await act('git-save')
+  spawnSync('git', ['merge', 'other'], { cwd: top })
+  assert.match((await service.git()).blocked, /没有完成的合并/)
+  assert.match(await act('git-save', {}, false), /没有完成的合并/)
+  git('merge', '--abort')
+  git('checkout', '-q', '--detach')
+  assert.match(await act('git-save', {}, false), /不在任何分支上/)
+  git('checkout', '-q', 'main')
+
+  spawnSync('git', ['init', '-q'], { cwd: join(root, '旧题/fig') })
+  assert.match(await act('git-save', { dir: '旧题/fig' }, false), /另一个 git 仓库/)
+  write('pear/problem.md', '又改了一次')
+  assert.match(await act('git-save'), /已保存 pear .*没有保存fig/, '其他仓库里的题目不妨碍保存其余题目')
+  await assert.rejects(service.act({ kind: 'git-save', dir: '../' }), /不在工作台根目录内/)
+})
+
+test('历史与退回：先保存当前内容，不丢失没有保存过的文件', async () => {
+  const { root, write, read, git, service, act } = workbench()
+  await act('git-init')
+  await act('git-save', { dir: 'pear', message: '第一版' })
+  await act('git-save', { dir: '旧题/fig' })
+  write('pear/problem.md', '# 第二版\n')
+  write('pear/extra.txt', 'x')
+  await act('git-save', { dir: 'pear', message: '第二版' })
+  const versions = await service.gitVersions('pear')
+  assert.deepEqual(versions.map(({ message, author }) => [message, author]), [['第二版', '出题人'], ['第一版', '出题人']])
+  const diff = await service.gitDiff('pear', versions[0].id)
+  assert.match(diff.text, /-# pear\n\+# 第二版/)
+  assert.doesNotMatch(diff.text, /fig|pear\/problem/)
+
+  write('pear/problem.md', '# 没保存\n')
+  write('pear/new.txt', 'n')
+  assert.match((await service.gitDiff('pear')).text, /新文件：\n {2}new\.txt[^]*\+# 没保存/)
+  assert.match(await act('git-restore', { dir: 'pear', version: versions[1].id }), /已退回到 .*已自动保存.*不含测试数据/)
+  assert.equal(read('pear/problem.md'), '# pear\n')
+  assert.deepEqual([existsSync(join(root, 'pear/extra.txt')), existsSync(join(root, 'pear/new.txt'))], [false, false])
+  assert.equal(read('pear/data/1.in'), '1\n')
+  assert.equal(read('旧题/fig/problem.md'), '# 旧题/fig\n')
+  assert.equal(git('status', '--porcelain'), '')
+  assert.match(await act('git-restore', { dir: 'pear', version: versions[1].id }, false), /相同/)
+
+  // 撤销退回
+  const [, saved] = await service.gitVersions('pear')
+  assert.equal(saved.message, '退回前自动保存')
+  await act('git-restore', { dir: 'pear', version: saved.id })
+  assert.deepEqual([read('pear/problem.md'), read('pear/new.txt')], ['# 没保存\n', 'n'])
+
+  // 含数据的版本：数据一起退回；没有保存过的数据不会被覆盖
+  await act('git-save', { dir: 'pear', data: true })
+  const [withData] = await service.gitVersions('pear')
+  write('pear/data/1.in', '9\n')
+  await act('git-restore', { dir: 'pear', version: withData.id })
+  assert.equal(read('pear/data/1.in'), '1\n')
+  git('rm', '-q', '-r', '--cached', 'pear/data')
+  git('commit', '-q', '-m', '不再保存数据')
+  write('pear/data/1.in', '8\n')
+  assert.match(await act('git-restore', { dir: 'pear', version: withData.id }, false), /没有保存过的文件：data\/1\.in/)
+  assert.equal(read('pear/data/1.in'), '8\n')
+  await act('git-restore', { dir: 'pear', version: versions[1].id })
+  assert.equal(read('pear/data/1.in'), '8\n')
+
+  await act('git-restore', { dir: 'pear', version: '--all' }, false)
+  await act('git-restore', { dir: 'pear', version: git('rev-list', '--max-parents=0', 'HEAD') }, false)
+})
+
+test('推送：核对后才推送，不覆盖远程的内容', async () => {
+  const { top, write, git, service, act } = workbench()
+  await act('git-init')
+  assert.match(await act('git-push', {}, false), /还没有配置远程仓库/)
+  const remote = join(HOME, `remote-${count}.git`)
+  spawnSync('git', ['init', '-q', '--bare', remote])
+  git('remote', 'add', 'origin', remote)
+  await act('git-save')
+  const { push } = await service.act({ kind: 'git-push' })
+  assert.deepEqual(push, { remote: 'origin', urls: [remote], branch: 'main', target: 'main', visibility: 'local', versions: 2, files: 7 })
+  assert.equal(git('ls-remote', 'origin'), '', '核对不推送')
+  await act('git-push', { accept: 'local' })
+  assert.equal(git('rev-parse', 'origin/main'), git('rev-parse', 'HEAD'))
+  assert.equal((await service.git()).outgoing, 0)
+
+  const other = join(HOME, `clone-${count}`)
+  spawnSync('git', ['clone', '-q', '-b', 'main', remote, other])
+  writeFileSync(join(other, 'x'), 'x')
+  for (const args of [['add', 'x'], ['commit', '-qm', 'x'], ['push', '-q']]) assert.equal(spawnSync('git', args, { cwd: other }).status, 0)
+  write('pear/problem.md', 'y')
+  await act('git-save')
+  assert.match(await act('git-push', { accept: 'local' }, false), /远程仓库里有本机没有的版本/)
+  assert.equal(existsSync(join(top, 'x')), false)
+})
+
+test('推送前检查仓库是否公开，不发送任何登录信息', async (t) => {
+  let mode = 'private'
+  const seen = []
+  const server = createServer((req, res) => {
+    seen.push(req.headers.authorization)
+    if (mode === 'private') return res.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }).end()
+    if (mode === 'broken') return res.writeHead(403).end()
+    res.writeHead(200, { 'content-type': 'application/x-git-upload-pack-advertisement' })
+    res.end(`001e# service=git-upload-pack\n00000000`)
+  })
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => server.close())
+  const host = `127.0.0.1:${server.address().port}`
+  const url = `http://setter:t0ken@${host}/me/problems.git`
+  writeFileSync(join(HOME, '.netrc'), 'machine 127.0.0.1 login setter password t0ken\n')
+
+  const { git, service, act } = workbench()
+  await act('git-init')
+  await act('git-save')
+  git('config', 'credential.helper', '!f() { echo username=setter; echo password=t0ken; }; f')
+  git('remote', 'add', 'origin', url)
+  const plan = async () => (await service.act({ kind: 'git-push' })).push
+  assert.equal((await plan()).visibility, 'private')
+  assert.doesNotMatch(JSON.stringify([await plan(), await service.git()]), /t0ken/)
+  assert.deepEqual([...new Set(seen)], [undefined])
+  mode = 'broken'
+  assert.equal((await plan()).visibility, 'unknown')
+  mode = 'public'
+  assert.equal((await plan()).visibility, 'public')
+
+  // 核对之后变成公开的，或者没有同意公开时，都不推送
+  const before = seen.length
+  for (const accept of ['private', 'unknown']) assert.match(await act('git-push', { accept }, false), /公开的.*没有推送/)
+  assert.deepEqual([...new Set(seen.slice(before))], [undefined], '没有开始推送')
+  // 有多个地址时按最公开的一个算
+  git('remote', 'set-url', '--add', '--push', 'origin', join(HOME, 'none.git'))
+  git('remote', 'set-url', '--add', '--push', 'origin', url)
+  assert.equal((await plan()).visibility, 'public')
+  server.closeAllConnections()
+  await new Promise((done) => server.close(done))
+  assert.equal(await visibilityOf(url, HOME), 'unknown')
+})
+
+test('把远程地址换成网页地址', async () => {
+  for (const [url, expected] of [
+    ['git@github.com:me/a.git', 'https://github.com/me/a.git'],
+    ['ssh://git@ssh.github.com:443/me/a.git', 'https://github.com/me/a.git'],
+    ['https://u:p@gitee.com/me/a.git', 'https://gitee.com/me/a.git'],
+    ['/srv/a.git', 'local'], ['../a.git', 'local'], ['C:\\repos\\a.git', 'local'], ['file:///srv/a.git', 'local'],
+    ['-oProxyCommand=x:me/a', undefined], ['ext::sh -c x', undefined],
+  ]) assert.equal(await anonymousUrl(url), expected, url)
+})

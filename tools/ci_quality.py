@@ -56,7 +56,7 @@ def version_consistency():
     pkg = json.loads((REPO / "package.json").read_text(encoding="utf-8"))
     ver = str(pkg["version"])
     vm = (REPO / "version-records" / "VERSION.md").read_text(encoding="utf-8")
-    assert ("| 当前版本（dev 仓库） | %s |" % ver) in vm, "VERSION.md 未记录当前版本 %s" % ver
+    assert ("| 当前版本 | %s |" % ver) in vm, "VERSION.md 未记录当前版本 %s" % ver
     for name in (".claude-plugin/plugin.json", "gemini-extension.json"):
         manifest = json.loads((REPO / name).read_text(encoding="utf-8"))
         assert manifest["version"] == ver, "%s 版本 %s != %s" % (name, manifest["version"], ver)
@@ -166,7 +166,7 @@ def heading_anchors(text):
 
 
 def docs_check():
-    """文档链接与登记；公共仓库没有开发文档，因此只检查存在的文件。"""
+    """文档链接、登记与格式。"""
     def body(path):  # 代码块里的 # 与链接不是文档结构
         return re.sub(r"^( *)```.*?^\1```", "", path.read_text(encoding="utf-8"), flags=re.M | re.S)
 
@@ -187,7 +187,7 @@ def docs_check():
                 problems.append("%s: 链接不存在 %s" % (name, link))
             elif anchor and target.suffix == ".md" and anchor not in heading_anchors(body(target)):
                 problems.append("%s: 锚点不存在 %s" % (name, link))
-            internal = page.name == "DEVELOPMENT.md" or dev_docs in page.parents or name == "README.md"
+            internal = page.name == "DEVELOPMENT.md" or dev_docs in page.parents or page.name == "contributing.md"
             if SKILL in page.parents and target != SKILL and SKILL not in target.parents:
                 problems.append("%s: 技能单独安装时链接会失效 %s" % (name, link))
             if not internal and (target == REPO / "DEVELOPMENT.md" or target == dev_docs or dev_docs in target.parents):

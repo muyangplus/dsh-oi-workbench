@@ -1,0 +1,149 @@
+/**
+ * One-click verification of a problem: run every solution, then show which test
+ * cases each one fails and whether that matches the expectation.
+ *
+ * @module @muyangplus/algohone/client/verify
+ */
+import { useEffect, useState } from 'react'
+import type { ReactElement } from 'react'
+
+import type { ProblemEntry, RetestSettings, SavedCheck, SolutionKind, SolutionRole, VerifiedSolution, VerifyJob } from '../api/contract.js'
+import { fetchVerifyJobs } from './api.js'
+import { localTime, StaleNote } from './checks.js'
+import { PlayIcon } from './icons.js'
+import { Dot } from './layout.js'
+
+/** Pause between two reads of a running verification. */
+const POLL_MS = 1_000
+
+const ROLE_LABELS: Readonly<Record<SolutionRole, string>> = { std: '标程', brute: '暴力', wrong: '错解' }
+
+const KIND_LABELS: Readonly<Record<SolutionKind, string>> = { detail: '细节错误', idea: '思路错误', slow: '做法太慢', close: '慢一档' }
+
+/** Button, progress and latest result. The result is saved with the problem, so it survives a restart. */
+export function VerifySection(props: {
+  readonly problem: ProblemEntry
+  readonly checks: readonly SavedCheck[]
+  /** A run started from this panel is under way. */
+  readonly active: boolean
+  readonly disabled: boolean
+  readonly onStart: () => void
+  readonly retest: RetestSettings
+  readonly onRetest: (enabled: boolean) => void
+}): ReactElement {
+  const { name } = props.problem
+  const [job, setJob] = useState<VerifyJob | null>(null)
+  const active = props.active || job?.status === 'running'
+
+  useEffect(() => {
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = async (): Promise<void> => {
+      const result = await fetchVerifyJobs()
+      if (stopped) return
+      if (result.ok) setJob(result.value.find((entry) => entry.problem === name) ?? null)
+      if (active) timer = setTimeout(() => void read(), POLL_MS)
+    }
+    void read()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [name, active])
+
+  const saved = props.checks.find((entry) => entry.kind === 'verify')
+  // A run that ended without a report saved nothing, so its message is newer than the saved result.
+  const failed = job !== null && job.report === undefined && !(saved !== undefined && saved.finishedAt > (job.finishedAt ?? ''))
+  const record = failed ? undefined : saved
+  const latest = record ?? job
+  const report = active ? undefined : latest?.report
+  return (
+    <section className="aho-section">
+      <h3>一键验题</h3>
+      <div className="aho-row">
+        <button type="button" className="aho-btn" disabled={props.disabled || active} onClick={props.onStart}>
+          <PlayIcon size={13} />{active ? '正在验题' : latest === null ? '开始验题' : '重新验题'}
+        </button>
+        <span className="aho-hint" aria-live="polite">
+          {active
+            ? job?.status === 'running' && job.steps > 0 ? `第 ${job.step} 份，共 ${job.steps} 份：${job.message}` : '准备评测'
+            : latest === null ? '运行标程、暴力与全部错解，核对每份解法的预期结果。'
+              : `${latest.message}${latest.finishedAt === undefined ? '' : `（${localTime(latest.finishedAt)} 的结果）`}`}
+        </span>
+      </div>
+      <label className="aho-check" title="适用于这台电脑上的全部题目，下次验题与评测时生效">
+        <input type="checkbox" checked={props.retest.enabled} disabled={props.disabled || active} onChange={(event) => props.onRetest(event.target.checked)} />
+        超时不到 {props.retest.percent}% 时自动重测，最多 {props.retest.times} 次
+      </label>
+      {active ? null : <StaleNote check={record} />}
+      {report === undefined ? null : (
+        <>
+          {report.problems?.map((text) => <p key={text} className="aho-form-error">{text}</p>)}
+          {report.warnings.map((text) => <p key={text} className="aho-hint aho-warn">{text}</p>)}
+          {report.compile === undefined ? null : <p className="aho-hint">C++ 编译选项 {report.compile}，C++ 时限 {report.timeMs} ms。</p>}
+          {report.machine == null || report.warnings.some((text) => text.includes(report.machine!.message)) ? null : <p className="aho-hint">{report.machine.message}</p>}
+          {report.overscored === undefined || report.overscored.length === 0 ? null : (
+            <div className="aho-overscored">
+              <strong>得分过高的解法</strong>
+              <ul>
+                {report.overscored.map((entry) => (
+                  <li key={entry.source}>
+                    <b>{entry.source}</b> {entry.score} 分，上限 {entry.limit} 分（{entry.kind === null ? '没有标注类别' : KIND_LABELS[entry.kind]}）。{entry.stress.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <ul className="aho-verify">
+            {report.solutions.map((solution) => <SolutionResult key={solution.source} solution={solution} cases={report.cases} />)}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Score, or its range while cases are pending or skipped; same as `score_text` in `generator/solutions.py`. */
+function scoreText(solution: VerifiedSolution): string {
+  const { score, scoreMax } = solution
+  if (scoreMax == null || scoreMax === score) return `${score} 分`
+  return solution.pending?.length ? `${score} 到 ${scoreMax} 分` : `不超过 ${scoreMax} 分`
+}
+
+/** One solution: its summary, what is wrong with it, and one mark per test case. */
+function SolutionResult(props: { readonly solution: VerifiedSolution; readonly cases: readonly string[] }): ReactElement {
+  const { solution } = props
+  const passed = solution.problems.length === 0 && solution.settled !== false
+  return (
+    <li>
+      <div className="aho-verify-head">
+        <Dot tone={passed ? 'ok' : 'warn'} />
+        <strong>{solution.source}</strong>
+        <span>{ROLE_LABELS[solution.role]}</span>
+        {solution.kind == null ? null : <span>{KIND_LABELS[solution.kind]}</span>}
+        <span>预期 {solution.expect.join(' / ')}</span>
+        {solution.score === null ? null : <span>{scoreText(solution)}</span>}
+        {solution.maxMs === null ? null : <span>最慢 {Math.round(solution.maxMs)} ms{solution.convertedMs == null ? '' : `，换算约 ${Math.round(solution.convertedMs)} ms`}</span>}
+        {solution.timeMs === undefined || solution.timeFactor === undefined || solution.timeFactor === 1 ? null : <span>时限 {solution.timeMs} ms，C++ 的 {solution.timeFactor} 倍</span>}
+        <span className={passed ? 'aho-verify-state is-ok' : 'aho-verify-state is-warn'}>{passed ? '符合预期' : solution.problems.length === 0 ? '待复测' : '不符合预期'}</span>
+      </div>
+      {solution.keep == null ? null : <p className="aho-hint">允许满分，理由：{solution.keep}</p>}
+      {solution.problems.map((text) => <p key={text} className="aho-form-error">{text}</p>)}
+      {solution.warnings.map((text) => <p key={text} className="aho-hint aho-warn">{text}</p>)}
+      {solution.skipped?.length ? <p className="aho-hint">得分已有定论，其余 {solution.skipped.length} 个测试点没有运行。</p> : null}
+      <ol className="aho-verify-cases" aria-label={`${solution.source} 的各测试点结果`}>
+        {props.cases.map((file) => {
+          const result = solution.cases[file]
+          if (result === undefined) return null
+          const label = file.replace(/\.in$/, '')
+          const pending = solution.pending?.includes(file) === true
+          return (
+            <li key={file} className={`is-${result.verdict.toLowerCase()}`} title={`${file}：${pending ? '待复测，机器正忙时测得 ' : ''}${result.verdict}，${result.detail}`}>
+              {label}{result.verdict === 'AC' ? <span className="aho-sr">AC</span> : <b>{result.verdict}{pending ? '？' : ''}</b>}
+            </li>
+          )
+        })}
+      </ol>
+    </li>
+  )
+}

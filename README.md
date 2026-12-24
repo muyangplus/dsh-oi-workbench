@@ -90,7 +90,7 @@ npx @muyangplus/algohone panel
 
 ## 反馈与贡献
 
-遇到问题或有建议时，请到公共仓库[新建 issue](https://github.com/muyangplus/algohone/issues/new/choose)。
+遇到问题或有建议时，请[新建 issue](https://github.com/muyangplus/algohone/issues/new/choose)。
 需要附上哪些信息、怎样提交改动，见[反馈与贡献](docs/contributing.md)。
 
 ## 许可证

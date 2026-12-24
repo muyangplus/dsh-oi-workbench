@@ -1,25 +1,50 @@
-# 由开发仓库的 scripts/public-release.yml 同步而来，不要在公共仓库直接修改。
+# 只能手动运行：Actions → release → Run workflow。合并 PR 不会发布。
+# npm 的 trusted publishing 绑定了这个文件名，不要改名，也不要改成由其他工作流调用。
 name: release
 
 on:
-  push:
-    branches: [dev, main]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: beta 从 dev 发布测试版；stable 从 main 发布正式版
+        type: choice
+        options: [beta, stable]
+        default: beta
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the branch and version
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$CHANNEL" = stable ]; then WANTED=main; else WANTED=dev; fi
+          if [ "$GITHUB_REF" != "refs/heads/$WANTED" ]; then
+            echo "::error::$CHANNEL 只能从 $WANTED 分支发布，现在选择的是 $GITHUB_REF_NAME"
+            exit 1
+          fi
+          # 用 ls-remote 判断，网络出错时停止，而不是当作没有发布过。
+          TAG=$(git ls-remote --tags origin "refs/tags/v$VERSION")
+          if [ -n "$TAG" ]; then
+            echo "::error::v$VERSION 已经发布过，请先在 dev 上登记下一个版本号"
+            exit 1
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y g++
-      - run: python -m compileall skills
+      - run: python -m compileall -q skills
       - run: python skills/algohone/generator/build_all_reference.py
       - uses: actions/setup-node@v4
         with:
@@ -30,87 +55,63 @@ jobs:
   publish:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     outputs:
-      version: ${{ steps.published.outputs.version }}
+      version: ${{ steps.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           registry-url: https://registry.npmjs.org
-      - run: npm install --no-package-lock --legacy-peer-deps
       - name: Upgrade npm for OIDC trusted publishing
         run: npm install -g npm@11.5.1
+      - id: prepare
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$CHANNEL" = beta ]; then VERSION="$VERSION-beta.$(date -u +%Y%m%d%H%M%S)"; fi
+          node tools/prepare_publish.mjs "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Publish npm package
-        shell: bash
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
-          # 优先使用 NPM_TOKEN secret；没有时才回退 OIDC trusted publishing。
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
-            PROVENANCE=""
-          else
-            # 确保空 token 环境变量不干扰 OIDC
-            unset NPM_TOKEN NODE_AUTH_TOKEN 2>/dev/null || true
-            rm -f .npmrc "$HOME/.npmrc" "$RUNNER_TEMP/.npmrc" 2>/dev/null || true
-            PROVENANCE="--provenance"
-          fi
-          npm config get registry
-          if [ "${{ github.ref_name }}" = "dev" ]; then
-            BASE_VERSION=$(node -p "require('./package.json').version")
-            TIMESTAMP=$(date +%Y%m%d%H%M%S)
-            npm version "${BASE_VERSION}-beta.${TIMESTAMP}" --no-git-tag-version
-            npm publish --tag beta $PROVENANCE --access public || { echo '=== npm publish failed ==='; LOG=$(ls -t "$HOME/.npm/_logs"/*.log 2>/dev/null | head -1); echo "npm debug log: $LOG"; if [ -n "$LOG" ]; then cat "$LOG"; fi; exit 1; }
-          else
-            npm publish $PROVENANCE --access public || { echo '=== npm publish failed ==='; LOG=$(ls -t "$HOME/.npm/_logs"/*.log 2>/dev/null | head -1); echo "npm debug log: $LOG"; if [ -n "$LOG" ]; then cat "$LOG"; fi; exit 1; }
-          fi
-      - id: published
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-
-  # 测试版只保留一个 Release，标签固定为 beta；它是预发布，不影响 latest。
-  beta-release:
-    needs: publish
-    if: github.ref_name == 'dev'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: node tools/release_assets.mjs release-assets "$VERSION"
-        env:
-          VERSION: ${{ needs.publish.outputs.version }}
-      - name: Replace the beta release
-        env:
-          VERSION: ${{ needs.publish.outputs.version }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          node tools/release_notes.mjs "$VERSION" > release-notes.md
-          gh release delete beta --yes --cleanup-tag || true
-          gh release create beta release-assets/* --prerelease --latest=false --target "$GITHUB_SHA" --title "beta: v$VERSION" --notes-file release-notes.md
+          # setup-node 会写入空的 token，它会让 npm 不使用 OIDC。
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          rm -f "$HOME/.npmrc" "$RUNNER_TEMP/.npmrc"
+          unset NPM_CONFIG_USERCONFIG
+          if [ "$CHANNEL" = stable ]; then TAG=latest; else TAG=beta; fi
+          npm publish --tag "$TAG" --provenance --access public
 
   release:
     needs: publish
-    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
-      - id: package-version
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       # 以 GitHub 为更新来源的用户从这些附件更新；脚本会等待 npm 同步新版本。
-      - run: node tools/release_assets.mjs release-assets
-      # 说明取自更新日志。GitHub 自动生成的说明只列出发布用的 PR，看不出改了什么。
-      - run: node tools/release_notes.mjs > release-notes.md
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.package-version.outputs.version }}
-          body_path: release-notes.md
-          files: release-assets/*
-          fail_on_unmatched_files: true
+      - run: node tools/release_assets.mjs release-assets "$VERSION"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.publish.outputs.version }}
+      # 测试版只保留一个 Release，标签固定为 beta；它是预发布，不影响 latest。
+      - name: Create GitHub Release
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/release_notes.mjs "$VERSION" > release-notes.md
+          if [ "$CHANNEL" = stable ]; then
+            gh release create "v$VERSION" release-assets/* --latest --target "$GITHUB_SHA" --title "v$VERSION" --notes-file release-notes.md
+          else
+            gh release delete beta --yes --cleanup-tag || true
+            gh release create beta release-assets/* --prerelease --latest=false --target "$GITHUB_SHA" --title "beta: v$VERSION" --notes-file release-notes.md
+          fi
