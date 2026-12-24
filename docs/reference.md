@@ -1,25 +1,32 @@
 # 命令与工具参考
 
-本文列出 `oiwb` 命令、MCP 工具、环境变量、数据位置与脚本，供查阅。
+本文列出 `algohone` 命令、MCP 工具、环境变量、数据位置与脚本，供查阅。
 
-## `oiwb` 命令
+## `algohone` 命令
 
-没有全局安装时，用 `npx @muyangplus/oi-workbench` 代替 `oiwb`。
+没有全局安装时，用 `npx @muyangplus/algohone` 代替 `algohone`。
+`aho` 是 `algohone` 的缩写，全局安装后可用。旧命令 `oiwb` 仍可使用。三者功能相同。
 
 | 命令 | 作用 |
 |---|---|
-| `oiwb panel [--root <目录>] [--port <端口>] [--no-open]` | 打开管理面板 |
-| `oiwb mcp [--root <目录>]` | 运行 MCP 服务，由 agent 启动 |
-| `oiwb install --agent <名称>` | 接入 agent：安装技能并登记 MCP 服务，OpenCode 另外安装内置面板 |
-| `oiwb uninstall --agent <名称>` | 断开 agent |
-| `oiwb update [--project <目录>]` | 更新到最新版本，并显示更新日志 |
-| `oiwb config [<名称> <值>]` | 查看或修改[更新设置](#更新设置) |
-| `oiwb list [--project <目录>]` | 查看接入状态 |
-| `oiwb status [--root <目录>] [--json]` | 查看各题进度与下一步 |
-| `oiwb check <题目目录> [--json]` | 检查题目是否齐全 |
-| `oiwb judge <题目目录> [--source <源码>] [--json]` | 本地评测，默认评测 `std/std.cpp` |
-| `oiwb build <题目目录> [--target <OJ>] [--json]` | 打包，默认打包 Hydro 与 HOJ |
-| `oiwb --help`、`oiwb --version` | 查看用法与版本 |
+| `algohone panel [--root <目录>] [--port <端口>] [--no-open]` | 打开管理面板 |
+| `algohone mcp [--root <目录>]` | 运行 MCP 服务，由 agent 启动 |
+| `algohone install --agent <名称>` | 接入 agent：安装技能并登记 MCP 服务，OpenCode 另外安装内置面板 |
+| `algohone uninstall --agent <名称>` | 断开 agent |
+| `algohone update [--project <目录>]` | 更新到最新版本，并显示更新日志 |
+| `algohone config [<名称> <值>]` | 查看或修改[更新设置](#更新设置) |
+| `algohone list [--project <目录>]` | 查看接入状态 |
+| `algohone status [--root <目录>] [--json]` | 查看各题进度与下一步 |
+| `algohone check <题目目录> [--json]` | 检查题目是否齐全 |
+| `algohone judge <题目目录> [--source <源码>] [--json]` | 本地评测，默认评测 `std/std.cpp` |
+| `algohone build <题目目录> [--target <OJ>] [--json]` | 打包，默认打包 Hydro 与 HOJ |
+| `algohone import <题目包> [--root <目录>] [--json]` | [导入](authoring.md#导入已有题目) Hydro、HOJ 或 Polygon 题目包，每道题新建一个目录 |
+| `algohone pick <条件>… [--repeat] [--save <比赛标题>] [--root <目录>] [--json]` | [按条件选题](authoring.md#按条件选题)组卷，可以保存为比赛计划 |
+| `algohone similar <题目目录> [--json]` | 检查查重文字是否脱敏，列出查重网站，不联网，见[原题查重](authoring.md#原题查重) |
+| `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib 与 XeLaTeX，并给出修复方法 |
+| `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](authoring.md#模板预设) |
+| `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`contest` |
+| `algohone --help`、`algohone --version` | 查看用法与版本 |
 
 agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`，多个用逗号分隔，`all` 表示全部。
 
@@ -52,20 +59,27 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 | 工具 | 作用 |
 |---|---|
-| `oiwb_status` | 根目录、版本、题目与进度、比赛计划、OJ 档案 |
-| `oiwb_check` | 检查题目是否完整 |
-| `oiwb_judge` | 本地逐点评测，会编译并运行指定源码 |
-| `oiwb_verify` | 一键验题：运行标程、暴力与全部错解，核对每份解法的预期结果 |
-| `oiwb_validate` | 用题目的校验程序检查全部输入，并列出没有取到上下界的变量 |
-| `oiwb_stress` | 用随机小数据对拍，保存反例；会编译并运行题目中的程序 |
-| `oiwb_build` | 打包题目，默认生成 Hydro 与 HOJ 两种 |
-| `oiwb_contest_save` | 新建或覆盖比赛计划 |
-| `oiwb_contest_build` | 构建整场交付物 |
-| `oiwb_oj_test` | 测试 OJ 地址是否可达，不发送凭据 |
+| `algohone_status` | 根目录、版本、题目与进度、比赛计划、OJ 档案 |
+| `algohone_check` | 检查题目是否完整，题面、配置与数据是否一致，检查结果是否过期 |
+| `algohone_judge` | 本地逐点评测，会编译并运行指定源码 |
+| `algohone_verify` | 一键验题：运行标程、暴力与全部错解，核对每份解法的预期结果 |
+| `algohone_validate` | 用题目的校验程序检查全部输入，并列出没有取到上下界的变量 |
+| `algohone_stress` | 用随机小数据对拍，保存反例；会编译并运行题目中的程序 |
+| `algohone_generate` | 用生成器重造全部输入，再用标程生成答案；会编译并运行题目中的程序 |
+| `algohone_similar` | 检查查重文字是否脱敏，列出查重网站，不联网、不提交 |
+| `algohone_doctor` | 环境体检，给出修复方法，不安装任何东西 |
+| `algohone_build` | 打包题目，默认生成 Hydro 与 HOJ 两种 |
+| `algohone_import` | 把 Hydro、HOJ 或 Polygon 题目包转成题目目录，不覆盖已有目录 |
+| `algohone_preset` | 查看一套[模板预设](authoring.md#模板预设)与新题可用的知识点，不修改 |
+| `algohone_contest_pick` | 按题数、难度与知识点从已有题目中选题，不保存 |
+| `algohone_contest_save` | 新建或覆盖比赛计划 |
+| `algohone_contest_build` | 构建整场交付物 |
+| `algohone_contest_solutions` | 把整场各题的题解合并成一份 |
+| `algohone_oj_test` | 测试 OJ 地址是否可达，不发送凭据 |
 
-- `oiwb_status`、`oiwb_check`、`oiwb_judge` 与 `oiwb_build` 可以在对话中显示[交互卡片](panel.md#对话内卡片)，不支持卡片的客户端只收到文本结果。
-- DeepSeek Harness 中只有 `oiwb_status`，其余操作使用面板或脚本。
-- 没有发布工具，发布需要在面板中确认，或由你明确要求 agent 执行脚本。
+- `algohone_status`、`algohone_check`、`algohone_judge` 与 `algohone_build` 可以在对话中显示[交互卡片](panel.md#对话内卡片)，不支持卡片的客户端只收到文本结果。
+- DeepSeek Harness 中只有 `algohone_status`，其余操作使用面板或脚本。
+- 没有发布与更新线上题目的工具，这些操作需要在面板中确认，或由你明确要求 agent 执行脚本。
 - 根目录依次取自 `--root` 或 `OIWB_ROOT`、agent 声明的项目目录、当前目录。
 
 ## 环境变量
@@ -73,8 +87,8 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | 变量 | 作用 |
 |---|---|
 | `OIWB_ROOT` | 工作台根目录，等同 `--root` |
-| `OIWB_PYTHON` | `oiwb` 使用的 Python 解释器 |
-| `OIWB_HOME` | 系统数据目录，默认 `~/.oi-workbench`；已有 `~/.dsh-oi-workbench` 时沿用它 |
+| `OIWB_PYTHON` | `algohone` 使用的 Python 解释器 |
+| `OIWB_HOME` | 系统数据目录，默认 `~/.algohone`；已有旧版本的数据目录时沿用它 |
 | `OIWB_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
@@ -83,24 +97,32 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 | 位置 | 内容 |
 |---|---|
-| `~/.oi-workbench/oj.json` | OJ 连接档案，只记录凭据名 |
-| `~/.oi-workbench/contests.json` | 比赛计划 |
-| `~/.oi-workbench/update.json` | 更新设置 |
-| `~/.oi-workbench/cache/` | checker、interactor 与校验程序的编译缓存、最近一次检查更新的结果，可以随时删除 |
-| `~/.oi-workbench/kb/`、`reference/` | 自定义知识库与参考题 |
-| `~/.oi-workbench/app/` | 用户级接入使用的程序副本，更新时整体替换 |
+| `~/.algohone/oj.json` | OJ 连接档案，只记录凭据名 |
+| `~/.algohone/contests.json` | 比赛计划 |
+| `~/.algohone/analysis/` | 各比赛计划最近一次赛后分析的结果，不含选手信息 |
+| `~/.algohone/update.json` | 更新设置 |
+| `~/.algohone/cache/` | checker、interactor 与校验程序的编译缓存、最近一次检查更新的结果，可以随时删除 |
+| `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](authoring.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
+| `~/.algohone/topics.json` | [知识点](authoring.md#知识点与难度)的名称、别名与自己添加的知识点 |
+| `~/.algohone/kb/`、`reference/` | 自定义知识库与参考题 |
+| `~/.algohone/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 
-`OIWB_HOME` 会改变连接档案、比赛计划与程序副本的位置。
+`OIWB_HOME` 会改变连接档案、比赛计划、模板与程序副本的位置。
 
 ## 脚本
 
-脚本位于 `skills/oi-workbench/`，只依赖 Python 标准库。除 `check_problem.py` 外，均可加 `--help` 查看参数。
+脚本位于 `skills/algohone/`，只依赖 Python 标准库。除 `check_problem.py` 外，均可加 `--help` 查看参数。
 
 | 脚本 | 作用 |
 |---|---|
-| `tools/check_problem.py` | 检查题目目录是否完整 |
+| `tools/check_problem.py` | 检查题目目录是否完整，题面、配置与数据是否一致，检查结果是否过期 |
+| `generator/check_state.py` | 查看验题、数据校验与对拍的结果是否过期 |
+| `tools/doctor.py` | 环境体检 |
+| `generator/find_similar.py` | 检查查重文字是否脱敏 |
+| `generator/presets.py` | 查看模板预设与新题可用的知识点 |
 | `generator/local_judge.py` | 本地评测 |
 | `generator/verify_solutions.py` | 一键验题 |
+| `generator/make_data.py` | 重造全部测试数据，或只重算答案 |
 | `generator/validate_data.py` | 校验测试数据的格式与范围 |
 | `generator/stress_test.py` | 随机小数据对拍，保存反例 |
 | `generator/validate_spj.py` | 验证 checker 与 interactor |
@@ -109,15 +131,19 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/build_package.py`、`verify_package.py` | Hydro 题目包 |
 | `generator/build_hoj_package.py`、`verify_hoj_package.py` | HOJ 题目包 |
 | `generator/build_oj_package.py`、`verify_oj_package.py` | 其他六种 OJ 的题目包 |
+| `generator/import_package.py` | 导入 Hydro、HOJ 与 Polygon 题目包 |
 | `generator/package_samples.py` | 打包完整样例并更新题面引用 |
 | `generator/build_statement_pdf.py` | 整卷 PDF，需要 XeLaTeX |
 | `generator/export_lemon.py` | Lemon 评测数据 |
+| `generator/merge_solutions.py` | 按比赛顺序合并各题题解，PDF 需要 XeLaTeX |
 | `generator/build_contest.py`、`generate_contest.py` | 整场比赛 |
+| `generator/analyze_contest.py` | 赛后分析：平均分、得分分布、区分度与测试点通过率 |
 | `generator/story_card.py`、`story_continuity.py` | 故事卡与连续剧情检查 |
-| `hydro-bridge/publish_problem.py`、`publish_contest.py`、`manage_contest.py` | 管理 Hydro |
-| `hoj-bridge/publish_problem.py`、`publish_contest.py`、`manage_hoj.py` | 管理 HOJ |
+| `hydro-bridge/publish_problem.py`、`update_problem.py`、`publish_contest.py`、`manage_contest.py` | 管理 Hydro |
+| `hydro-bridge/fetch_results.py`、`hoj-bridge/fetch_results.py` | 取回比赛成绩与逐点结果 |
+| `hoj-bridge/publish_problem.py`、`update_problem.py`、`publish_contest.py`、`manage_hoj.py` | 管理 HOJ |
 | `syncoj-bridge/publish_problem.py` | 发布到 SyncOJ 的场次 |
 
-参数说明与示例见[生成器说明](../skills/oi-workbench/generator/README.md)、
-[Hydro 对接](../skills/oi-workbench/hydro-bridge/README.md)、[HOJ 对接](../skills/oi-workbench/hoj-bridge/README.md)与
-[SyncOJ 对接](../skills/oi-workbench/syncoj-bridge/README.md)。
+参数说明与示例见[生成器说明](../skills/algohone/generator/README.md)、
+[Hydro 对接](../skills/algohone/hydro-bridge/README.md)、[HOJ 对接](../skills/algohone/hoj-bridge/README.md)与
+[SyncOJ 对接](../skills/algohone/syncoj-bridge/README.md)。

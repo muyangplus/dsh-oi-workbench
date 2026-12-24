@@ -1,4 +1,6 @@
 import type { ReleaseNote, UpdateSettings } from './contract.js';
+/** Release 中说明最新版本的附件，由 `tools/release_assets.mjs` 生成。改名前的版本找的是 `update.tgz`，它们不认新包名的签名，所以不能同名。 */
+export declare const UPDATE_ASSET = "algohone-update.tgz";
 /** 可以用名字选择的 npm 源；`npm-config` 不指定源，由用户的 npm 配置决定。 */
 export declare const NPM_SOURCES: Record<string, {
     readonly label: string;

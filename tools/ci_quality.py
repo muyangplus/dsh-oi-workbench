@@ -28,7 +28,7 @@ from urllib.parse import unquote
 
 HERE = Path(__file__).resolve()
 REPO = HERE.parent.parent               # tools/ -> 仓库根
-SKILL = REPO / "skills" / "oi-workbench"
+SKILL = REPO / "skills" / "algohone"
 GEN = SKILL / "generator"
 sys.path.insert(0, str(GEN))
 

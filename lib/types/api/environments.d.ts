@@ -1,7 +1,7 @@
 import type { AgentId, EnvironmentEntry, EnvironmentScope } from './contract.js';
 /** 包根目录，从 `lib/api/environments.js` 推出。 */
 export declare const PACKAGE_ROOT: string;
-export declare const PACKAGE_NAME = "@muyangplus/oi-workbench";
+export declare const PACKAGE_NAME = "@muyangplus/algohone";
 /**
  * 默认的系统数据目录。改名前的目录只要还在就继续使用，已有的数据与 MCP 配置不需要搬动；
  * 技能文本按同一条规则告诉 agent 去哪里找用户内容。
@@ -71,12 +71,20 @@ export declare class EnvironmentManager {
     isAppCopy(): boolean;
     /** Claude Code 插件的完整名字，含它来自的市场。 */
     claudePluginId(): string;
+    /** Gemini CLI 扩展的名字；还没有更新过的扩展用旧名。 */
+    geminiExtension(): string;
     private target;
     /**
      * 启动 MCP 服务的命令。用户级指向本机的系统副本，离线可用；项目级配置会随仓库
      * 共享，不能含本机路径，因此用固定版本的 npx。
      */
     private launch;
+    /** MCP 服务是否直接运行当前安装位置的程序。 */
+    private isLinked;
+    /** 由旧版本写入、还没有换成新名的内容。 */
+    private legacyVersion;
+    /** 新名的内容写好后，移除旧名的那一份，避免 agent 看到两份同名功能。 */
+    private removeLegacy;
     private markerVersion;
     private skillStatus;
     private panelStatus;
@@ -86,8 +94,9 @@ export declare class EnvironmentManager {
     /** agent 自带的插件或扩展机制已安装的版本。 */
     private nativeVersion;
     private writeSkill;
-    /** 面板插件只负责显示，数据与操作都通过安装时记下的命令交给 `oiwb`。 */
+    /** 面板插件只负责显示，数据与操作都通过安装时记下的命令交给 `algohone`。 */
     private writePanel;
+    private fillPanel;
     /** 没有任何用户级环境再指向系统副本时把它一并移除；用户数据在同级其他目录，不受影响。 */
     private removeUnusedApp;
     private installApp;

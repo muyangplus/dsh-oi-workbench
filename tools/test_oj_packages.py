@@ -18,13 +18,15 @@ import xml.etree.ElementTree as ElementTree
 import zipfile
 from pathlib import Path
 
-GEN = Path(__file__).resolve().parent.parent / "skills" / "oi-workbench" / "generator"
+GEN = Path(__file__).resolve().parent.parent / "skills" / "algohone" / "generator"
 DEMO = GEN.parent / "examples" / "demo"
 sys.path.insert(0, str(GEN))
 
+import build_statement_pdf  # noqa: E402
 import markdown_html  # noqa: E402
 import oj_targets  # noqa: E402
 import verify_oj_package  # noqa: E402
+import yaml_lite  # noqa: E402
 
 STATEMENT = """# 求和
 
@@ -464,6 +466,20 @@ class PackageTest(unittest.TestCase):
             {"score": 59, "if": [1], "cases": self.cases(3, 5)},
         ])
 
+    def test_hydro_samples_do_not_replace_test_data(self):
+        """Hydro 把 data/sample/ 也写进测试数据，同名样例会覆盖测试点。"""
+        pdir, package = self.problem(), self.root / "sum.zip"
+        (pdir / "sample" / "1.in").write_text("5 5\n")
+        subprocess.run([sys.executable, str(GEN / "build_package.py"), str(pdir), "--out", str(package)], check=True, capture_output=True)
+        with zipfile.ZipFile(package) as archive:
+            self.assertEqual([archive.read(name) for name in ("testdata/1.in", "additional_file/1.in")], [b"1 1\n", b"5 5\n"])
+            self.assertFalse([name for name in archive.namelist() if name.startswith("data/sample/")])
+        verify = [sys.executable, str(GEN / "verify_package.py"), str(package)]
+        self.assertEqual(subprocess.run(verify, capture_output=True).returncode, 0)
+        with zipfile.ZipFile(package, "a") as archive:
+            archive.writestr("data/sample/1.in", "5 5\n")
+        self.assertNotEqual(subprocess.run(verify, capture_output=True).returncode, 0)
+
     def test_hydro_file_io_uses_filename(self):
         lines = self.hydro(self.problem(io={"type": "file", "input": "a.in", "output": "a.out"}))
         self.assertIn("filename: a", lines)
@@ -489,6 +505,31 @@ class PackageTest(unittest.TestCase):
         self.assertEqual([(c["score"], c["groupNum"]) for c in payload["samples"]],
                          [(21, 1), (20, 2), (59, 3), (59, 3), (59, 3)])
         self.assertEqual(payload["problem"]["ioScore"], 100)
+
+    def test_extra_statement_sections_reach_every_oj(self):
+        """题面模板可以增加小节，拆分题面的打包器不能把它们丢掉。"""
+        pdir = self.problem()
+        text = STATEMENT.replace("## 输入格式", "## 背景\n\nEXTRA-BEFORE\n\n## 输入格式", 1) + "\n## 命题人的话\n\nEXTRA-AFTER\n"
+        (pdir / "problem.md").write_text(text, encoding="utf-8")
+        problem = self.hoj(pdir)["problem"]
+        self.assertIn("EXTRA-BEFORE", problem["description"])
+        self.assertIn("EXTRA-AFTER", problem["hint"])
+        # SyncOJ、洛谷、UOJ 与 DMOJ 的包不含题面。
+        for target in ("hustoj", "qduoj", "domjudge"):
+            with self.subTest(target):
+                content = b"".join(self.build(pdir, target)[0].values()).decode("utf-8", "replace")
+                self.assertIn("EXTRA-BEFORE", content)
+                self.assertIn("EXTRA-AFTER", content)
+
+    def test_default_memory_is_the_same_everywhere(self):
+        pdir = self.problem()
+        spec = json.loads((pdir / "spec.json").read_text())
+        del spec["memory"]
+        (pdir / "spec.json").write_text(json.dumps(spec))
+        self.assertIn("256m", "".join(line for line in self.hydro(pdir) if "memory" in line))
+        self.assertEqual(self.hoj(pdir)["problem"]["memoryLimit"], 256)
+        self.assertEqual(self.lemon(pdir)[0][0]["testCases"][0]["memoryLimit"], 256)
+        self.assertEqual(build_statement_pdf.load_problem(str(pdir), None)["memory"], "256 MiB")
 
     def test_hoj_interactor_source(self):
         pdir = self.problem(judge={"type": "interactive", "interactor": "it.cpp"}, files={"data/it.cpp": INTERACTOR})
@@ -522,6 +563,53 @@ class PackageTest(unittest.TestCase):
             (pdir / "data" / name).write_text("int add(int, int);\n")
         task = self.lemon(pdir)[0][0]
         self.assertEqual((task["taskType"], task["grader"]), (2, "sum/__grader.cpp"))
+
+
+class YamlLite(unittest.TestCase):
+    def test_reads_exported_and_handwritten_files(self):
+        text = """# 注释
+pid: P1001
+title: 'it''s 题目'
+tag: &ref_0
+  - 图论
+  - "a\\tb"
+again: *ref_0
+empty:
+ratio: 1.5
+content: >-
+  第一行
+  接着
+
+  第二段
+code: |
+  if x:
+    # 不是注释
+  end
+subtasks:
+- score: 30
+  if: [1, 2]
+  cases:
+    - {input: 1.in, output: "1.out"}   # 行内
+    - input: 2.in
+      output: 2.out
+-   score: 70
+    type: min
+"""
+        self.assertEqual(yaml_lite.load(text), {
+            "pid": "P1001", "title": "it's 题目", "tag": ["图论", "a\tb"], "again": ["图论", "a\tb"], "empty": None, "ratio": 1.5,
+            "content": "第一行 接着\n第二段", "code": "if x:\n  # 不是注释\nend\n",
+            "subtasks": [
+                {"score": 30, "if": [1, 2], "cases": [{"input": "1.in", "output": "1.out"}, {"input": "2.in", "output": "2.out"}]},
+                {"score": 70, "type": "min"},
+            ],
+        })
+        self.assertIsNone(yaml_lite.load("# 只有注释\n"))
+
+    def test_rejects_what_it_cannot_read(self):
+        for text in ("a: 1\na: 2\n", "a: !!python/none x\n", "a: *b\n", "a: [1, 2\n", "a: 'x\n", "a:\n\tb: 1\n",
+                     "a: b: c\n", "a: 1\n---\nb: 2\n", "? a\n: b\n", "<<: x\n", "a: " + "[" * 99 + "\n"):
+            with self.subTest(text=text), self.assertRaises(yaml_lite.YamlError):
+                yaml_lite.load(text)
 
 
 if __name__ == "__main__":

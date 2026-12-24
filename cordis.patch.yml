@@ -1,7 +1,7 @@
-# Opt-in OI Workbench plugin row (DSH 0.1.5-rc.3+).
-# The node half (exports ".") registers the host API, the oi-workbench skill
-# provider, and the oiwb_status tool; the `dsh.client` declaration in
+# Opt-in AlgoHone plugin row (DSH 0.1.5-rc.3+).
+# The node half (exports ".") registers the host API, the algohone skill
+# provider, and the algohone_status tool; the `dsh.client` declaration in
 # package.json loads the browser half (exports "./client") into the Web GUI.
 - insert:
-    - id: oi-workbench
-      name: '@muyangplus/oi-workbench'
+    - id: algohone
+      name: '@muyangplus/algohone'

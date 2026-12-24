@@ -1,18 +1,18 @@
 /**
- * Claude Code 内置面板。只负责显示与按键，数据和操作都来自 `oiwb` 命令的 JSON 输出。
+ * Claude Code 内置面板。只负责显示与按键，数据和操作都来自 `algohone` 命令的 JSON 输出。
  *
  * 按键与命令的处理有时间上限（旧版本为 10 秒，等待命令也计入），所以启动操作后立即返回，结果靠重绘显示。
  * Claude Code 静态检查本文件：`$` 的调用要写全，传递 `$` 的函数要声明在顶层。
  */
 import { OIWB } from './cli.js'
 
-const PANE = 'oiwb'
+const PANE = 'algohone'
 const ACTIONS = [
   { kind: 'check', label: '检查', hotkey: 'c' },
   { kind: 'judge', label: '评测标程', hotkey: 'j' },
   { kind: 'build', label: '打包', hotkey: 'b' },
 ]
-/** 与 `oiwb` 中评测和打包的最长等待时间一致，也是 Claude Code 允许的上限。 */
+/** 与 `algohone` 中评测和打包的最长等待时间一致，也是 Claude Code 允许的上限。 */
 const ACTION_TIMEOUT_MS = 600_000
 /** 停靠在对话旁时的宽度。 */
 const COLUMNS = 44
@@ -29,7 +29,7 @@ const ROOMY_ROWS = 14
 /** 面板是否打开过。没打开时不在后台读取进度。 */
 let opened = false
 let loading = false
-/** `oiwb status --json` 的结果。 */
+/** `algohone status --json` 的结果。 */
 let status = null
 let statusError = ''
 /** 当前题目的 dir。 */
@@ -76,7 +76,7 @@ async function refresh($) {
   $.ui.invalidate('ui.render')
   try {
     const { exitCode, stdout, stderr } = await $.process.run(await command($, ['status', '--json']))
-    if (exitCode !== 0) throw new Error(lastLines(stderr, 3).join('\n') || `oiwb 退出码 ${exitCode}`)
+    if (exitCode !== 0) throw new Error(lastLines(stderr, 3).join('\n') || `algohone 退出码 ${exitCode}`)
     status = JSON.parse(stdout)
     statusError = ''
     if (!status.problems.some((problem) => problem.dir === selected)) {
@@ -100,7 +100,7 @@ async function runAction($, kind, dir) {
   try {
     const { exitCode, stdout, stderr } = await $.process.run(await command($, [kind, dir, '--json']), { timeoutMs: ACTION_TIMEOUT_MS })
     // 退出码 2 表示参数有误，此时没有 JSON 输出。
-    if (exitCode !== 0 && exitCode !== 1) throw new Error(lastLines(stderr, 3).join('\n') || `oiwb 退出码 ${exitCode}`)
+    if (exitCode !== 0 && exitCode !== 1) throw new Error(lastLines(stderr, 3).join('\n') || `algohone 退出码 ${exitCode}`)
     const outcome = JSON.parse(stdout)
     const lines = lastLines(shortenPaths(`${outcome.stdout}\n${outcome.stderr}`), OUTPUT_LINES)
     result = { dir, ok: outcome.ok, message: shortenPaths(outcome.message), lines }
@@ -136,19 +136,23 @@ async function openFull($) {
 const doneCount = (problem) => problem.stages.filter((stage) => stage.done).length
 const nextLabel = (problem) => problem.next ?? '完成'
 
+async function openPane($) {
+  opened = true
+  await $.ui.open({ id: PANE, title: '算砚', focus: true, columns: COLUMNS })
+  void refresh($)
+  return {}
+}
+
 export function register(on) {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    await $.command.register({ name: 'oiwb', description: '打开 OI 出题工作台面板', immediate: true })
+    await $.command.register({ name: 'algohone-panel', description: '打开算砚面板', immediate: true })
+    await $.command.register({ name: 'oiwb', description: '旧命令，已改为 /algohone-panel', immediate: true })
     return started
   })
 
-  on('command.run', { command: 'oiwb' }, async ($) => {
-    opened = true
-    await $.ui.open({ id: PANE, title: 'OI 工作台', focus: true, columns: COLUMNS })
-    void refresh($)
-    return {}
-  })
+  on('command.run', { command: 'algohone-panel' }, openPane)
+  on('command.run', { command: 'oiwb' }, openPane) // 旧命令
 
   // Claude 每完成一轮，题目文件都可能有变化。
   on('turn.complete', async ($, e, next) => {

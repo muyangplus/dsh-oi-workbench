@@ -3,7 +3,7 @@
  * OpenCode 内置面板：在会话侧栏显示题目进度与下一步，并提供检查、评测与打包。
  *
  * 这个文件由 OpenCode 直接加载，不经过编译，也不能引用本仓库的其他模块。数据与操作都通过
- * `oiwb` 命令取得，命令写在同目录的 `package.json` 里，由 `oiwb install` 生成。
+ * `algohone` 命令取得，命令写在同目录的 `package.json` 里，由 `algohone install` 生成。
  */
 import { type ChildProcess, spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { Plugin } from '@opencode/plugin/tui'
 import type { Context } from '@opencode/plugin/tui/plugin'
 import { createSignal, For, onMount, Show } from 'solid-js'
 
-/** `oiwb status --json` 的输出。 */
+/** `algohone status --json` 的输出。 */
 interface Status {
   readonly root: string
   readonly problems: readonly Problem[]
@@ -25,7 +25,7 @@ interface Problem {
   readonly next: string | null
 }
 
-/** `oiwb check|judge|build --json` 的输出。 */
+/** `algohone check|judge|build --json` 的输出。 */
 interface Outcome {
   readonly ok: boolean
   readonly message: string
@@ -36,8 +36,8 @@ interface Outcome {
 const ACTIONS = { check: '检查', judge: '评测', build: '打包' } as const
 type Action = keyof typeof ACTIONS
 
-const GROUP = 'OI 出题工作台'
-/** 侧栏里最多列出的题目数，其余在 `/oiwb` 菜单里选择。 */
+const GROUP = '算砚 AlgoHone'
+/** 侧栏里最多列出的题目数，其余在 `/algohone-panel` 菜单里选择。 */
 const LISTED = 6
 /** agent 连续调用工具时，两次读取进度的最短间隔。 */
 const REFRESH_MS = 2_000
@@ -125,7 +125,7 @@ class Workbench {
       do {
         this.stale = false
         const { code, stdout, stderr } = await this.run(['status', '--json'])
-        if (code !== 0) throw new Error(stderr.trim() || `oiwb 退出码 ${code}`)
+        if (code !== 0) throw new Error(stderr.trim() || `algohone 退出码 ${code}`)
         this.set.status(JSON.parse(stdout) as Status)
         this.set.error('')
       } while (this.stale && !this.closed)
@@ -146,7 +146,7 @@ class Workbench {
       const { code, stdout, stderr } = await this.run([action, problem.path, '--json'])
       // 参数错误时没有 JSON，只在标准错误里说明原因。
       outcome = code === 2 || stdout.trim() === ''
-        ? { ok: false, message: stderr.trim() || `oiwb 退出码 ${code}`, stdout: '', stderr: '' }
+        ? { ok: false, message: stderr.trim() || `algohone 退出码 ${code}`, stdout: '', stderr: '' }
         : JSON.parse(stdout) as Outcome
     } catch (error) {
       outcome = { ok: false, message: errorText(error), stdout: '', stderr: '' }
@@ -175,7 +175,7 @@ class Workbench {
       child.on('error', fail)
       child.on('close', (code) => {
         this.panelUrl = undefined
-        fail(new Error(output.trim() || `oiwb 退出码 ${code}`))
+        fail(new Error(output.trim() || `algohone 退出码 ${code}`))
       })
     })
   }
@@ -216,7 +216,7 @@ function progressBar({ stages }: Problem): string {
 }
 
 export default Plugin.define({
-  id: 'oi-workbench.panel',
+  id: 'algohone.panel',
   setup(context) {
     const benches = new Map<string, Workbench>()
     const benchOf = (root: string): Workbench => {
@@ -249,11 +249,11 @@ export default Plugin.define({
     context.keymap.layer(() => ({
       mode: 'global',
       commands: [
-        { id: 'oi-workbench.menu', title: '选择题目与操作', group: GROUP, palette: true, slash: { name: 'oiwb' }, run: () => ui.menu(active()) },
+        { id: 'algohone.menu', title: '选择题目与操作', group: GROUP, palette: true, slash: { name: 'algohone-panel', aliases: ['oiwb'] /* 旧命令 */ }, run: () => ui.menu(active()) },
         ...(Object.keys(ACTIONS) as Action[]).map((action) => ({
-          id: `oi-workbench.${action}`, title: `${ACTIONS[action]}当前题目`, group: GROUP, palette: true as const, enabled: hasProblems, run: () => ui.act(active(), action),
+          id: `algohone.${action}`, title: `${ACTIONS[action]}当前题目`, group: GROUP, palette: true as const, enabled: hasProblems, run: () => ui.act(active(), action),
         })),
-        { id: 'oi-workbench.panel', title: '打开完整面板', group: GROUP, palette: true, enabled: hasProblems, run: () => ui.panel(active()) },
+        { id: 'algohone.panel', title: '打开完整面板', group: GROUP, palette: true, enabled: hasProblems, run: () => ui.panel(active()) },
       ],
     }))
 
