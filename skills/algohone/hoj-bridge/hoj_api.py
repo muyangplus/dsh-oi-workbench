@@ -16,6 +16,7 @@ hoj_api.py —— HOJ（HimitZH/HOJ）REST 客户端。
     tid = oj.add_contest({...})
 """
 
+import base64
 import json
 import mimetypes
 import os
@@ -44,6 +45,7 @@ class HojClient:
         self.verify = verify
         self.auth_token = token or None
         self.me = None
+        self.identity = {}
         self.cookies = CookieJar()
         if not verify:
             # 仅用于自签名内网实例（用户需自行确认安全策略）
@@ -158,12 +160,32 @@ class HojClient:
 
     def login(self, username, password):
         """账号密码登录。HOJ 通过响应头 Authorization 下发 JWT，后续请求都要带上。"""
-        _, _, headers = self._request("POST", "api/admin/login",
-                                      json_body={"username": username, "password": password})
+        _, body, headers = self._request("POST", "api/admin/login",
+                                         json_body={"username": username, "password": password})
+        profile = body.get("data") if isinstance(body, dict) else None
+        if isinstance(profile, dict):
+            self.identity = {key: profile[key] for key in ("uid", "username") if profile.get(key)}
         token = {k.lower(): v for k, v in headers.items()}.get("authorization")
         if token:
             self.auth_token = token
         return self
+
+    def _identify(self):
+        """返回当前账号的 uid 与用户名。自检接口只给角色，uid 取自登录结果，用 JWT 登录时取自其中的 sub。"""
+        if not self.identity.get("uid") and self.auth_token:
+            try:
+                payload = self.auth_token.split(".")[1]
+                claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+                self.identity["uid"] = str(claims["sub"])
+            except (IndexError, KeyError, TypeError, ValueError):
+                return self.identity
+        if self.identity.get("uid") and not self.identity.get("username"):
+            try:
+                home = self._request_data("GET", "api/get-user-home-info", params={"uid": self.identity["uid"]})
+                self.identity["username"] = (home or {}).get("username")
+            except HojError:
+                pass  # 用户名只用来填写作者，取不到时由调用方使用 --user
+        return self.identity
 
     def login_with_token(self, attempts=3):
         """用已有 JWT 建立会话（不发送账号密码）。
@@ -178,7 +200,8 @@ class HojClient:
         last = None
         for i in range(max(1, attempts)):
             try:
-                self.me = self._request_data("GET", "api/get-user-auth-info")
+                info = self._request_data("GET", "api/get-user-auth-info")
+                self.me = {**self._identify(), **(info if isinstance(info, dict) else {})}
                 return self.me
             except HojError as e:
                 last = e

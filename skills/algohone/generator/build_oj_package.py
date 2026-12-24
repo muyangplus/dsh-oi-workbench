@@ -17,6 +17,7 @@ import os
 import sys
 
 import oj_targets
+import spec_support
 import verify_oj_package
 
 
@@ -50,7 +51,7 @@ def main():
         print("[ok] 可以生成 %s 题目包，%d 个测试点" % (target.label, count))
     else:
         out = args.out or "%s-%s.zip" % (os.path.basename(os.path.abspath(args.problem_dir[0])), args.target)
-        with open(out, "wb") as f:
+        with spec_support.replacing(out) as partial, open(partial, "wb") as f:
             f.write(content)
         print("[ok] 已生成 %s（%s，%d 个测试点）" % (out, target.label, count))
         print("     导入: %s" % target.usage)

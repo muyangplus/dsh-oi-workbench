@@ -56,36 +56,6 @@ def load_spec(pdir):
     return spec
 
 
-def parse_time_ms(value):
-    if isinstance(value, (int, float)):
-        return int(value)
-    s = str(value).strip().lower()
-    if s.endswith("ms"):
-        return int(float(s[:-2]))
-    if s.endswith("s"):
-        return int(float(s[:-1]) * 1000)
-    try:
-        return int(float(s))
-    except ValueError:
-        return 1000
-
-
-def parse_memory_mb(value):
-    if isinstance(value, (int, float)):
-        return int(value)
-    s = str(value).strip().lower()
-    if s.endswith("mb"):
-        return int(float(s[:-2]))
-    if s.endswith("m"):
-        return int(float(s[:-1]))
-    if s.endswith("k"):
-        return max(1, int(float(s[:-1]) / 1024))
-    try:
-        return int(float(s))
-    except ValueError:
-        return 256
-
-
 def sanitize(name):
     return re.sub(r"[^0-9A-Za-z_-]", "_", str(name))
 
@@ -418,7 +388,7 @@ def build_hoj_payload(spec, cases, pdir):
     desc, inp, out, notes = parse_problem_md(pdir)
     sample_dir = os.path.join(pdir, "sample")
     examples = build_examples_html(sample_dir, spec.get("examplesLimit", DEFAULT_EXAMPLES_LIMIT))
-    memory = parse_memory_mb(spec.get("memory", spec_support.DEFAULT_MEMORY))
+    memory = spec_support.parse_memory_mb(spec.get("memory", spec_support.DEFAULT_MEMORY))
     io_mode, io_in, io_out = spec_support.resolve_io(spec)
     file_io = {"input": io_in, "output": io_out} if io_mode == "file" else {}
     languages = spec.get("languages") or ["C++"]
@@ -434,9 +404,9 @@ def build_hoj_payload(spec, cases, pdir):
         "type": 1 if type_oi else 0,
         "judgeMode": judge_mode,
         "judgeCaseMode": jcm,
-        "timeLimit": parse_time_ms(spec.get("time", "1000ms")),
+        "timeLimit": spec_support.parse_time_ms(spec.get("time", "1000ms")),
         "memoryLimit": memory,
-        "stackLimit": int(spec.get("stackLimit", memory)),
+        "stackLimit": spec_support.parse_memory_mb(spec.get("stackLimit", memory)),
         "description": spec.get("description", desc),
         "input": spec.get("input", inp),
         "output": spec.get("output", out),
@@ -494,7 +464,7 @@ def build_hoj_payload(spec, cases, pdir):
 
 def validate_spec(spec, cases, data_dir):
     reason = spec_support.unsupported_reason(spec)
-    errors = [reason] if reason else []
+    errors = ([reason] if reason else []) + spec_support.limit_errors(spec)
     if not cases:
         errors.append("samples 为空：data/ 下没有可用测试数据")
     for c in cases:
@@ -565,7 +535,8 @@ def main():
 
     info = build_info(ordered, data_dir, payload["judgeMode"], payload["problem"]["judgeCaseMode"])
 
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
+    with spec_support.replacing(out_zip) as partial, \
+            zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         z.writestr(f"{base}.json", json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
         z.writestr(f"{base}/info", json.dumps(info, ensure_ascii=False, separators=(",", ":")))
         for root, _, files in os.walk(data_dir):

@@ -33,7 +33,7 @@ apple/
 ├── spec.json            # 题目配置，必需
 ├── problem.md           # 题面，必需
 ├── std/std.cpp          # 标程，必需
-├── data/                # 测试数据 1.in、1.out ……，checker 与 interactor 源码也放这里
+├── data/                # 测试数据 1.in、1.out ……，checker 与 interactor 源码放这里或 checker/
 ├── sample/              # 题面样例 1.in、1.out ……
 ├── solution/solution.md # 题解
 ├── brute.cpp            # 暴力解法，用于对拍
@@ -180,6 +180,8 @@ python <技能目录>/generator/stress_test.py apple --source wrong_int.cpp
 - `.oiwb/` 不会被 Git 提交，也不进入题目包，可以随时删除。
 
 ### 时限与内存
+
+`time` 可以写 `1000ms` 或 `1.5s`，`memory` 可以写 `256m` 或 `1g`，没有单位时分别按毫秒与 MB。无法识别的写法会报错，不会改用缺省值。
 
 时限以目标 OJ 的评测机为准，本机计时只作参考。本地评测同时检查内存限制，Windows 上除外。
 

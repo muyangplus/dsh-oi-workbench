@@ -106,7 +106,7 @@ def publish(args, start):
     print(f"[ok] 已创建比赛: {oj.base}/contest/{cid}  id={cid}")
     if not args.visible:
         print("[note] 比赛目前对选手隐藏，核对后请在 HOJ 后台打开可见")
-    print("[note] 私有题目在比赛中能否打开没有在真实 HOJ 上验证过，请用选手账号试一次")
+    print("[note] HOJ 会把加入比赛的题目改为「仅比赛」可见，原来公开的题目也不能再从题库打开。赛后要公开，请在 HOJ 后台修改")
 
 
 def main():

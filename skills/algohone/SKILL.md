@@ -157,6 +157,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
   （平铺 `1.in/1.out`、`2.in/2.out`、`3.in/3.out`，无大/小样例子目录、无 readme）
   放入 `additional_file/<英文题名>_samples.zip`（Hydro 导入为附加文件，不参与评测）；
   样例 3 及之后的大样例由生成器产出并满足对应档约束，答案由 std 生成并核验。
+  按题通过、没有部分分的题目不提供大样例，避免公开测试点；用户要求时用 `--big-points` 指定。
 - OJ 题面引用格式：`样例 3 及以后的样例见题目附件 [xxx_samples.zip](file://xxx_samples.zip)。其中样例 3 满足测试点 X, Y, Z 的约束。`
   HOJ 无 `file://` 附件机制：导入后需在 HOJ 后台把大样例放到可下载资源或说明中。
 
