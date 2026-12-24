@@ -1,4 +1,4 @@
-import type { ActionOutcome, PanelHost, ProblemEntry, ProblemStatement, PublishJob, VerifyJob, WorkbenchAction, WorkbenchState } from './contract.js';
+import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemStatement, PublishJob, SavedCheck, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
 import { type CredentialStore } from './credentials.js';
 import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
@@ -11,7 +11,7 @@ export interface WorkbenchServiceOptions {
     readonly rootDir: string;
     /** Directory holding `oj.json` / `contests.json`; defaults to {@link defaultHomeDir} (env `OIWB_HOME` wins). */
     readonly homeDir?: string;
-    /** Bundled skill resource directory; defaults to `<package>/skills/oi-workbench`. */
+    /** Bundled skill resource directory; defaults to `<package>/skills/algohone`. */
     readonly skillsDir?: string;
     /** Python executable used to run the bundled tool scripts. */
     readonly python?: string;
@@ -22,6 +22,8 @@ export interface WorkbenchServiceOptions {
     /** Where OJ credentials come from; defaults to the process environment. */
     readonly credentials?: CredentialStore;
 }
+/** Runtime JSON shapes tolerated from disk; anything else falls back to empty. */
+type JsonRecord = Record<string, unknown>;
 /**
  * Find a Python 3 command. Most Linux and macOS systems only have `python3`; on
  * Windows `python3` is often the Store placeholder.
@@ -53,6 +55,7 @@ export declare class WorkbenchService {
     readonly rootDir: string;
     /** Directory holding persisted OJ/contest configuration. */
     readonly homeDir: string;
+    private readonly presets;
     /** Bundled skill resource directory. */
     readonly skillsDir: string;
     /** Python executable used for the bundled tools. */
@@ -64,10 +67,13 @@ export declare class WorkbenchService {
     /** Self-update of this system; the host decides whether it runs in the background. */
     readonly updater: Updater;
     private readonly environments;
+    private readonly history;
     private readonly credentials;
     private job;
     /** Latest verification of each problem, by path relative to the root. */
     private readonly verifications;
+    /** Analyses started by this process, by contest plan id. */
+    private readonly analyses;
     constructor(options: WorkbenchServiceOptions);
     /**
      * Full panel snapshot: problems, OJ profiles, contests, and version facts.
@@ -90,6 +96,24 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} when the directory is not a problem or has no readable `problem.md`.
      */
     statement(dir: unknown): Promise<ProblemStatement>;
+    /**
+     * Saved results of the checks of one problem, and what changed since.
+     * @param dir - problem directory, absolute or relative to the root.
+     */
+    savedChecks(dir: unknown): Promise<readonly SavedCheck[]>;
+    /** The git repository of the workbench and what changed in each problem. */
+    git(): Promise<GitState>;
+    /**
+     * Saved versions of one problem, newest first.
+     * @param dir - problem directory, absolute or relative to the root.
+     */
+    gitVersions(dir: unknown): Promise<readonly GitVersion[]>;
+    /**
+     * What one version changed, or what is not saved yet.
+     * @param dir - problem directory, absolute or relative to the root.
+     * @param version - commit id; omitted for the unsaved changes.
+     */
+    gitDiff(dir: unknown, version?: string): Promise<GitDiff>;
     /** The running or most recent publication. */
     get publishJob(): PublishJob | null;
     /** The running or most recent verification of each problem. */
@@ -101,6 +125,9 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} for an unknown action or a malformed field.
      */
     act(action: WorkbenchAction): Promise<ActionOutcome>;
+    /** Save, restore or push versions; a refusal of git is an answer, not a crash. */
+    private gitAct;
+    private gitAnswer;
     /** Run `tools/check_problem.py` against one problem directory. */
     private check;
     /** Build the requested package zips next to the problem directory. */
@@ -111,11 +138,30 @@ export declare class WorkbenchService {
     private validate;
     /** Run `generator/stress_test.py`. A counterexample is a failure only for the reference solution. */
     private stress;
+    /** Run `generator/make_data.py`. The script leaves `data/` alone unless every step succeeds. */
+    private generate;
+    /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
+    private similar;
+    /** Run `tools/doctor.py`. It cannot report a missing Python itself, so that is handled here. */
+    private doctor;
+    /** A template preset with its texts and topics. @param id - omitted: the one in use. */
+    preset(id?: string): Promise<PresetDetail>;
+    /** Change the template presets or the topics. */
+    private changePresets;
+    private retagDirs;
+    /** Write the name of a topic over its aliases in the tags of some problems. @returns the end of a message. */
+    private retag;
     /** Run one heavy task, refusing a second one. No await before the assignment, so two requests cannot both start. */
     private runAlone;
     /** Run `generator/verify_solutions.py`, keeping its progress and report in {@link verifyJobs}. */
     private verify;
     private runVerification;
+    /**
+     * Run `generator/import_package.py`: every problem of the package becomes a new directory under the root.
+     * Existing directories are never replaced, and nothing in the package is executed.
+     * @param file - absolute path of the zip.
+     */
+    importPackage(file: string): Promise<ActionOutcome>;
     /** Reveal one directory in the platform file manager. */
     private open;
     /** Upsert one OJ connection profile (secrets are never persisted). */
@@ -135,6 +181,17 @@ export declare class WorkbenchService {
      * background job, because uploads can outlast one HTTP request.
      */
     private publish;
+    /** Keep where a problem was published, so that the panel can tell what is left to do. */
+    private remember;
+    /** Problem, connection and script arguments shared by publishing, comparing and updating one problem. */
+    private publishTarget;
+    /** Fetch a published problem and compare it with the local one. Nothing on the OJ changes. */
+    private ojCompare;
+    /**
+     * Overwrite a published problem. The script compares again first and stops
+     * when either side is no longer what the confirmed differences were based on.
+     */
+    private ojUpdate;
     /** List the contests of a SyncOJ server, so that the panel can offer them. */
     private syncojContests;
     /**
@@ -150,8 +207,19 @@ export declare class WorkbenchService {
     private startJob;
     /** Create a contest on an OJ from published problems. A dry run contacts nothing. */
     private contestPublish;
+    /** The running or most recent analysis of one contest plan; finished ones survive a restart. */
+    analysis(id: string): Promise<AnalysisJob | null>;
+    /** File name of a saved analysis: plan ids may hold any character. */
+    private analysisFile;
+    /** Analyze a score table, or the results read from an OJ, with `generator/analyze_contest.py`. */
+    private contestAnalyze;
+    private failAnalysis;
     /** Problem ids of a contest on the OJ, in contest order. */
     private contestPids;
+    /** Id of the template preset a contest uses. */
+    private presetOf;
+    /** The description shown on the OJ, from the template of the contest's preset. */
+    private contestDescription;
     /** Find one saved contest plan by id. */
     private requireContest;
     /** Run a publish script, updating {@link publishJob} from its `[step i/n]` lines. */
@@ -160,10 +228,14 @@ export declare class WorkbenchService {
     private runPublisher;
     /** Upsert one saved contest plan. */
     private contestSave;
+    /** Pick problems that meet the conditions of each group; the caller saves the plan. */
+    private contestPick;
     /** Delete one saved contest plan by id. */
     private contestDelete;
     /** Build every deliverable of one saved contest with `generator/build_contest.py`. */
     private contestBuild;
+    /** Merge the editorials of one saved contest with `generator/merge_solutions.py`. */
+    private contestSolutions;
     /** Connect or disconnect one agent environment. */
     private changeEnvironment;
     /** Check for, install, or configure updates of this system. */
@@ -282,4 +354,10 @@ export declare class WorkbenchService {
      */
     private writeJsonAtomic;
 }
+/** What an agent needs to know before it writes something new, as the status tools report it. */
+export declare function presetSummary({ id, name, rules, levels, texts }: PresetDetail): JsonRecord;
+/** Topics that new problems may use, one line per group with the difficulty after each name. */
+export declare function topicLines(topics: readonly Topic[]): string[];
+/** The text that would become public, what is wrong with it, and where to paste it once nothing is. */
+export declare function similarText({ ok, text, errors, warnings, sites }: SimilarReport): string;
 export {};

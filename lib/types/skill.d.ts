@@ -1,13 +1,13 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { type SkillProvider } from '@deepseek-ai/dsh-skill';
 /** Public skill id served by this plugin. */
-export declare const SKILL_NAME = "oi-workbench";
-/** Absolute path of the bundled `skills/oi-workbench` directory. */
+export declare const SKILL_NAME = "algohone";
+/** Absolute path of the bundled `skills/algohone` directory. */
 export declare const SKILL_DIRECTORY: string;
 /** Absolute path of the bundled `SKILL.md`. */
 export declare const SKILL_FILE: string;
 /**
- * Create the `oi-workbench` provider. `list()` re-reads the file so a changed
+ * Create the `algohone` provider. `list()` re-reads the file so a changed
  * `SKILL.md` is visible immediately.
  * @returns the provider object passed to `ctx.skills.registerProvider`.
  */

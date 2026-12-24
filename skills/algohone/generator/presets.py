@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+presets.py —— 读取模板预设：新内容按哪一套默认值与模板来写。
+
+    python generator/presets.py [--preset <id>] [--json]    显示正在使用的（或指定的）预设
+    python generator/presets.py --topics [--json]           列出它收录的知识点与难度
+
+只读取，不修改；切换、复制与修改在管理面板或用 algohone preset 完成。规则与 src/api/presets.ts 相同：
+
+  - 内置预设在技能目录的 presets/<id>/，只读；
+  - 用户的预设在数据目录：「我的预设」是 templates/，其余是 presets/<id>/。其中只有改过的项目，
+    没有的项目沿用 preset.json 的 base 指向的内置预设；
+  - 数据目录的 presets.json 记录正在使用哪一套，topics.json 记录改过或新增的知识点。
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUILTIN = ("noi", "xcpc")
+MINE = "mine"
+FILES = {"code": "solution.cpp", "editorial": "solution.md", "statement": "statement.md",
+         "requirements": "requirements.md", "contest": "contest.md"}
+LABELS = {"code": "代码模板", "editorial": "题解模板", "statement": "题面模板", "requirements": "出题要求", "contest": "比赛说明"}
+SCORING = {"points": "按测试点给分", "subtasks": "按子任务给分", "all": "全部通过才算通过，没有部分分"}
+IO = {"file": "文件读写", "standard": "标准输入输出"}
+
+
+def home_dir():
+    """数据目录，位置规则与系统一致。"""
+    home = os.environ.get("OIWB_HOME")
+    if home:
+        return home
+    user = os.path.expanduser("~")
+    legacy = [os.path.join(user, name) for name in (".dsh-oi-workbench", ".oi-workbench")]
+    return next((path for path in legacy if os.path.isdir(path)), os.path.join(user, ".algohone"))
+
+
+def read_text(path):
+    """文件内容；不存在或只有空白时为 None。"""
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        text = f.read().replace("\r\n", "\n")
+    return text if text.strip() else None
+
+
+def read_json(path, kind):
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            value = json.load(f)
+    except (OSError, ValueError):
+        return kind()
+    return value if isinstance(value, kind) else kind()
+
+
+def folder_of(preset_id):
+    if preset_id in BUILTIN:
+        return os.path.join(SKILL, "presets", preset_id)
+    return os.path.join(home_dir(), "templates") if preset_id == MINE else os.path.join(home_dir(), "presets", preset_id)
+
+
+def exists(preset_id):
+    return preset_id in BUILTIN or preset_id == MINE or (
+        re.fullmatch(r"[a-z0-9][a-z0-9-]*", preset_id or "") is not None
+        and os.path.isfile(os.path.join(folder_of(preset_id), "preset.json")))
+
+
+def current_id():
+    value = read_json(os.path.join(home_dir(), "presets.json"), dict).get("current")
+    return value if isinstance(value, str) and exists(value) else MINE
+
+
+class Preset:
+    def __init__(self, preset_id=None):
+        """preset_id 缺省为正在使用的预设；找不到时抛出 ValueError。"""
+        self.id = preset_id or current_id()
+        if not exists(self.id):
+            raise ValueError("没有这个模板预设：%s" % self.id)
+        own = read_json(os.path.join(folder_of(self.id), "preset.json"), dict)
+        self.base = self.id if self.id in BUILTIN else own.get("base") if own.get("base") in BUILTIN else "noi"
+        base = read_json(os.path.join(folder_of(self.base), "preset.json"), dict)
+        self.name = own.get("name") or "我的预设"
+        self.rules, self.cover = ({**base[key], **(own[key] if isinstance(own.get(key), dict) else {})} for key in ("rules", "cover"))
+        self.levels = own["levels"] if isinstance(own.get("levels"), list) else base["levels"]
+        self.changes = own["topics"] if isinstance(own.get("topics"), dict) else {}
+
+    def path(self, item):
+        """一项模板所在的文件；没有设置时为 None，只有代码模板会没有。"""
+        name = FILES[item]
+        paths = [os.path.join(folder_of(self.id), name), os.path.join(folder_of(self.base), name)]
+        if item != "code":
+            paths.append(os.path.join(SKILL, "templates", name))
+        return next((path for path in paths if read_text(path) is not None), None)
+
+    def text(self, item):
+        path = self.path(item)
+        return read_text(path) if path else None
+
+    def topics(self):
+        """收录的知识点：[{name, aliases, difficulty, group}]。"""
+        changed = self.changes.get("difficulty")
+        changed = changed if isinstance(changed, dict) else {}
+        excluded = self.changes.get("excluded")
+        excluded = excluded if isinstance(excluded, list) else []
+        return [{**{key: topic[key] for key in ("name", "aliases", "group")}, "difficulty": changed.get(topic["id"], topic["difficulty"])}
+                for topic in all_topics() if topic["id"] not in excluded]
+
+    def level_of(self, difficulty):
+        return next((level["name"] for level in self.levels if level["min"] <= difficulty <= level["max"]), None)
+
+
+def fold(name):
+    """比较知识点名称时忽略大小写与空白。"""
+    return re.sub(r"\s+", "", name).lower()
+
+
+def all_topics():
+    """全部知识点，已合并用户的改名、别名与新增。名称成为其他知识点别名的，视为已并入。"""
+    edits = {entry["id"]: entry for entry in read_json(os.path.join(home_dir(), "topics.json"), list)
+             if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    topics = []
+    for builtin in read_json(os.path.join(SKILL, "knowledge-base", "topics.json"), list):
+        topics.append({**builtin, **edits.pop(builtin["name"], {}), "id": builtin["name"]})
+    topics += [{"aliases": [], "group": "自己添加", **entry} for entry in edits.values() if "name" in entry and "difficulty" in entry]
+    aliases = {fold(alias) for topic in topics for alias in topic["aliases"]}
+    return [topic for topic in topics if fold(topic["name"]) not in aliases]
+
+
+def main():
+    parser = argparse.ArgumentParser(description="显示模板预设")
+    parser.add_argument("--preset", default=None, help="预设 id，缺省为正在使用的预设")
+    parser.add_argument("--topics", action="store_true", help="列出收录的知识点与难度")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    try:
+        preset = Preset(args.preset)
+    except ValueError as error:
+        sys.exit("[error] %s" % error)
+    if args.topics:
+        topics = preset.topics()
+        if args.json:
+            print(json.dumps(topics, ensure_ascii=False))
+            return
+        for group in dict.fromkeys(topic["group"] for topic in topics):
+            print("%s：%s" % (group, "、".join("%s %g" % (topic["name"], topic["difficulty"]) for topic in topics if topic["group"] == group)))
+        return
+    files = {item: preset.path(item) for item in FILES}
+    if args.json:
+        print(json.dumps({"id": preset.id, "name": preset.name, "base": preset.base, "rules": preset.rules,
+                          "cover": preset.cover, "levels": preset.levels, "files": files}, ensure_ascii=False))
+        return
+    print("模板预设：%s（%s）" % (preset.name, preset.id))
+    print("计分：%s" % SCORING[preset.rules["scoring"]])
+    print("读写：%s" % IO[preset.rules["io"]])
+    print("赛制：%s" % preset.rules["contest"])
+    print("难度等级：%s" % "，".join("%s %g–%g" % (level["name"], level["min"], level["max"]) for level in preset.levels))
+    for item, path in files.items():
+        print("%s：%s" % (LABELS[item], path or "没有设置"))
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    main()

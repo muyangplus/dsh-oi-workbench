@@ -1,0 +1,62 @@
+import type { Preset, PresetDetail, PresetItem, TemplateKind, Topic } from './contract.js';
+export declare const TEMPLATE_FILES: Readonly<Record<TemplateKind, string>>;
+export declare const TEMPLATE_KINDS: readonly TemplateKind[];
+/** What the contest description can be filled with. */
+export declare const CONTEST_FIELDS: readonly ["比赛名称", "题数", "赛制", "开始时间", "结束时间", "时长"];
+/** The request asks for something a preset cannot hold; the message is shown to the user. */
+export declare class PresetError extends Error {
+}
+/** Replace the tags in the text of a `spec.json`, leaving the rest as the user formatted it. */
+export declare function replaceTags(text: string, tags: readonly string[]): string;
+/** Fill in a contest description. */
+export declare function fillContest(text: string, values: Readonly<Record<typeof CONTEST_FIELDS[number], string>>): string;
+export declare class PresetStore {
+    private readonly homeDir;
+    private readonly skillsDir;
+    constructor(homeDir: string, skillsDir: string);
+    /** Id of the preset in use. */
+    current(): string;
+    exists(id: string): boolean;
+    /** The user's presets first, then the built-in ones. */
+    list(): Preset[];
+    /** @param id - omitted: the preset in use. */
+    detail(id?: string): PresetDetail;
+    /** Every topic, with the difficulty and the selection of one preset. */
+    topics(id?: string): Topic[];
+    use(id: string): Preset;
+    copy(id: string, name: unknown): Preset;
+    rename(id: string, name: unknown): Preset;
+    delete(id: string): Preset;
+    /** Change one item; `null` and blank text make it follow the built-in preset again. */
+    save(id: string, item: PresetItem, value: unknown): void;
+    /**
+     * Add a topic, or change one. The name and the aliases are shared by all presets; difficulty and selection belong to one.
+     * A renamed topic keeps its old name as an alias, so that problems with the old tag are still found.
+     */
+    saveTopic(presetId: string, change: {
+        readonly topic?: string;
+        readonly name: unknown;
+        readonly aliases: unknown;
+        readonly difficulty: unknown;
+        readonly included?: unknown;
+    }): Topic;
+    /** Make topics aliases of another one. */
+    mergeTopics(from: unknown, into: unknown): Topic;
+    /** Remove a topic the user added. */
+    deleteTopic(id: unknown): Topic;
+    private require;
+    private requireOwn;
+    private freeName;
+    private folder;
+    private file;
+    private saveFile;
+    private summary;
+    private builtinTemplate;
+    private builtinTopics;
+    private edits;
+    /** Replace the changes of some topics and drop those of others. */
+    private saveEdits;
+    /** Built-in topics with the user's changes, then the user's own; `difficulty` is the one before any preset. */
+    private allTopics;
+    private saveTopicChoice;
+}

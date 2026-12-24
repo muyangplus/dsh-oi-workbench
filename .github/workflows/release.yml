@@ -20,7 +20,7 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y g++
       - run: python -m compileall skills
-      - run: python skills/oi-workbench/generator/build_all_reference.py
+      - run: python skills/algohone/generator/build_all_reference.py
       - uses: actions/setup-node@v4
         with:
           node-version: 20

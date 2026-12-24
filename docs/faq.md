@@ -4,9 +4,9 @@
 
 ## 安装
 
-### DeepSeek Harness 侧边栏没有「OI 工作台」
+### DeepSeek Harness 侧边栏没有「算砚」
 
-先重启 DeepSeek Harness。仍然没有时，查看启动输出是否包含 `skipping profile bundle "@muyangplus/oi-workbench"`，
+先重启 DeepSeek Harness。仍然没有时，查看启动输出是否包含 `skipping profile bundle "@muyangplus/algohone"`，
 或安装时是否提示 `is incompatible with dsh`。有其中一种说明 DeepSeek Harness 的版本不在插件支持的范围内，请把两者都更新到最新版本。
 版本要求见[仓库首页](../README.md#运行环境)。
 
@@ -36,7 +36,9 @@ agent 是在用户主目录或磁盘根目录中启动的。请在存放题目�
 
 ### 提示找不到 Python 或 g++
 
-- `oiwb` 命令会依次尝试常见的 Python 命令名，也可以用 `OIWB_PYTHON` 指定解释器。
+先运行 `algohone doctor`，或在面板的「环境」页点击「开始体检」。它会逐项实际运行一次，并给出适合当前系统的修复方法。
+
+- `algohone` 命令会依次尝试常见的 Python 命令名，也可以用 `OIWB_PYTHON` 指定解释器。
 - DeepSeek Harness 插件会自动查找 `python3` 与 `python`，也可以在插件配置的 `python` 中指定。
 - g++ 需要自行安装，并能在终端中直接运行。
 

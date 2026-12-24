@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react';
-import type { ProblemEntry } from '../api/contract.js';
-import type { RunAction } from './panel.js';
-/** Button, progress and latest result. The host keeps the result, so it survives switching tabs. */
+import type { ProblemEntry, SavedCheck } from '../api/contract.js';
+/** Button, progress and latest result. The result is saved with the problem, so it survives a restart. */
 export declare function VerifySection(props: {
     readonly problem: ProblemEntry;
+    readonly checks: readonly SavedCheck[];
+    /** A run started from this panel is under way. */
+    readonly active: boolean;
     readonly disabled: boolean;
-    readonly run: RunAction;
+    readonly onStart: () => void;
 }): ReactElement;

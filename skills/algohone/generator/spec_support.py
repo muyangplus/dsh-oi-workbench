@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+spec_support.py —— spec.json 的 io / judge 解析共享工具（批次 2，v0.1.2）。
+
+统一约定（新字段，同时兼容旧字段）：
+    "io":    { "type": "standard" | "file", "input": "xxx.in", "output": "xxx.out" }
+    "judge": {
+        "type": "default" | "subtask" | "interactive" | "communication" | "grader" | "answer_only",
+        "mode": "traditional" | "subtask" | "acm",   # 计分语义
+        "spj": bool,
+        "checker": "spj.cpp",
+        "interactor": "interactor.cpp",
+        "grader": "grader.cpp",                      # type=grader：带 main 的源码，与选手的函数一起编译
+        "compare": "both" | "trailing_spaces" | "trailing_newlines" | "strict"
+    }
+
+compare 是没有 checker 时的比较方式：both（默认）忽略行末空白与文末空行，strict 逐字节比较，
+另外两种各忽略一项。只有本地评测与 SyncOJ 包按它评测，见 unsupported_reason。
+
+旧字段兼容：
+    "fileIO": {"input": "...", "output": "..."}         等效 io.type=file
+    "judge.type": "special"                             等效 spj=true（配合 checker）
+"""
+
+import os
+import re
+
+# 题目包的压缩级别。测试数据上比默认的 6 级快约三倍，体积只大约 2%。
+ZIP_LEVEL = 4
+
+# spec.json 没有写 memory 时的内存限制，各种题目包、评测与题面都用它。
+DEFAULT_MEMORY = "256m"
+
+COMPARE_MODES = ("both", "trailing_spaces", "trailing_newlines", "strict")
+
+
+def resolve_io(spec):
+    """返回 (mode, input_name, output_name)。mode ∈ standard|file。"""
+    io = spec.get("io") or {}
+    if isinstance(io, dict) and io.get("type") == "file":
+        return "file", io.get("input") or "problem.in", io.get("output") or "problem.out"
+    fio = spec.get("fileIO")
+    if isinstance(fio, dict) and (fio.get("input") or fio.get("output")):
+        return "file", fio.get("input") or "problem.in", fio.get("output") or "problem.out"
+    return "standard", None, None
+
+
+def resolve_judge(spec):
+    """返回归一化的 judge 字典：{type, mode, spj, checker, interactor, grader, compare}。"""
+    judge = spec.get("judge") or {}
+    if not isinstance(judge, dict):
+        judge = {}
+    judge = dict(judge)
+    jtype = judge.get("type") or "default"
+    if jtype == "special":
+        jtype = "default"
+        judge["spj"] = True
+    if jtype == "communication":
+        jtype = "interactive"          # 本地/打包按 interactive 处理
+    if jtype == "interactive":
+        judge["spj"] = True
+    spj = bool(judge.get("spj"))
+    return {
+        "type": jtype,
+        "mode": judge.get("mode"),
+        "spj": spj,
+        "checker": judge.get("checker"),
+        "interactor": judge.get("interactor"),
+        "grader": judge.get("grader"),
+        "compare": judge.get("compare") or "both",
+    }
+
+
+def grader_path(pdir, judge):
+    """函数交互题的 grader 源码；不是函数交互题或找不到时返回 None。
+
+    旧写法 type=interactive 只有 grader、没有 interactor 时也算函数交互题。
+    """
+    if judge["type"] != "grader" and (judge["type"] != "interactive" or judge["interactor"]):
+        return None
+    names = [judge["grader"]] if judge["grader"] else ["__grader.cpp", "grader.cpp"]
+    paths = [os.path.join(pdir, folder, name) for name in names for folder in ("data", "checker")]
+    return next((path for path in paths if os.path.isfile(path)), None)
+
+
+def unsupported_reason(spec):
+    """Hydro、HOJ 等包无法表达的评测设置；都能表达时返回 None。"""
+    judge = resolve_judge(spec)
+    if judge["type"] == "grader":
+        return "函数交互题（judge.type=grader）只能打包到 SyncOJ 与 LemonLime"
+    if judge["type"] == "answer_only":
+        return "提交答案题（judge.type=answer_only）只能打包到 SyncOJ"
+    if judge["compare"] != "both":
+        return "比较方式 judge.compare=%s 只能打包到 SyncOJ" % judge["compare"]
+    return None
+
+
+def resolve_mode(spec):
+    """返回计分模式：traditional | subtask | acm。"""
+    mode = (spec.get("judge") or {}).get("mode")
+    if mode in ("traditional", "subtask", "acm"):
+        return mode
+    if str(spec.get("type", "oi")).lower() in ("acm", "0", "false"):
+        return "acm"
+    if spec.get("subtasks"):
+        return "subtask"
+    return "traditional"
+
+
+def subtask_type(spec, subtask):
+    """subtask 的计分方式：min（全部通过才得分，缺省）| sum | max。"""
+    average = str(spec.get("judgeCaseMode") or "").lower() == "subtask_average"
+    return subtask.get("type") or ("sum" if average else "min")
+
+
+def case_points(spec, subtask):
+    """subtask 中每个测试点单独计分时的分值：求和时均分，除非测试点写明 score；其余为整组分值。"""
+    cases = subtask.get("cases") or []
+    total = int(subtask.get("score") or 0)
+    if subtask_type(spec, subtask) != "sum":
+        return [total] * len(cases)
+    base, rem = divmod(total, max(1, len(cases)))
+    return [int(case["score"]) if case.get("score") is not None else base + (1 if i < rem else 0)
+            for i, case in enumerate(cases)]
+
+
+def letter(index):
+    """比赛中第 index 道题的题号：A、B、……、Z、AA。"""
+    name, index = "", index + 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        name = chr(65 + rest) + name
+    return name
+
+
+def file_stem(name):
+    """把比赛名变成各系统都能用的文件名；只影响文件名，标题照原样显示。"""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .") or "contest"

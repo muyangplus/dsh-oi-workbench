@@ -4,7 +4,7 @@
  * 卡片只依赖文本，因此不支持卡片的客户端收到的结果与之前完全相同。
  * 本模块同时打包进浏览器，不能引用 Node 与第三方库。
  *
- * @module @muyangplus/oi-workbench/card-report
+ * @module @muyangplus/algohone/card-report
  */
 /** 一道题的进度，由 `progressLine` 的一行文本还原。 */
 export interface CardProgress {
