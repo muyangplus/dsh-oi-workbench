@@ -1,7 +1,7 @@
 # 管理面板规范
 
 > 适用：DeepSeek Harness >= 0.1.5-rc.3 的 Web GUI，以及 `algohone panel` 启动的独立面板，两者是同一个面板。
-> 面板是外壳，能力全部来自本技能目录下的 `generator/`、`tools/`、`hydro-bridge/`、`hoj-bridge/` 与 `syncoj-bridge/` 脚本。
+> 面板是外壳，能力全部来自本技能目录下的 `generator/`、`tools/`、`hydro-bridge/`、`hoj-bridge/`、`syncoj-bridge/` 与 `oj-bridge/` 脚本。
 
 ## 1. 入口与结构
 
@@ -32,7 +32,7 @@
 |---|---|
 | `hasProblemMd` | 存在 `problem.md` |
 | `hasSolution` | 存在 `solution/solution.md` |
-| `hasStd` | 存在 `std/std.cpp` |
+| `hasStd` | 存在 `std/std.cpp` 或其他语言的 `std/std.*` |
 | `hasSpec` | 存在 `spec.json`（每道发现的题都有） |
 | `caseCount` | `spec.cases` 声明的测试点数，缺失为 0 |
 | `hasData` | `data/` 下至少有一个 `.in` |
@@ -104,19 +104,20 @@
 
 | kind | 参数 | 行为 | 等价命令 |
 |---|---|---|---|
-| `check` | `dir` | 检查完整性、题面与配置及数据的一致性、检查结果是否过期 | `python tools/check_problem.py <dir>` |
+| `check` | `dir` | 检查完整性、题面与配置及数据的一致性、检查结果是否过期，以及根目录中有没有英文名相同的题目 | `python tools/check_problem.py <dir> --root <根目录>` |
 | `build` | `dir`、`target`：`both`（Hydro 与 HOJ）或单个 OJ | 打题目包 | `python generator/build_package.py` / `build_hoj_package.py` / `build_oj_package.py --target <OJ>` |
 | `judge` | `dir`、`source`、`timeLimitMs`（省略时用 `spec.json` 的 `time`） | 本地逐点评测 | `python generator/local_judge.py <dir> --source <source> --time <ms>` |
-| `verify` | `dir` | 运行全部解法并核对预期结果，同一时间只进行一次，进度用 §3.5 查询 | `python generator/verify_solutions.py <dir>` |
+| `verify` | `dir` | 运行全部解法，核对预期结果与得分上限，为得分过高的错解寻找反例，同一时间只进行一次，进度用 §3.5 查询 | `python generator/verify_solutions.py <dir>` |
 | `validate` | `dir` | 用题目的 `validator.cpp` 校验全部输入；没有校验程序时只提示 | `python generator/validate_data.py <dir>` |
 | `stress` | `dir`、`source`（省略时为标程）、`rounds`（省略时为 10000） | 随机小数据对拍，反例保存到 `stress/`；被测程序不是标程时，找到反例也算成功 | `python generator/stress_test.py <dir> [--source <source>] [--rounds <n>]` |
 | `generate` | `dir`、`answersOnly`（缺省为假） | 用生成器重造全部输入并用标程生成答案；有变化的旧文件备份到 `data-backup/`，失败时不改动 `data/` | `python generator/make_data.py <dir> [--answers]` |
 | `similar` | `dir`、`text`（省略时读取已有的 `similar.txt`） | 保存并检查查重文字是否脱敏，结果在 `similar`。不联网，由使用者自己提交 | `python generator/find_similar.py <dir>` |
-| `review` | `dir`，以及 `items`（审查项的数组）或 `report`（审查报告），两者都省略时读取上次的结果 | 取得审查要求、保存或读取审查结果，结果在 `review`。不改动题目 | `python generator/review_problem.py <dir>` |
+| `review` | `dir`，以及 `items`（审查项的数组）或 `report`（审查报告），两者都省略时读取上次的结果 | 取得审查要求、保存或读取审查结果，结果在 `review`。`items` 含 `blind` 时把题面导出到临时目录，位置在 `command.stdout`。不改动题目 | `python generator/review_problem.py <dir>` |
 | `doctor` | 无 | 实际运行出题需要的程序，列出不能用的项与修复方法 | `python tools/doctor.py` |
+| `statement-save` | `dir`、`hide`、`misleading` | 选择题面显示哪些部分、样例解释是否误导向，写进 `spec.json` 的 `statement`，不改 `problem.md` | 无 |
 | `preset-use`、`preset-delete` | `id` | 切换正在使用的预设；删除自建的预设，用过它的比赛改为跟随正在使用的预设 | `algohone preset use/delete <预设>` |
 | `preset-copy`、`preset-rename` | `id`、`name` | 复制或改名。内置预设只能复制 | `algohone preset copy/rename <预设> <名称>` |
-| `preset-save` | `id`、`item`、`value` | 修改一项，`value` 为 `null` 或空白时恢复默认。`item` 是 `rules`、`cover`、`levels` 或文字模板 `code`、`editorial`、`statement`、`requirements`、`contest`。代码模板按 C++14 检查能否编译，不通过也会保存。各项的用法见 `specs/user-content.md` §5 | `algohone template <模板> <文件 或 none>` |
+| `preset-save` | `id`、`item`、`value` | 修改一项，`value` 为 `null` 或空白时恢复默认。`item` 是 `rules`、`parts`、`cover`、`levels` 或文字模板 `code`、`editorial`、`statement`、`requirements`、`misleading`、`contest`。`rules` 中没有给出的字段保持不变。代码模板按预设的 C++ 标准检查能否编译，不通过也会保存。各项的用法见 `specs/user-content.md` §5 | `algohone template <模板> <文件 或 none>` |
 | `topic-save` | `preset`、`topic`（省略时新增）、`name`、`aliases`、`difficulty`、`included`、`retag` | 修改知识点。名称与别名对所有预设生效，难度与是否收录只对 `preset` 生效；改名后旧名成为别名。`retag` 是要一起改标签的题目目录 | 无 |
 | `topic-merge` | `from`、`into`、`retag` | 把几个知识点并入一个，原来的名称都成为别名 | 无 |
 | `topic-delete` | `topic` | 删除自己添加的知识点，题目标签不变 | 无 |
@@ -128,7 +129,7 @@
 | `oj-login` | `id` | 用凭据登录并确认权限，不改动 OJ | `publish_problem.py --check-login` |
 | `oj-credential-set` | `id`、`value` | 保存该档案引用的凭据，见 §4 | 设置同名环境变量 |
 | `oj-credential-clear` | `id` | 清除已保存的凭据 | 无 |
-| `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
+| `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun`、`overwrite` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。`overwrite` 只用于 DOMjudge、QDUOJ 与 UOJ，表示覆盖编号为 `pid` 的题目。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
 | `oj-compare` | `dir`、`profileId`、`pid` | 检查题目后取回 Hydro 或 HOJ 上的同一道题并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
 | `oj-update` | `dir`、`profileId`、`pid`、`expect`、`deleteExtra` | 用本地内容更新线上题目。`expect` 是 `comparison.fingerprint`，线上或本地有变化时拒绝更新；更新前备份到 `backups/`。在后台进行，用 §3.3 查询 | `update_problem.py --problem-dir <dir> --apply --expect <确认码> [--delete-extra]` |
 | `syncoj-contests` | `id` | 列出访问令牌可用的未归档场次，结果在 `contests` | `syncoj-bridge/publish_problem.py --list-contests` |
@@ -195,11 +196,11 @@
 
 ## 4. OJ 连接档案
 
-- 档案字段：`id`、`kind`（`hydro`、`hoj` 或 `syncoj`）、`name`、`base`、`user`、`credentialEnv`。
+- 档案字段：`id`、`kind`（`hydro`、`hoj`、`syncoj`、`domjudge`、`qduoj` 或 `uoj`）、`name`、`base`、`user`、`credentialEnv`。
 - `credentialEnv` 是**凭据名**，与环境变量同名（例如 `HYDRO_PASSWORD`、`HOJ_TOKEN`），不是密码本身。
-  填了 `user` 时凭据是密码；没填时 Hydro 为 Cookie，HOJ 为 Token。SyncOJ 只用访问令牌，`user` 总是空。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
+  填了 `user` 时凭据是密码；没填时 Hydro 为 Cookie，HOJ 为 Token。SyncOJ 只用访问令牌，`user` 总是空。DOMjudge、QDUOJ 与 UOJ 必须填 `user`，凭据是密码。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
 - 在 DSH 中，凭据由它的凭据服务保存与读取。独立面板读取环境变量，在面板里填写的值只留在进程内存中。
-  面板只能写入以 `HYDRO_`、`HOJ_`、`SYNCOJ_`、`OIWB_` 开头的凭据名，避免覆盖模型密钥等无关凭据。
+  面板只能写入以 `HYDRO_`、`HOJ_`、`SYNCOJ_`、`DOMJUDGE_`、`QDUOJ_`、`UOJ_`、`OIWB_` 开头的凭据名，避免覆盖模型密钥等无关凭据。
 - 连接测试只对档案的 `base` 做 HTTP 可达性探测并回显状态码与耗时，**不发送凭据**；登录检查才会使用凭据。
 - 凭据只经环境变量传给发布脚本，不出现在命令行、状态与日志中。
 
@@ -232,7 +233,7 @@
 - [ ] 总览显示 root、插件版本、题目数与整体进度；skill 未注册时有提示。
 - [ ] 至少一道题出现在题目页，检查与构建返回可读日志。
 - [ ] 本地评测按指定时限跑通 std，输出逐点结果。
-- [ ] 一键验题显示每份解法的逐点结果，不符合预期的解法标出原因。
+- [ ] 一键验题显示每份解法的逐点结果与换算用时，不符合预期的解法标出原因，得分过高的解法单独列出。
 - [ ] 保存 Hydro/HOJ 档案后刷新可见；连接测试对不可达实例给出可读原因（HTTP 状态码或网络错误）。
 - [ ] 填写凭据后登录检查通过；发布先预演、再确认，进度逐步更新，题目在 OJ 上可见且默认隐藏。
 - [ ] 比赛计划可保存，一键构建产物与 `build_contest.py` 一致。

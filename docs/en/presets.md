@@ -1,0 +1,67 @@
+# Template presets and topics
+
+This page explains how template presets set the defaults for new problems and contests, and how to manage topics and difficulty.
+
+## Template presets
+
+A preset contains the scoring method, templates, and authoring requirements. It only affects new problems and contests. Switching or editing a preset never changes existing problems.
+
+Two presets are built in. They are read-only, so copy one to change it:
+
+| | NOI | XCPC |
+|---|---|---|
+| Scoring | Per test, with partial scores | Only if all tests pass |
+| Contest rule | `oi` | `acm` |
+| I/O | Files | Standard input and output |
+| C++ options | C++14, `-O2` | C++20, `-O2` |
+| Time limit of other languages | Java, Kotlin, and Python get 2 times the C++ limit | Same as C++ |
+| Statement | Test table, special properties, and large samples | Overall data ranges only, no large samples |
+| Editorial | Seven sections | No partial-score section |
+| Cover | File names, limits, and tests | Problem number, title, and limits |
+
+There is also "My preset" (我的预设), which is based on NOI and is used by default. In the Templates (模板) tab of the panel you can switch, copy, rename, and delete presets, and edit the items below.
+Items you have not changed follow the built-in preset that the copy came from:
+
+| Item | Purpose |
+|---|---|
+| Rules and judging (赛制与评测) | Scoring, I/O, C++ standard, optimization level, and time factors for new problems, and the contest rule selected by default when publishing a contest |
+| Parts of the statement (题面包含的部分) | Whether new problems have a background, sample explanations, large samples, the test table, time and memory limits, and notes and hints, and whether sample explanations are [misleading](authoring.md#misleading-sample-explanations) |
+| Code template (代码模板) | The skeleton for new C++ code written by the agent: model, brute-force, and wrong solutions, and code in editorials. Your headers, macros, and habits are kept |
+| Editorial template (题解模板) | Sections, order, and fixed text of editorials. The notes in `{{ }}` are replaced with content |
+| Statement template (题面模板) | Fixed text and extra sections of statements. The description (题目描述), input format (输入格式), output format (输出格式), and data ranges (数据范围) cannot be removed |
+| Authoring requirements (出题要求) | Requirements that the agent must read first and that take priority over the built-in standards, such as the number of tests, how you group them, and the default time limit |
+| Misleading prompt (误导向提示词) | How the agent writes sample explanations when misleading ones are turned on |
+| Cover and notices (封面与注意事项) | Subtitle, level, and notices on the first page of the contest PDF |
+| Contest description (比赛说明) | The description used when creating a contest on a judge. You can use `{{比赛名称}}` (contest name), `{{开始时间}}` (start time), and others |
+| Topics and difficulty (知识点与难度) | See the [next section](#topics-and-difficulty) |
+
+A contest can use a different preset, chosen in its contest plan. This only affects its cover, description, default rule, and new problems set for it.
+If the selected problems have partial scores but the preset scores only when all tests pass, the panel reminds you and does not change the problems.
+
+On the command line, `algohone template` edits the preset in use:
+
+```bash
+algohone preset                               # list all presets, * marks the one in use
+algohone preset copy xcpc campus              # copy a preset
+algohone preset use campus                    # switch
+algohone template code my-template.cpp        # set the code template
+algohone template requirements my-rules.md    # set the authoring requirements
+algohone template code none                   # restore the default
+```
+
+- The C++ standard can be 14, 17, 20, 23, or 26, and the optimization level can be `-O0` to `-O3`. If your g++ does not support the chosen standard, you are told after saving.
+  They are written to the [`spec.json`](spec.md#compiler-options) of new problems and can be changed for each problem.
+- When you save a code template, it is compiled with the preset's C++ standard. It is saved even if compilation fails, and the errors are shown.
+- Validators, checkers, interactors, and data generators do not use the code template.
+- If the code template conflicts with the problem, the agent changes only the conflicting part. For example, if the template has `#define int long long`, a wrong solution meant to show overflow leaves that line out.
+- Presets do not affect the correctness checks for data, answers, and model solutions, or the dry run and confirmation before publishing.
+
+## Topics and difficulty
+
+Open Topics and difficulty (知识点与难度) of a preset in the Templates (模板) tab to add, rename, merge, or disable topics, give them aliases, and adjust their difficulty.
+
+- Names and aliases are shared by all presets. After a rename or merge, the old name becomes an alias, so picking problems by either name works.
+- Difficulty, whether a topic can be used for new problems, and the names and ranges of difficulty levels are separate for each preset.
+- When you rename or merge a topic, the problems that use it are listed, and the ones you tick have their tags changed too. If a published problem's tags change, you are reminded to update the judge.
+- A disabled topic cannot be used for new problems. Tags of existing problems stay the same, and you can still pick problems by it.
+- The difficulty of a problem is always the number from 1 to 10 in `spec.json`, and adjusting a topic's difficulty does not change it. A level is only a name for a range of numbers, so picking problems uses the new range as soon as you change it.

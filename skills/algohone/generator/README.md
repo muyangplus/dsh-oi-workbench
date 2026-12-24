@@ -18,11 +18,14 @@ python generator/verify_hoj_package.py P01-hoj.zip
 python generator/build_oj_package.py examples/demo --target luogu --out P01-luogu.zip
 python generator/verify_oj_package.py P01-luogu.zip --target luogu
 
-# 本地评测（C++ 固定 -O2 -std=c++14 -static）
-python generator/local_judge.py examples/demo --source std/std.cpp
+# 本地评测（C++ 按 spec.json 的 compile.cpp 编译，其他语言见 languages.py），不写 --source 时评测标程
+python generator/local_judge.py examples/demo
 
 # 一键验题：运行标程、暴力解法与全部错误解法，核对 spec.json 中的预期结果
 python generator/verify_solutions.py examples/demo
+
+# 批量检查：对整个题库校验、验题、对拍与检查题目，可以中断后继续
+python generator/batch_check.py <题库目录>
 
 # 原题查重：检查 similar.txt 是否脱敏，列出查重网站，不联网
 python generator/find_similar.py examples/demo
@@ -135,6 +138,8 @@ P01-hoj.zip
 | `dmoj` | `<编号>/init.yml` + `data.zip` | 需手动填写 | 分值、捆绑与依赖 | 有 | 有 |
 
 - 数据按评测顺序重新编号，从 `1.in` 开始。
+- 除 SyncOJ 外都不能写编译选项与各语言的时限，与缺省不同或题目写了 `timeFactors` 时给出提示。
+  Hydro 写入 `time_limit_rate`；HOJ 的 `languages` 加上对应的 C++ 版本，倍数固定为 2。
 - 求和型 subtask 拆成单个测试点；`max` 型不支持；ACM 模式按全部通过得 100 分处理。
 - 除 SyncOJ 外都只支持标准输入输出，`io.type=file` 的题目会报错。
 - 会改变评测结果的差异报 `[error]` 且不生成文件；其余差异以 `[note]` 列出，需要在导入后处理。
@@ -160,13 +165,13 @@ P01-hoj.zip
 
 - 只有包里用到 0.5.0 的功能时才写格式版本 2，其余写版本 1。低于 0.5.0 的 SyncOJ 会拒绝整个版本 2 的包。
 - 题目标识是选手的目录与源文件名：文件读写题取输入文件的主名，其余取题目目录名，不合规时取 `pid`。
-- `compile.cpp` 会写成该题的编译参数，不写时使用 SyncOJ 的默认参数 `-O2 -std=c++14`。
+- `compile.cpp` 会写成该题的编译参数，其中标准与优化级别以外的参数只有 SyncOJ 使用。不写时使用 SyncOJ 的默认参数 `-O2 -std=c++14`。
 - 题面、样例、附件、subtask 依赖与 `stackLimit` 没有对应的位置，不会写入。
 - `judge.type=grader` 与 `answer_only`、非默认的 `judge.compare` 不能打包到 Hydro、HOJ 等 OJ，会报错；LemonLime 支持函数交互题。
 
 ## 盲审（blind_review.py）
 
-找出脱离上下文、读者看不懂的表述。发布代码前与生成题目文件后各运行一次：
+找出脱离上下文、读者看不懂的表述，只检查文字，不评估题目。请独立的审题者评估题目见[题目审查](#题目审查review_problempy)。发布代码前与生成题目文件后各运行一次：
 
 ```bash
 # 代码发布前：扫仓库用户面向文本
@@ -191,7 +196,10 @@ python generator/blind_review.py <路径>...
 
 ## 本地评测（local_judge.py）
 
-- 编译：`g++ -O2 -std=c++14 -static`
+- 编译：`g++ -O2 -std=c++14 -static`，标准与优化级别取自 `compile.cpp`，见 `spec_support.py` 的 `resolve_compile`。
+  checker、interactor、校验程序与生成器总是用这一组
+- 时限：C 与 C++ 用 `time`，其他语言乘以 `timeFactors` 中的倍数，缺省都是 2；写了 `--time` 时各语言都用它。
+  倍数在 Python 中计算，两种评测实现收到的时限相同
 - 支持 stdio 与 `spec.json` 中的 `fileIO`
 - 输出比较：OI 全文比较（过滤行末空格及文末换行）
 - 逐点输出 AC/WA/TLE/MLE/RE 与得分
@@ -201,6 +209,8 @@ python generator/blind_review.py <路径>...
 - 支持 testlib checker（`judge.checker`）与交互题 interactor（`judge.interactor`）：
   自动加 `-I generator/testlib`；内置 testlib.h v0.9.41（MIT，见 `testlib/README.md`）
 - Windows 本地时间仅参考；正式时限以目标 OJ 的评测机为准
+- 启动程序与比较大输出由 C++ 加速内核 `native_core.cpp` 完成，首次使用时自动编译并缓存。
+  Windows 上、编译失败或设置 `OIWB_NATIVE=0` 时改用 Python 实现，结论相同，每个测试点约多 20 毫秒
 
 ## 导入题目包（import_package.py）
 
@@ -275,6 +285,64 @@ python generator/stress_test.py examples/demo --source wrong_int.cpp   # 寻找�
 - `--rounds`、`--seed`、`--seconds`（缺省最多运行 120 秒）、`--reference`、`--generator` 见 `--help`。
 - 退出码：0 没有反例，1 找到反例或无法对拍；无法对拍时输出 `[error]`，没有 `[result]`。
 - 支持文件读写与 checker，不支持交互题、函数交互题与提交答案题。不检查内存限制，用时只用来发现死循环。
+- Python 写的生成器与解法由常驻的解释器运行，每轮在新的进程中从头执行，不必改写成 C++。Windows 上仍逐轮启动。
+
+## 批量检查（batch_check.py）
+
+```bash
+python generator/batch_check.py <题库目录>                                 # 校验、验题、对拍、检查题目
+python generator/batch_check.py <题库目录> --steps data,validate,verify    # 重造数据后再校验与验题
+python generator/batch_check.py <题目目录> <题目目录> --steps stress --rounds 1000 --jobs 2
+```
+
+- 步骤总是按 `data`、`validate`、`verify`、`stress`、`check` 的次序，一步做完全部题目再做下一步。`data` 会改写 `data/`，不在缺省的步骤中。
+- `--jobs` 是最多同时处理的题数。验题要测用时，总是逐题进行，期间不运行别的检查。
+- 每做完一题就保存。中断后再运行同一条命令，已经通过、之后没有改动的跳过，没有通过的重做；`--rerun` 全部重做。
+- 汇总表写入 `<题库目录>/.oiwb/batch.md`，各步的完整输出写入 `<题目目录>/.oiwb/batch-<步骤>.log`，`--json` 给出供程序读取的结果。
+- 缺少校验程序、生成器、暴力解法或小数据生成器的步骤记为“缺少”，不算失败。
+- 退出码：0 没有失败，1 有题目没有通过或无法运行，130 中断。
+- 它逐题调用各个脚本，依赖它们的退出码、`[result]`、`[warn]`、`[error]` 与 `verify_solutions.py --json`，修改这些输出时要一并核对。
+
+## 一键验题（verify_solutions.py）
+
+```bash
+python generator/verify_solutions.py examples/demo
+python generator/verify_solutions.py examples/demo --no-stress          # 错解得分过高时不自动对拍
+python generator/verify_solutions.py examples/demo --stress-seconds 60  # 每份错解最多对拍 60 秒，缺省 20
+```
+
+- 解法的查找方式、预期结果与类别 `kind` 见 `solutions.py` 开头，各类最多得多少分见 `specs/data-design.md` 的“得分标准”。
+- 得分过高的错解在最后单独列出。思路或细节有错的，自动拿它与标程对拍，反例存入 `stress/`；太慢的做法答案正确，不对拍。
+- 交互题会试一次选手程序立即退出，interactor 崩溃、5 秒内没有结束、判为通过或报告 `_fail` 时算失败。
+- 填写了 `answer` 时核对[答案上界](#答案上界answer_boundpy)，没有通过时算失败。
+- `--jobs` 限制编译与对拍的线程数。评测总是逐份进行，不受影响。
+
+## 用时换算（benchmark.py）
+
+```bash
+python generator/benchmark.py                        # 测一次，约一秒
+python generator/benchmark.py --set-reference 1450   # 换成自己的 OJ
+python generator/benchmark.py --reset
+```
+
+- 一键验题与本地评测在前后各跑一小段基准程序，把本机用时换算成参考机器上的用时。缺省的参考机器是一台较慢的云服务器。
+- 要按自己的 OJ 换算，把 `benchmark.cpp` 当作普通程序提交，时限设为 10 秒，再把显示的毫秒数填给 `--set-reference`。
+- 换算是估计值，只用于显示与“标程不超过时限三分之一”的提醒，不改变 AC、TLE 等结论。
+- 分不到完整的核心、其他程序占用一半以上的核心、比以前最快时慢很多，或评测期间速度变化很大时，提醒机器正忙。
+
+## 答案上界（answer_bound.py）
+
+`spec.json` 写明按题面范围推算的答案上界，由 `tools/check_problem.py` 与一键验题核对：
+
+```json
+"answer": { "max": "2*10^5 * 10^9", "type": "long long" }
+```
+
+- `max` 是输出中整数绝对值的上界，可以写算式，支持 `+ - * / ^`、括号与 `1e9`。超过 2^53 的数要写成字符串。
+- `type` 是标程保存答案的类型：`int`、`unsigned int`、`long long`（缺省）、`unsigned long long`、`__int128` 或 `big`。`big` 表示高精度，可以不写 `max`。
+- 上界超出类型范围，或 `data/`、`sample/` 中有答案超过上界时，检查失败。
+- 上界超过 `int` 或 `long long`，数据中却没有这么大的答案时，提醒补极限数据。
+- 只核对最终答案，不核对中间结果。
 
 ## 检查结果（check_state.py）
 
@@ -297,12 +365,16 @@ python generator/check_state.py <题目目录>
 python generator/review_problem.py <题目目录>                                  # 查看上次的结果
 python generator/review_problem.py <题目目录> --plan --items difficulty,limits  # 审查要求、题目现状与报告格式
 python generator/review_problem.py <题目目录> --save review.json                # 保存结果，- 表示标准输入
+python generator/review_problem.py <题目目录> --plan --items blind [--out <目录>] # 盲审：只导出题面，交给独立的审题者
 ```
 
-- 六项都可以单独选：`statement`、`difficulty`、`mistakes`、`idea`、`scores`、`limits`。不写 `--items` 时为前三项。
+- 各项都可以单独选：`statement`、`difficulty`、`mistakes`、`idea`、`scores`、`limits`、`blind`。不写 `--items` 时为前三项。
 - 结果按项合并到 `.oiwb/review.json`，每一项各自判断是否过期，不影响 `tools/check_problem.py` 的结果。
 - 错解是否被数据卡住取自最近一次验题。思路与实现类的错解要 WA，复杂度类要 TLE 或 MLE，否则显示为没有按预期的方式出错。
 - 报告有误时列出全部问题，不保存，退出码为 1。
+- 要求中不列出现有难度，保存以后才显示对照。
+- 盲审由 `statement_pack.py` 导出题面，不含难度、标签、标程、题解与测试数据。最近一次导出记录在 `.oiwb/blind.json`，
+  报告中的 `id` 要与它相同；是否过期与导出时的题面比较。选了 `blind` 时其余的项要等盲审保存以后再取得要求。
 
 ## 完整样例、整卷 PDF 与 Lemon
 

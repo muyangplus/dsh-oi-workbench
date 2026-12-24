@@ -11,6 +11,7 @@
   ],
   "time": "1000ms",
   "memory": "512m",
+  "answer": { "max": "100 * 2*10^4" },
   "stackLimit": 512,
   "difficulty": 5,
   "compile": {

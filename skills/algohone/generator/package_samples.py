@@ -21,11 +21,16 @@ import sys
 import zipfile
 
 import spec_support
+import statement_parts
+
+
+def load_spec(problem_dir):
+    with open(os.path.join(problem_dir, "spec.json"), encoding="utf-8") as f:
+        return json.load(f)
 
 
 def load_stem(problem_dir):
-    with open(os.path.join(problem_dir, "spec.json"), encoding="utf-8") as f:
-        spec = json.load(f)
+    spec = load_spec(problem_dir)
     mode, io_in, _ = spec_support.resolve_io(spec)
     if mode == "file":
         return os.path.splitext(io_in)[0]
@@ -150,10 +155,13 @@ def sample_files(problem_dir, big_points):
 def default_big_points(problem_dir):
     if os.path.exists(os.path.join(problem_dir, "sample", "3.in")):
         return []
-    with open(os.path.join(problem_dir, "spec.json"), encoding="utf-8") as f:
-        if spec_support.resolve_mode(json.load(f)) == "acm":
-            print("  [note] %s 按题通过，不公开测试点，不加大样例。可用 --big-points 指定" % os.path.basename(problem_dir))
-            return []
+    spec = load_spec(problem_dir)
+    if statement_parts.hides(spec, "bigSamples"):
+        print("  [note] %s 的题面不显示大样例，样例包中也不加。可用 --big-points 指定" % os.path.basename(problem_dir))
+        return []
+    if spec_support.resolve_mode(spec) == "acm":
+        print("  [note] %s 按题通过，不公开测试点，不加大样例。可用 --big-points 指定" % os.path.basename(problem_dir))
+        return []
     if all(os.path.exists(os.path.join(problem_dir, "data", "6." + ext)) for ext in ("in", "out")):
         return [6]
     print("  [note] %s 没有 data/6，不加大样例。可用 --big-points 指定" % os.path.basename(problem_dir))
@@ -215,7 +223,8 @@ def main():
         if args.story_dir:
             paths.append(os.path.join(args.story_dir, stem + ".md"))
         for path in paths:
-            if not any(name.startswith("3.") for name, _ in files) and refers_to_big_sample(path):
+            shown = not statement_parts.hides(load_spec(problem_dir), "bigSamples")
+            if shown and not any(name.startswith("3.") for name, _ in files) and refers_to_big_sample(path):
                 print("  [warn] %s 仍写着大样例 3.in，样例包中没有它，请删去这一节或用 --big-points 指定" % path)
             if update_md(path, references, replace=bool(chosen)):
                 print("  [md] 已更新样例说明: %s" % path)

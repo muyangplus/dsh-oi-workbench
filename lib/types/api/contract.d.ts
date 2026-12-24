@@ -33,7 +33,7 @@ export interface ProblemBadges {
     readonly hasProblemMd: boolean;
     /** `solution/solution.md` exists. */
     readonly hasSolution: boolean;
-    /** `std/std.cpp` exists. */
+    /** `std/std.cpp` or `std/std.*` in another supported language exists. */
     readonly hasStd: boolean;
     /** `spec.json` exists (every discovered problem has it). */
     readonly hasSpec: boolean;
@@ -54,6 +54,36 @@ export interface ProblemStatement {
     readonly html: string;
     /** Formulas or images that could not be shown. */
     readonly warnings: readonly string[];
+    /** What the statement consists of; the fixed parts are left out. Empty when it could not be analysed. */
+    readonly parts: readonly StatementPart[];
+    /** The sample explanation follows a wrong solution on purpose. */
+    readonly misleading: boolean;
+    /** The wrong solution it leads to, and whether the data catches it. */
+    readonly trap: {
+        readonly source: string;
+        readonly status: 'unset' | 'unknown' | 'unverified' | 'alive' | 'caught';
+        readonly message: string;
+    } | null;
+}
+/** Parts of a statement that can be left out, in order. The generator has the same list in `statement_parts.py`. */
+export declare const STATEMENT_PARTS: {
+    readonly background: "题目背景";
+    readonly explanation: "样例解释";
+    readonly bigSamples: "大样例";
+    readonly table: "测试点表格";
+    readonly limits: "时间与空间限制";
+    readonly notes: "说明与提示";
+};
+export type StatementPartKey = keyof typeof STATEMENT_PARTS;
+/** One part of a statement as the panel lists it. */
+export interface StatementPart {
+    /** A {@link StatementPartKey}, or the heading of a section the author added. */
+    readonly key: string;
+    readonly label: string;
+    /** `problem.md` has it. */
+    readonly present: boolean;
+    /** Contestants see it. */
+    readonly shown: boolean;
 }
 /** One step of the authoring workflow, judged by the files present. */
 export interface ProblemStage {
@@ -88,9 +118,13 @@ export interface ProblemPublication {
     readonly stale: boolean;
 }
 /** Online-judge kind the profile addresses. */
-export type OjKind = 'hydro' | 'hoj' | 'syncoj';
+export type OjKind = 'hydro' | 'hoj' | 'syncoj' | 'domjudge' | 'qduoj' | 'uoj';
 /** Display name of each OJ kind. */
 export declare const OJ_LABELS: Readonly<Record<OjKind, string>>;
+/** OJs where the workbench publishes and overwrites single problems, without comparing them, creating contests or reading scores. */
+export type BasicOjKind = 'domjudge' | 'qduoj' | 'uoj';
+/** Whether an OJ is one of {@link BasicOjKind}. */
+export declare function isBasicOj(kind: OjKind): kind is BasicOjKind;
 /**
  * One stored OJ connection profile. Secrets never live here: only the NAME of
  * the environment variable that carries the password/token.
@@ -103,7 +137,7 @@ export interface OjProfile {
     readonly name: string;
     /** Instance base URL, for example `https://hydro.example.com`. */
     readonly base: string;
-    /** Login user name, always empty for SyncOJ; empty means the credential is a Hydro cookie, or a HOJ token instead of a password. */
+    /** Login user name, always empty for SyncOJ and required by {@link BasicOjKind}; otherwise empty means the credential is a Hydro cookie, or a HOJ token instead of a password. */
     readonly user: string;
     /** Credential name (an environment variable name) holding the password, cookie or token. */
     readonly credentialEnv: string;
@@ -141,6 +175,8 @@ export interface PublishJob {
 export type Verdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE';
 /** What a solution is for: the model solution, a brute force, or a deliberate mistake. */
 export type SolutionRole = 'std' | 'brute' | 'wrong';
+/** What is wrong with a solution, see `KINDS` in `generator/solutions.py`. */
+export type SolutionKind = 'detail' | 'idea' | 'slow' | 'close';
 /** One solution in a {@link VerifyReport}. */
 export interface VerifiedSolution {
     /** Path relative to the problem directory. */
@@ -149,10 +185,19 @@ export interface VerifiedSolution {
     readonly expect: readonly Verdict[];
     /** Whether `expect` was written in `spec.json` rather than derived from the role. */
     readonly declared: boolean;
+    /** What is wrong with it, which caps its score; `null` when not labelled. Missing in results saved before 0.6.4. */
+    readonly kind?: SolutionKind | null;
+    /** Why a `close` solution may still get full marks. */
+    readonly keep?: string | null;
     /** `null` when it did not compile. */
     readonly score: number | null;
     /** Longest measured time; `null` when a case was stopped at the limit. */
     readonly maxMs: number | null;
+    /** Time limit of its language, and how many times the limit of C++ that is. Missing in results saved before 0.6.4. */
+    readonly timeMs?: number;
+    readonly timeFactor?: number;
+    /** `maxMs` converted to the reference machine. */
+    readonly convertedMs?: number | null;
     readonly cases: Readonly<Record<string, {
         readonly verdict: Verdict;
         readonly ms: number | null;
@@ -162,12 +207,36 @@ export interface VerifiedSolution {
     readonly problems: readonly string[];
     readonly warnings: readonly string[];
 }
-/** Output of `verify_solutions.py --json`. */
+/** A solution that scores more than its kind or its declared score allows. */
+export interface OverscoredSolution {
+    readonly source: string;
+    readonly kind: SolutionKind | null;
+    readonly score: number;
+    readonly limit: number;
+    /** Result of the automatic search for a counterexample; `file` is relative to the problem directory. */
+    readonly stress: {
+        readonly status: 'found' | 'none' | 'skipped';
+        readonly message: string;
+        readonly file?: string;
+    };
+}
+/** Output of `verify_solutions.py --json`. The optional fields are missing in results saved before 0.6.4. */
 export interface VerifyReport {
     readonly ok: boolean;
-    /** Time limit of the problem, in milliseconds. */
+    /** Time limit of C and C++, in milliseconds. */
     readonly timeMs: number;
+    /** What C++ solutions were compiled with. */
+    readonly compile?: string;
     readonly warnings: readonly string[];
+    /** Failures that do not belong to one solution: the interactor or the answer bound. */
+    readonly problems?: readonly string[];
+    /** Speed of this computer; `null` when it could not be measured. */
+    readonly machine?: {
+        readonly factor: number;
+        readonly busy: boolean;
+        readonly message: string;
+    } | null;
+    readonly overscored?: readonly OverscoredSolution[];
     /** Input file names in display order. */
     readonly cases: readonly string[];
     readonly solutions: readonly VerifiedSolution[];
@@ -203,7 +272,7 @@ export interface SimilarReport {
     }[];
 }
 /** Parts of a problem review; each one is optional. The host lists them with their labels. */
-export type ReviewKey = 'statement' | 'difficulty' | 'mistakes' | 'idea' | 'scores' | 'limits';
+export type ReviewKey = 'statement' | 'difficulty' | 'mistakes' | 'idea' | 'scores' | 'limits' | 'blind';
 /** One opinion of a review. Nothing is changed until the user agrees. */
 export interface ReviewFinding {
     /** `must` misleads contestants or misjudges programs; `should` is an improvement. */
@@ -219,24 +288,35 @@ export interface ReviewMistake {
     readonly idea: string;
     /** Program relative to the problem directory; empty when nobody wrote it yet. */
     readonly source: string;
-    /** `weak`: fails, but not in the way its layer should; `unknown`: no valid verification; `missing`: no program. */
-    readonly status: 'killed' | 'alive' | 'weak' | 'unknown' | 'missing';
+    /**
+     * `weak`: fails, but not in the way its layer should; `unknown`: no valid verification; `missing`: no program.
+     * Absent for `blind`, whose reviewer knows nothing about the programs.
+     */
+    readonly status?: 'killed' | 'alive' | 'weak' | 'unknown' | 'missing';
     /** Input files it fails on. */
-    readonly cases: readonly string[];
+    readonly cases?: readonly string[];
 }
 /** Last result of one part of a review. */
 export interface ReviewResult {
     readonly summary: string;
     readonly findings: readonly ReviewFinding[];
-    /** Only for `difficulty`: the estimate, and what `spec.json` says now. */
+    /** For `difficulty` and `blind`: the estimate, and what `spec.json` says now. */
     readonly difficulty?: number;
     readonly level?: string | null;
     readonly current?: number | null;
     readonly currentLevel?: string | null;
     readonly reasons?: readonly string[];
     readonly expected?: string;
-    /** Only for `mistakes`. */
+    /** For `mistakes` and `blind`. */
     readonly mistakes?: readonly ReviewMistake[];
+    /** Only for `blind`: what a reviewer came up with who saw nothing but the statement. */
+    readonly solved?: boolean;
+    readonly solution?: string;
+    readonly complexity?: string;
+    readonly tags?: readonly string[];
+    /** Tags of `spec.json` the reviewer did not name, and the other way round. */
+    readonly tagsMissed?: readonly string[];
+    readonly tagsAdded?: readonly string[];
 }
 /** One part of a review; without `result` it was never reviewed. */
 export interface ReviewItem {
@@ -516,7 +596,7 @@ export interface UpdateState {
 /** What serves the panel: the DSH Web GUI, or the system's own local server. */
 export type PanelHost = 'dsh' | 'standalone';
 /** Texts of a preset: C++ solutions, editorials, statements, instructions for the agent, and the contest description on the OJ. */
-export type TemplateKind = 'code' | 'editorial' | 'statement' | 'requirements' | 'contest';
+export type TemplateKind = 'code' | 'editorial' | 'statement' | 'requirements' | 'misleading' | 'contest';
 /** Display names of the texts. */
 export declare const TEMPLATE_LABELS: Readonly<Record<TemplateKind, string>>;
 /** One text that new work starts from. */
@@ -535,6 +615,28 @@ export interface PresetRules {
     /** Rule preselected when a contest is published. */
     readonly contest: ContestRule;
     readonly io: 'file' | 'standard';
+    /** What C++ solutions are compiled with. */
+    readonly cppStandard: CppStandard;
+    readonly optimize: OptimizeLevel;
+    /** How many times the limit of C++ solutions in other languages get. */
+    readonly timeFactors: Readonly<Record<RelaxedLanguage, number>>;
+}
+export declare const CPP_STANDARDS: readonly ["c++14", "c++17", "c++20", "c++23", "c++26"];
+export type CppStandard = typeof CPP_STANDARDS[number];
+export declare const OPTIMIZE_LEVELS: readonly ["O0", "O1", "O2", "O3"];
+export type OptimizeLevel = typeof OPTIMIZE_LEVELS[number];
+export declare const RELAXED_LANGUAGES: {
+    readonly java: "Java";
+    readonly kotlin: "Kotlin";
+    readonly python: "Python";
+};
+export type RelaxedLanguage = keyof typeof RELAXED_LANGUAGES;
+export declare const MAX_TIME_FACTOR = 10;
+/** What the statements of new problems consist of. */
+export interface PresetParts {
+    readonly hide: readonly StatementPartKey[];
+    /** Sample explanations follow a natural wrong solution, as the `misleading` text says. */
+    readonly misleading: boolean;
 }
 /** First page of the paper. */
 export interface PresetCover {
@@ -549,7 +651,7 @@ export interface DifficultyLevel {
     readonly max: number;
 }
 /** One item of a preset that can be changed on its own. */
-export type PresetItem = 'rules' | 'cover' | 'levels' | TemplateKind;
+export type PresetItem = 'rules' | 'parts' | 'cover' | 'levels' | TemplateKind;
 /** A named set of defaults and templates. */
 export interface Preset {
     readonly id: string;
@@ -563,6 +665,7 @@ export interface Preset {
     readonly baseName: string;
     readonly changed: readonly (Exclude<PresetItem, 'levels'> | 'knowledge')[];
     readonly rules: PresetRules;
+    readonly parts: PresetParts;
     readonly cover: PresetCover;
     /** From the easiest. */
     readonly levels: readonly DifficultyLevel[];
@@ -696,8 +799,8 @@ export type WorkbenchAction = {
     readonly target: BuildTarget;
 } | {
     readonly kind: 'judge';
-    readonly dir: string;
-    readonly source: string; /** Omitted: the limit in `spec.json`. */
+    readonly dir: string; /** Omitted: the reference solution. */
+    readonly source?: string; /** Omitted: the limit in `spec.json`. */
     readonly timeLimitMs?: number;
 }
 /** Run every solution and compare the results with the expectations; progress is at `GET /verify`. */
@@ -744,6 +847,13 @@ export type WorkbenchAction = {
  | {
     readonly kind: 'doctor';
 }
+/** Choose what the statement of a problem shows. Written to `spec.json`; `problem.md` stays as it is. */
+ | {
+    readonly kind: 'statement-save';
+    readonly dir: string;
+    readonly hide: readonly string[];
+    readonly misleading: boolean;
+}
 /** Make new problems and contests follow a preset. Existing ones never change. */
  | {
     readonly kind: 'preset-use';
@@ -765,7 +875,7 @@ export type WorkbenchAction = {
     readonly kind: 'preset-save';
     readonly id: string;
     readonly item: PresetItem;
-    readonly value: string | PresetRules | PresetCover | readonly DifficultyLevel[] | null;
+    readonly value: string | PresetRules | PresetParts | PresetCover | readonly DifficultyLevel[] | null;
 }
 /** Add a topic, or change one. Names and aliases apply to all presets, the rest to this one. */
  | {
@@ -831,6 +941,8 @@ export type WorkbenchAction = {
     readonly pid?: string;
     /** Create the problem hidden/private; anything but `false` counts as true. */
     readonly hidden?: boolean;
+    /** Replace the problem with this id instead of creating one; only for {@link BasicOjKind}. Its dry run signs in to name the problem. */
+    readonly overwrite?: boolean;
     /** Only show the plan; anything but `false` counts as true. */
     readonly dryRun?: boolean;
 }

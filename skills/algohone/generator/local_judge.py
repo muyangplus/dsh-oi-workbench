@@ -3,12 +3,15 @@
 """
 local_judge.py —— 本地评测脚本（OI 风格，支持 standard/file IO、spj、三种计分模式）。
 
-编译命令固定遵循全国统一评测规范：
+C++ 解法的编译命令缺省遵循全国统一评测规范：
     g++ -O2 -std=c++14 -static -o <exe> <source>
+标准与优化级别可以在 spec.json 的 compile.cpp 中修改。checker 与 interactor 总是用上面的命令。
+spec.json 的 time 是 C++ 与 C 的时限，其他语言按 timeFactors 放宽；用 --time 指定时不再放宽。
+解法也可以用 C、Java、Python 或 Kotlin，见 languages.py。
 
 用法:
     python local_judge.py <题目目录> \
-        --source std/std.cpp \
+        [--source std/std.cpp] \
         --time 1000 --memory 512 \
         [--compile "-O2 -std=c++14 -static"] \
         [--file-io READ WRITE]
@@ -17,6 +20,7 @@ IO 与评测模式从 spec.json 读取（约定见 spec_support.py / templates/p
     "io":    { "type": "standard"|"file", "input": "xxx.in", "output": "xxx.out" }
     "judge": { "spj": bool, "checker": "spj.cpp", "interactor": "interactor.cpp",
                "mode": "traditional"|"subtask"|"acm" }
+不写 --source 时评测标程。
 旧字段兼容：spec.fileIO 等效 io.type=file；judge.type=special 等效 spj。
 
 说明:
@@ -37,6 +41,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -44,14 +49,22 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+# checker、interactor、校验程序与生成器总是用这组选项；解法的选项见 spec_support.resolve_compile。
 DEFAULT_COMPILE = "-O2 -std=c++14 -static"
 # 每个编译进程要占用数百 MB 内存，不随核数无限增加
 COMPILE_JOBS = 4
 # 预热只需要让程序启动一次。Windows 上首次启动可能被杀毒软件拖慢，多等一会儿。
 WARM_UP_MS = 3000 if os.name == "nt" else 1000
+# 选手程序退出后，interactor 应当在这段时间内给出结论
+EARLY_EXIT_SECONDS = 5
 
-from spec_support import (DEFAULT_MEMORY, case_points, find_checker_source, grader_path, limit_errors, parse_memory_mb,
-                          parse_time_ms, resolve_io, resolve_judge, resolve_mode, subtask_type)
+import languages
+import runner
+from benchmark import Machine
+from solutions import main_std
+from spec_support import (DEFAULT_MEMORY, case_points, factors_text, find_checker_source, grader_path, limit_errors, parse_memory_mb,
+                          parse_time_ms, resolve_compile, resolve_io, resolve_judge, resolve_mode, resolve_time_factors,
+                          scaled_time, subtask_type, time_factor)
 
 
 def load_spec(pdir):
@@ -70,6 +83,19 @@ def normalize_output(s, compare="both"):
     while compare in ("both", "trailing_newlines") and lines and lines[-1] == "":
         lines.pop()
     return "\n".join(lines)
+
+
+def same_output(actual_path, expected_path, compare="both"):
+    """两个输出文件按 compare 的方式比较是否相同。"""
+    with open(actual_path, "rb") as actual_file, open(expected_path, "rb") as expected_file:
+        outputs = [actual_file.read(), expected_file.read()]
+    # 完全相同时不必逐行整理，大输出能省去大部分比较时间。
+    if outputs[0] == outputs[1]:
+        return True
+    same = runner.same_output(actual_path, expected_path, compare)
+    if same is None:
+        same = len({normalize_output(text.decode("utf-8", "replace"), compare) for text in outputs}) == 1
+    return same
 
 
 def get_score_map(pdir, cases_count):
@@ -98,18 +124,47 @@ def compile_source(source, out_exe, compile_flags, include_dirs=None, extra_sour
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace")
 
 
+def build_program(source, folder, name, compile_flags=DEFAULT_COMPILE, memory_mb=None, grader=None):
+    """编译一份解法，返回 (运行命令, 错误信息)，两者恰有一个为 None。grader 是函数交互题与它一起编译的源码。
+
+    运行命令是参数列表，见 languages.Command。
+    """
+    if languages.language_of(source) is not languages.CPP:
+        if grader:
+            return None, "函数交互题只支持 C++ 解法: %s" % os.path.basename(source)
+        try:
+            flags = compile_flags.split()
+            optimize = next((flag for flag in reversed(flags) if flag.startswith("-O")), "-O0")
+            return languages.build(source, folder, name, memory_mb, "-static" in flags, optimize)
+        except languages.MissingTool as error:
+            return None, str(error)
+    exe = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))
+    done = compile_source(source, exe, compile_flags, [os.path.dirname(grader)] if grader else None,
+                          [grader] if grader else ())
+    if done.returncode != 0:
+        return None, "%s\n%s" % (done.stdout, done.stderr)
+    return languages.Command([exe]), None
+
+
 # 缓存的 checker / interactor 个数，超出时删除最久未用的
 CACHE_ENTRIES = 20
+# 批量检查时题目多，用这个变量临时放大，免得各题的程序互相挤掉。之后的单题检查会恢复成上面的个数。
+CACHE_VARIABLE = "OIWB_CACHE_ENTRIES"
 
 
-def helper_cache_dir():
-    """checker / interactor 的编译缓存；位置规则与系统数据目录一致。"""
+def home_dir():
+    """系统数据目录，位置规则与管理面板一致。"""
     home = os.environ.get("OIWB_HOME")
     if not home:
         user = os.path.expanduser("~")
         legacy = [os.path.join(user, name) for name in (".dsh-oi-workbench", ".oi-workbench")]
         home = next((path for path in legacy if os.path.isdir(path)), os.path.join(user, ".algohone"))
-    return os.path.join(home, "cache", "helpers")
+    return home
+
+
+def helper_cache_dir():
+    """checker / interactor 的编译缓存。"""
+    return os.path.join(home_dir(), "cache", "helpers")
 
 
 def helper_cache_path(source, compile_flags, include_dirs):
@@ -136,7 +191,7 @@ def store_helper(exe, cached):
         os.replace(staging, cached)
         entries = sorted((e for e in os.scandir(folder) if e.is_file()),
                          key=lambda e: e.stat().st_mtime, reverse=True)
-        for entry in entries[CACHE_ENTRIES:]:
+        for entry in entries[int(os.environ.get(CACHE_VARIABLE) or CACHE_ENTRIES):]:
             os.remove(entry.path)
     except OSError:
         try:
@@ -198,8 +253,15 @@ class Limits:
         """program 是运行命令的参数列表。"""
         if not self.measured:
             return list(program)
-        space = max(self.memory_mb * 4, self.memory_mb + 1024) * 1024 * 1024
-        return [sys.executable, "-S", "-E", RUNNER, self.report, str(self.timeout), str(space), *program]
+        native = runner.available()
+        launcher = [native, "run"] if native else [sys.executable, "-S", "-E", RUNNER]
+        return [*launcher, self.report, str(self.timeout), str(self.space(program)), *program]
+
+    def space(self, program):
+        """地址空间上限的字节数，远高于内存限制，只防止失控的程序耗尽整机内存；0 为不限制，见 languages.Command。"""
+        if not getattr(program, "cap_address_space", True):
+            return 0
+        return max(self.memory_mb * 4, self.memory_mb + 1024) * 1024 * 1024
 
     @property
     def report(self):
@@ -253,16 +315,22 @@ def run_command(command, timeout, **options):
 
 def run_program(program, limits, stdin_path, stdout_path, stderr_path, workdir=None):
     """运行一次选手程序，输出写入文件；超时时抛出 TimeoutExpired。"""
+    outcome = runner.run(program, limits.timeout, limits.space(program), workdir, stdin_path, stdout_path, stderr_path)
+    code, elapsed_ms, peak_mb, expired = outcome or run_with_python(program, limits, stdin_path, stdout_path, stderr_path, workdir)
+    if expired and not limits.exceeded(peak_mb):
+        raise subprocess.TimeoutExpired(program, limits.timeout)
+    return code, elapsed_ms, peak_mb
+
+
+def run_with_python(program, limits, stdin_path, stdout_path, stderr_path, workdir):
+    """没有加速内核时的 run_program，返回 Limits.result 的结果。"""
     with open(stdin_path, "rb") as fin, open(stdout_path, "wb") as fout, open(stderr_path, "wb") as ferr:
         st = time.perf_counter()
         # 时限由 run_limited.py 执行，这里多留的时间只用于它异常的情况。
         returncode = run_command(limits.command(program), limits.timeout + (10 if limits.measured else 0),
                                  stdin=fin, stdout=fout, stderr=ferr, cwd=workdir)
         elapsed_ms = (time.perf_counter() - st) * 1000
-    code, elapsed_ms, peak_mb, expired = limits.result(returncode, elapsed_ms)
-    if expired and not limits.exceeded(peak_mb):
-        raise subprocess.TimeoutExpired(program, limits.timeout)
-    return code, elapsed_ms, peak_mb
+    return limits.result(returncode, elapsed_ms)
 
 
 def read_tail(path, limit=200):
@@ -363,6 +431,36 @@ def run_interactive(program, interactor_exe, in_path, exp_path, output_path, wor
     return ("AC" if inter.returncode == 0 else "WA"), detail, elapsed_ms
 
 
+def early_exit_problem(interactor_exe, in_path, exp_path, workdir):
+    """选手程序一启动就退出时 interactor 的反应；正常判错时返回 None，否则返回问题说明。
+
+    不必真的启动一个程序：它退出以后，interactor 读到文件尾，写出的内容没有人接收。
+    直接给出这样的管道，结果不受两个进程谁先运行的影响。
+    """
+    reader, writer = os.pipe()
+    os.close(reader)
+    log = os.path.join(workdir, "early.err")
+    try:
+        with open(log, "wb") as err:
+            process = subprocess.Popen([interactor_exe, in_path, os.path.join(workdir, "early.out"), exp_path],
+                                       stdin=subprocess.DEVNULL, stdout=writer, stderr=err)
+    finally:
+        os.close(writer)
+    try:
+        code = process.wait(timeout=EARLY_EXIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        stop(process)
+        return "%d 秒后仍没有结束" % EARLY_EXIT_SECONDS
+    if code == 0:
+        return "判为通过"
+    if code == 3:
+        return "报告题目有错（_fail）：%s" % " ".join(read_tail(log).split())
+    if code < 0 or code >= 128:
+        broken = os.name != "nt" and code == -signal.SIGPIPE
+        return "因为向已关闭的管道写入而崩溃（SIGPIPE）" if broken else "崩溃，退出码 %d" % code
+    return None
+
+
 def stop(process):
     if process.poll() is None:
         process.terminate()
@@ -398,20 +496,30 @@ class CaseResult:
         self.name, self.verdict, self.detail, self.elapsed_ms = name, verdict, detail, elapsed_ms
 
 
+def note_slow_python(sources):
+    if any(languages.language_of(source) is languages.PYTHON for source in sources) and languages.solution_python()[1]:
+        print("[note] 没有找到 pypy3，Python 解法用普通 Python 运行，用时通常比 ICPC 赛场慢很多")
+
+
 class Evaluator:
     """一道题的评测环境：读取配置、编译 checker 与 interactor，然后可以评测任意多份程序。
 
-    folder 是调用者提供的临时目录。题目本身有问题时直接退出并说明原因。
+    folder 是调用者提供的临时目录；timing 为真时可以用 measure() 测量本机速度。题目本身有问题时直接退出并说明原因。
     """
 
-    def __init__(self, pdir, folder, time_ms=None, memory_mb=None, compile_flags=DEFAULT_COMPILE,
-                 file_io=None, testlib_dir=None):
-        self.pdir, self.folder, self.compile_flags = os.path.normpath(pdir), folder, compile_flags
+    def __init__(self, pdir, folder, time_ms=None, memory_mb=None, compile_flags=None,
+                 file_io=None, testlib_dir=None, timing=False):
+        """time_ms 与 compile_flags 不写时取自 spec.json；写了 time_ms 时各语言都用它，不再放宽。"""
+        self.pdir, self.folder = os.path.normpath(pdir), folder
         self.spec = spec = load_spec(self.pdir)
         errors = limit_errors(spec)
         if errors:
             sys.exit("spec.json: %s" % "；".join(errors))
         self.time_ms = time_ms or parse_time_ms(spec.get("time", "1000ms"))
+        self.factors = {} if time_ms else resolve_time_factors(spec)
+        options = resolve_compile(spec)
+        self.compile_flags = compile_flags or options.flags
+        self.helper_flags = compile_flags or DEFAULT_COMPILE
         self.memory_mb = memory_mb or parse_memory_mb(spec.get("memory", DEFAULT_MEMORY))
         self.data_dir = os.path.join(self.pdir, "data")
         self.pairs = self._find_pairs()
@@ -427,12 +535,28 @@ class Evaluator:
         if self.auto_io:  # grader 可能自己 freopen，也可能读标准输入
             name = os.path.basename(os.path.abspath(self.pdir))
             self.file_io = (name + ".in", name + ".out")
-        self.limits = Limits(self.time_ms, self.memory_mb, folder)
         self._scores = get_score_map(self.pdir, len(self.pairs))
         self._programs = itertools.count(1)
         print("[mode] judge.mode=%s io=%s%s" % (
             self.mode, io_mode, " spj=%s" % self.judge["checker"] if self.judge["spj"] and self.judge["checker"] else ""))
+        print("[options] C++ 编译选项 %s；C++ 时限 %dms，%s" % (
+            self.compile_flags, self.time_ms, "--time 指定，各语言相同" if time_ms else "其他语言的时限：" + factors_text(self.factors)))
+        if options.others and not compile_flags:
+            print("[note] 本地评测只使用标准与优化级别，忽略了 compile.cpp 中的 %s" % " ".join(options.others))
         self._helpers = self._start_helpers(testlib_dir)
+        self.machine = Machine(folder, self.helper_flags) if timing else None
+
+    def factor_of(self, source):
+        """这份源码的时限是 time 的几倍。"""
+        return time_factor(self.factors, languages.language_of(source) or languages.CPP)
+
+    def time_of(self, source):
+        """这份源码的时限，毫秒。"""
+        return scaled_time(self.time_ms, self.factor_of(source))
+
+    def limits_of(self, program):
+        """program 是编译得到的 languages.Command。"""
+        return Limits(scaled_time(self.time_ms, time_factor(self.factors, program.language)), self.memory_mb, self.folder)
 
     def _find_pairs(self):
         if not os.path.isdir(self.data_dir):
@@ -474,27 +598,40 @@ class Evaluator:
                     sys.exit("%s: %s（期望在 data/ 或 checker/）" % (missing, name))
                 ensure_testlib(helper_src)
                 helper_exe = os.path.join(self.folder, label + (".exe" if os.name == "nt" else ""))
-                helpers[label] = HelperBuild(label, helper_src, helper_exe, self.compile_flags, testlib_dir)
+                helpers[label] = HelperBuild(label, helper_src, helper_exe, self.helper_flags, testlib_dir)
         return helpers
 
     def compile(self, source):
-        """编译一份程序，返回 (运行命令, 错误信息)，两者恰有一个为 None。Python 程序直接解释执行。"""
-        if source.endswith(".py"):
-            return [sys.executable, os.path.abspath(source)], None
-        exe = os.path.join(self.folder, "program%d%s" % (next(self._programs), ".exe" if os.name == "nt" else ""))
-        cp = compile_source(source, exe, self.compile_flags, [os.path.dirname(self.grader)] if self.grader else None,
-                            [self.grader] if self.grader else ())
-        if cp.returncode != 0:
-            return None, "%s\n%s" % (cp.stdout, cp.stderr)
-        return [exe], None
+        """编译一份程序，返回 (运行命令, 错误信息)，两者恰有一个为 None。"""
+        return build_program(source, self.folder, "program%d" % next(self._programs), self.compile_flags,
+                             self.memory_mb, self.grader)
 
-    def compile_all(self, sources):
+    def compile_all(self, sources, jobs=None):
         """同时编译多份程序，按顺序返回各自的 compile 结果。"""
-        with ThreadPoolExecutor(min(COMPILE_JOBS, os.cpu_count() or 1)) as pool:
+        note_slow_python(sources)
+        with ThreadPoolExecutor(min(COMPILE_JOBS, jobs or os.cpu_count() or 1)) as pool:
             return list(pool.map(self.compile, sources))
 
     def _helper(self, label):
         return self._helpers[label].finish() if label in self._helpers else None
+
+    def measure(self):
+        """测一次本机速度。先等后台编译结束，否则测到的是编译占用的时间。"""
+        for label in self._helpers:
+            self._helper(label)
+        self.machine.measure()
+
+    def early_exit_problems(self):
+        """交互题：选手程序立即退出时出问题的测试点，返回 [(测试点, 说明)]，找到三个就停止。"""
+        interactor_exe, found = self._helper("interactor"), []
+        for in_name, out_name in self.pairs if interactor_exe else ():
+            problem = early_exit_problem(interactor_exe, os.path.join(self.data_dir, in_name),
+                                         os.path.join(self.data_dir, out_name), self.folder)
+            if problem:
+                found.append((in_name, problem))
+                if len(found) == 3:
+                    break
+        return found
 
     def _warm_up(self, program):
         """新编译 exe 首次启动会被本机杀软/装载器拖慢（首个测试点假 TLE），先跑一小段丢弃结果。
@@ -517,16 +654,17 @@ class Evaluator:
         """逐点评测一份程序，依次给出 CaseResult。全部编译完成后才开始运行，避免影响计时。"""
         interactor_exe, checker_exe = self._helper("interactor"), self._helper("checker")
         self._warm_up(program)
+        limits = self.limits_of(program)
         for in_name, out_name in self.pairs:
             # 每个测试点用全新的目录，上一份程序或上一个测试点的文件不会留下来。
             workdir = tempfile.mkdtemp(prefix="case-", dir=self.folder)
             try:
-                yield self._run_case(program, interactor_exe, checker_exe, in_name, out_name, workdir)
+                yield self._run_case(program, limits, interactor_exe, checker_exe, in_name, out_name, workdir)
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
 
-    def _run_case(self, program, interactor_exe, checker_exe, in_name, out_name, workdir):
-        limits, file_io = self.limits, self.file_io
+    def _run_case(self, program, limits, interactor_exe, checker_exe, in_name, out_name, workdir):
+        file_io = self.file_io
         in_path, exp_path = os.path.join(self.data_dir, in_name), os.path.join(self.data_dir, out_name)
         elapsed_ms = None
 
@@ -554,20 +692,18 @@ class Evaluator:
             if limits.exceeded(peak_mb):
                 return result("MLE", memory_detail(peak_mb, limits))
             if code != 0:
+                if languages.ran_out_of_memory(program, read_tail(err_path, 4000)):
+                    return result("MLE", "Java 虚拟机的堆超过 %dMB" % self.memory_mb)
                 return result("RE", read_tail(err_path))
-            if elapsed_ms > self.time_ms:
-                return result("TLE", "%.1fms > %dms" % (elapsed_ms, self.time_ms))
+            if elapsed_ms > limits.time_ms:
+                return result("TLE", "%.1fms > %dms" % (elapsed_ms, limits.time_ms))
             if checker_exe:
                 ck, ck_ms = run_checker(checker_exe, in_path, actual_path, exp_path, max(limits.timeout, 10))
                 if ck is None:
                     return result("TLE", "checker >= %.0fms" % ck_ms)
                 msg = ((ck.stdout or "") + (ck.stderr or "")).strip().replace("\n", " ")[:120]
                 return result("AC" if ck.returncode == 0 else "WA", "%.1fms%s" % (elapsed_ms, (" " + msg) if msg else ""))
-            with open(exp_path, "rb") as expected_file, open(actual_path, "rb") as actual_file:
-                outputs = [actual_file.read(), expected_file.read()]
-            compare = self.judge.get("compare") or "both"
-            # 完全相同时不必逐行整理，大输出能省去大部分比较时间。
-            same = outputs[0] == outputs[1] or len({normalize_output(text.decode("utf-8", "replace"), compare) for text in outputs}) == 1
+            same = same_output(actual_path, exp_path, self.judge.get("compare") or "both")
             return result("AC" if same else "WA", "%.1fms" % elapsed_ms)
         except subprocess.TimeoutExpired:
             return result("TLE", ">= %.0fms" % (limits.timeout * 1000))
@@ -604,31 +740,41 @@ class Evaluator:
 def main():
     ap = argparse.ArgumentParser(description="本地 OI 评测器（standard/file IO，spj，三态计分）")
     ap.add_argument("problem_dir")
-    ap.add_argument("--source", default="std/std.cpp")
-    ap.add_argument("--compile", default=DEFAULT_COMPILE)
-    ap.add_argument("--time", type=int, default=None, help="单点时限 ms，默认取 spec.json time")
+    ap.add_argument("--source", help="源码路径，相对题目目录，缺省为标程")
+    ap.add_argument("--compile", default=None, help="编译选项，默认取 spec.json compile.cpp 的标准与优化级别")
+    ap.add_argument("--time", type=int, default=None, help="单点时限 ms，写了就不再按语言放宽，默认取 spec.json time 与 timeFactors")
     ap.add_argument("--memory", type=int, default=None, help="内存限制 MB，默认取 spec.json memory")
     ap.add_argument("--file-io", nargs=2, metavar=("READ", "WRITE"), default=None)
     ap.add_argument("--testlib-dir", default=None,
                     help="testlib.h 所在目录（默认 generator/testlib）")
     args = ap.parse_args()
 
-    source = os.path.join(os.path.normpath(args.problem_dir), args.source)
+    source = os.path.join(os.path.normpath(args.problem_dir), args.source or main_std(args.problem_dir) or "std/std.cpp")
     if not os.path.exists(source):
         sys.exit("源代码不存在: %s" % source)
     with tempfile.TemporaryDirectory(prefix="oiwb-judge-", ignore_cleanup_errors=True) as tmp:
-        evaluator = Evaluator(args.problem_dir, tmp, args.time, args.memory, args.compile, args.file_io, args.testlib_dir)
-        program, error = evaluator.compile(source)
+        evaluator = Evaluator(args.problem_dir, tmp, args.time, args.memory, args.compile, args.file_io, args.testlib_dir, timing=True)
+        [(program, error)] = evaluator.compile_all([source])
         if program is None:
             print(error)
             sys.exit("编译失败")
         print("[ok] 编译成功")
-        verdicts = {}
+        if evaluator.factor_of(source) != 1:
+            print("[options] %s 的时限是 %dms，C++ 的 %g 倍" % (program.language.name, evaluator.time_of(source), evaluator.factor_of(source)))
+        evaluator.measure()
+        verdicts, times = {}, []
         for idx, case in enumerate(evaluator.run(program), 1):
             verdicts[case.name] = case.verdict
+            times.append(case.elapsed_ms)
             points = "" if evaluator.subtasks or evaluator.mode == "acm" else " +%d" % (
                 evaluator.case_score(idx, case.name) if case.verdict == "AC" else 0)
             print("  [%d] %s: %s%s (%s)" % (idx, case.name, case.verdict, points, case.detail))
+        evaluator.measure()
+        machine = evaluator.machine.report()
+        if machine:
+            if None not in times:
+                print("[speed] 最慢 %.0fms，换算后约 %.0fms" % (max(times), max(times) * machine["factor"]))
+            print("%s %s" % ("[warn]" if machine["busy"] else "[speed]", machine["message"]))
         got, rows = evaluator.total(verdicts)
         for gidx, (points, accepted, deps) in enumerate(rows, 1):
             print("  [subtask %d] %s +%d (case 依赖: %s)" % (

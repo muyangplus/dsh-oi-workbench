@@ -24,8 +24,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "generator"))
 
+from answer_bound import check_answer, missing_hint  # noqa: E402
 from local_judge import parse_memory_mb, parse_time_ms  # noqa: E402
-from spec_support import DEFAULT_MEMORY, case_points, resolve_io, resolve_judge, resolve_mode, subtask_type  # noqa: E402
+from spec_support import DEFAULT_MEMORY, case_points, resolve_compile, resolve_io, resolve_judge, resolve_mode, subtask_type  # noqa: E402
+from statement_parts import hides  # noqa: E402
 
 FULL_SCORE = 100
 
@@ -111,6 +113,12 @@ def check_config(pdir, spec):
                    if number(value) is None or not 1 <= number(value) <= len(groups) or number(value) == index]
         if unknown:
             issues.append("子任务 %d 依赖的子任务不存在：%s" % (index, listing(unknown)))
+    errors, notes, _ = check_answer(pdir, spec)
+    issues += errors
+    warns += notes
+    hint = missing_hint(pdir, spec)
+    if hint:
+        warns.append(hint)
     return issues, warns
 
 
@@ -273,6 +281,14 @@ def check_limits(prose, spec):
             if abs(float(value) * units[name.lower()] - actual) > 1e-6:
                 warns.append("题面写的%s是 %s%s，spec.json %s %d%s" % (
                     label, value, name, "是" if key in spec else "没有写，按缺省的", actual, unit))
+    stated = re.findall(r"-O\d\s+-std=[\w+]+|-std=[\w+]+\s+-O\d", prose)
+    try:
+        options = resolve_compile(spec)
+    except ValueError:
+        return warns
+    for flags in dict.fromkeys(stated):
+        if sorted(flags.split()) != sorted(("-" + options.optimize, "-std=" + options.standard)):
+            warns.append("题面写的编译选项是 %s，评测使用 -%s -std=%s" % (flags, options.optimize, options.standard))
     return warns
 
 
@@ -345,7 +361,7 @@ def check_table(pdir, prose, spec):
     tables = [(Column(header), rows) for header, rows in tables_of(prose)]
     tables = [(column, rows) for column, rows in tables if (column.points, column.group) != (None, None) and rows]
     if not tables:
-        if resolve_mode(spec) != "acm":
+        if resolve_mode(spec) != "acm" and not hides(spec, "table"):
             warns.append("题面中没有找到测试点表，请人工核对数据范围与 %d 个测试点是否对应" % len(inputs))
         return warns
     if len(tables) > 1:

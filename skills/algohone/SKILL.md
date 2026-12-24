@@ -8,7 +8,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 作为严谨的 OI 出题人执行任务。本技能资源目录下：
 `knowledge-base/`（参考大纲整理的速查，非官方原文）、`specs/`（规范）、`templates/`（模板）、
 `generator/`（打包器 + 本地评测）、`hydro-bridge/`（Hydro 对接）、
-`hoj-bridge/`（HOJ 对接）、`syncoj-bridge/`（SyncOJ 对接）、`reference/`（自出原创参考题）。
+`hoj-bridge/`（HOJ 对接）、`syncoj-bridge/`（SyncOJ 对接）、`oj-bridge/`（DOMjudge、QDUOJ 与 UOJ 对接）、`reference/`（自出原创参考题）。
 主动读写文件、编译、运行和修复；不要只给用户命令让其代为执行。
 
 # 快速上手
@@ -24,7 +24,12 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 # 0. 评测规范
 
-- **编译指令（C++）**：`-O2 -std=c++14 -static`
+- **编译指令（C++）**：`spec.json` 的 `compile.cpp`，缺省 `-O2 -std=c++14 -static`。只能选标准与优化级别（`-O0` 到 `-O3`）；
+  checker、interactor、校验程序与生成器固定用缺省的这一组。
+- **语言时限**：`time` 是 C 与 C++ 的时限，其他语言按 `spec.json` 的 `timeFactors` 放宽，缺省都是 2 倍。
+- **新题必须写明这两项，以及输出中有的 `statement`**：把 `python generator/presets.py` 输出的“新题写进 spec.json”一行，或 `algohone_status` 返回的 `newProblem`，原样写进 `spec.json`；用户另有要求时按用户的。
+- **其他语言**：标程、暴力与错解也可以用 C、Java、Python、Kotlin，参数见 `generator/languages.py` 开头。默认写 C++，用户指定时才换；
+  checker、interactor、校验程序与函数交互题的解法只能用 C++。标程换了语言时，下文的 `std/std.cpp` 指对应的 `std/std.*`。
 - **时限口径**：时限以目标评测机（Linux / Hydro / HOJ）为准，本机 Windows 计时仅作参考。
 - 输出比较：全文比较（过滤行末空格及文末换行）。
 - 源文件 ≤ 100 KiB；`main` 返回 `int` 且正常结束返回 0；栈空间与题目内存限制一致；
@@ -61,6 +66,9 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 **一次出多道题**：先列出每道题的题名、难度系数与主知识点，检查难度分布和知识点是否重复，再逐题走完整流程。
 每道题一个目录，不为赶数量省略对拍、验题与数据校验；中途停下时说明哪些题还没有完成。
+检查多道题时用 `python generator/batch_check.py <题库目录>`，不要自己写循环或同时验多道题，那样用时不准。它可能运行几小时，
+放在后台运行，中断后用同一条命令继续；结束后把 `<题库目录>/.oiwb/batch.md` 中没有通过与没有做的部分转告用户。
+检查提示英文名与其他题目相同时，和用户商定新名称后再改，不要自行改动已经发布过的题目。
 
 **从已有题目组卷**：先问清题数、各题难度与知识点，以及是否允许选用以前比赛出过的题；用户没有说明时不允许。
 用 `algohone_contest_pick` 或 `npx @muyangplus/algohone pick 1:2-3 2:4-6:贪心,堆` 选题，把结果给用户看，确认后再保存为比赛计划。
@@ -94,7 +102,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 适用范围与例外见 `specs/user-content.md` §5；没有设置时按题目需要自行书写，不要向用户索要。
 题解文章按 `editorialTemplate`，也就是「题解模板」一行给出的文件书写。
 
-- `std/`：最优正确解（C++14/17 均可，正式比赛按 `-std=c++14`）。
+- `std/`：最优正确解，按 `compile.cpp` 的 C++ 标准编写。
 - `brute`（本地验证用，不进包）：朴素但绝对正确，允许 TLE，不允许 WA。
 - `wrong*.cpp`：按 `specs/data-design.md` 三层（思路/复杂度/实现）枚举典型错解。
 - `solution/solution.md`：题解（部分分做法、算法思路、复杂度、正确性），随包交付。
@@ -118,13 +126,16 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
    （实测：错解在超档测试点运行时间 > TL，正解最坏 ≤ TL/3）。
    实现层错解必须 WA 击杀，TLE/RE 不算数：int 溢出错解要保证程序终止
    （二分范围用 long long，只让计算路径溢出，见 `specs/data-design.md` §8.2）。
-   在 `spec.json` 的 `solutions` 写明每份错解的预期，例如 `{"source": "wrong_int.cpp", "expect": "WA"}`，
+   在 `spec.json` 的 `solutions` 写明每份错解的预期与类别，例如 `{"source": "wrong_int.cpp", "kind": "detail", "expect": "WA"}`。
+   类别决定最多能得多少分：`detail` 只错一处少见的细节，可以得高分；`idea` 思路错、`slow` 做法太慢，不超过 75 分；`close` 慢一档，不能满分，确认卡掉它会误伤正解时用 `keep` 写明理由后保留。
+   按做法标注，不按得分标注，标准见 `specs/data-design.md` 的“得分标准”。得分过高的错解会单独列出并自动对拍，按提示补数据，直到符合要求。
+   在 `answer.max` 写明按题面范围推算的答案上界，用来核对溢出，写法见 `generator/answer_bound.py` 开头。
    再用 `algohone_verify` 或 `python generator/verify_solutions.py <题目目录>` 一次核对全部解法与标程用时；
    格式见 `generator/solutions.py` 开头。结果写进 `VERIFICATION.md`。
    `data/` 用 `algohone_generate` 或 `python generator/make_data.py <题目目录>` 重造，它会运行生成器、校验输入并用 std 生成答案，
    只改了 std 时加 `--answers`。旧题没有生成器时先按题面补写，或把现有输入移到 `generator/manual/`；
    不要改动题面与 `spec.json` 的测试点来迁就生成器。
-3. 本地验证（Windows 用 g++，编译参数固定）：编译 `g++ -O2 -std=c++14 -static -o <exe> <source>`；
+3. 本地验证：用下面的脚本编译与运行，它们会使用 `spec.json` 的编译选项，不要另外手写编译命令；
    std 跑样例与题面/附件一致；`python generator/validate_data.py <题目目录>` 必须全部合法，
    提示没有取到的上下界要补数据，确实取不到时在校验程序的变量名前或后加 `~`；
    `python generator/stress_test.py <题目目录>` 对拍 1 万轮（std vs brute），发现反例 → 修复 → 固化进 data/，
@@ -141,12 +152,18 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 5. **题目审查（可选）**：用户要求审查、打磨题面、评估难度或分析错解时，按 `specs/problem-review.md` 进行，用
    `algohone_review` 或 `python generator/review_problem.py <题目目录> --plan --items <各项>` 取得要求，审查后保存结果。
+   用户要求盲审时选 `blind`：脚本只导出题面，必须交给没有看过这道题的独立审题者，看过标程或难度的会话不能代审。
+   它与第 7 节检查文字的 `blind_review.py` 不同。
    只提建议，修改前先得到用户同意。用户没有要求时不做，也不要因为没有审查而停下打包或发布。
 
 # 5. 题面与样例
 
 按 `specs/statement-style.md` 与预设的题面模板（缺省为 `templates/statement.md`）编写：模板增加的小节与固定文字要保留，结构固定、变量首次出现处标范围、**零做法提示**、
 数据范围用总体保证 + 测试点表格 + 特殊性质定义；无"提示"小节放做法。
+
+**包含哪些部分**由用户选择：新题按 `python generator/presets.py` 的“题面要写的部分”与“题面不写的部分”，单题按 `spec.json` 的 `statement`，见 `specs/statement-style.md` 第 6 节。
+**误导向样例解释**只在用户开启时写，按预设的「误导向提示词」与第 7 节：每句话属实、不让题意有歧义，被引向的错解写进 `solutions` 与 `statement.trap` 并被数据卡住，题解点明陷阱。
+没有自然的错解时告诉用户不适用。
 
 **题面硬约束（2026-10-11 用户口径，必须 0 例外）：**
 - 题面正文**禁止出现全角括号 `（）`**，也**禁止出现破折号 `——`**：约束、澄清、附件引用一律改写成
@@ -259,6 +276,14 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 3. 脚本因场次已有同名题目或场次正在进行而停止时，说明后果并得到用户明确同意，才能加 `--allow-overwrite` 或 `--allow-running`。
 4. SyncOJ 不保存题面、样例与附件，提醒用户另行分发。
 
+## DOMjudge、QDUOJ 与 UOJ 社区版
+
+1. 预演：`python oj-bridge/publish_problem.py --oj <domjudge|qduoj|uoj> --base <实例> --user <管理员> --problem-dir <题目目录> --hidden --dry-run`，
+   把计划给用户看，确认后去掉 `--dry-run` 执行。密码由用户写入环境变量 `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD` 或 `UOJ_PASSWORD`。
+2. UOJ 的编号由它分配，发布后把输出中的编号告诉用户。DOMjudge 的题目要由用户在后台加入比赛。
+3. 编号已存在时脚本会停止。要覆盖时，先加 `--overwrite --problem-id <编号> --dry-run`，把将被覆盖的题目给用户看；
+   覆盖不备份，得到用户明确同意后才能去掉 `--dry-run`。
+
 用户也可以在管理面板中自行发布：「OJ」页填写凭据并检查登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
 
 # 9. 管理面板与工具
@@ -277,7 +302,7 @@ DeepSeek Harness 的会话工具只有 `algohone_status`，其余操作使用脚
 
 面板的主要标签页：**总览** 显示工作台根目录、插件版本、题目数与
 `algohone` 技能注册状态；**题目** 扫描含 `spec.json` 的题目目录，提供检查、构建（Hydro、HOJ 与其他七种 OJ）、
-本地评测、一键验题、重造数据、数据校验、自动对拍、发布与打开目录，并显示每道题的出题进度；**OJ** 管理 Hydro/HOJ/SyncOJ 档案（`id`/`kind`/`name`/`base`/`user`/`credentialEnv`）、凭据、连接测试与登录检查；
+本地评测、一键验题、重造数据、数据校验、自动对拍、发布与打开目录，并显示每道题的出题进度；**OJ** 管理 Hydro/HOJ/SyncOJ/DOMjudge/QDUOJ/UOJ 档案（`id`/`kind`/`name`/`base`/`user`/`credentialEnv`）、凭据、连接测试与登录检查；
 **比赛** 保存比赛计划并一键构建，可以为一场比赛指定预设；**模板** 管理预设、知识点与难度；**环境** 把技能与 MCP 服务接入各个 agent；**帮助** 给出用法与安全边界。
 
 面板、工具与脚本一一对应（路径相对本技能目录）：
@@ -285,6 +310,7 @@ DeepSeek Harness 的会话工具只有 `algohone_status`，其余操作使用脚
 | 面板动作 | MCP 工具 | 等价命令 |
 |---|---|---|
 | 检查 | `algohone_check` | `python tools/check_problem.py <题目目录>` |
+| —（批量检查） | — | `python generator/batch_check.py <题库目录>` |
 | 构建 Hydro | `algohone_build` | `python generator/build_package.py <题目目录> --out <ID>.zip` |
 | 构建 HOJ | `algohone_build` | `python generator/build_hoj_package.py <题目目录> --out <ID>-hoj.zip` |
 | 构建其他 OJ | `algohone_build` | `python generator/build_oj_package.py <题目目录> --target <OJ> --out <ID>-<OJ>.zip` |
@@ -295,10 +321,10 @@ DeepSeek Harness 的会话工具只有 `algohone_status`，其余操作使用脚
 | 本地评测 | `algohone_judge` | `python generator/local_judge.py <题目目录> --source std/std.cpp --time <ms>` |
 | 一键验题 | `algohone_verify` | `python generator/verify_solutions.py <题目目录>` |
 | 原题查重 | `algohone_similar` | `python generator/find_similar.py <题目目录>`，只检查脱敏，不联网 |
-| 题目审查 | `algohone_review` | `python generator/review_problem.py <题目目录> [--plan --items <各项>] [--save <报告.json>]`，可选 |
+| 题目审查 | `algohone_review` | `python generator/review_problem.py <题目目录> [--plan --items <各项>] [--out <盲审导出目录>] [--save <报告.json>]`，可选 |
 | 环境体检 | `algohone_doctor` | `python tools/doctor.py` |
 | OJ 连接测试 | `algohone_oj_test` | 对档案 `base` 做 HTTP 可达性探测（只回显状态码与耗时，不发送凭据） |
-| 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`，SyncOJ 用 `syncoj-bridge/`） |
+| 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`，SyncOJ 用 `syncoj-bridge/`，其余用 `oj-bridge/`） |
 | 发布 | 无 | 见第 8 节；面板必须先预演 |
 | 核对与更新已发布的题目 | 无 | `python hydro-bridge/update_problem.py ...`（HOJ 用 `hoj-bridge/`），见第 8 节 |
 | 查看预设与知识点 | `algohone_preset` | `python generator/presets.py [--preset <预设>] [--topics]` |

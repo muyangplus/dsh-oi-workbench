@@ -14,10 +14,20 @@ import xml.etree.ElementTree as ElementTree
 
 from import_draft import (Case, Draft, Folder, Group, ImportFailure, add_judge_source, decode_text, drop_empty,
                           natural, safe_name, sample_sections, with_newline)
+from languages import NAMES, SUFFIXES
+from spec_support import resolve_time_factors
 from tex_markdown import convert as tex_to_markdown
 from yaml_lite import YamlError, load as load_yaml
 
 SOURCE = re.compile(r"\.(cpp|cc|cxx|c\+\+)$", re.I)
+
+
+def source_suffix(name):
+    """解法在题目目录中使用的扩展名；工作台不能运行这种语言时返回 None。"""
+    if SOURCE.search(name):
+        return ".cpp"
+    suffix = os.path.splitext(name)[1].lower()
+    return suffix if suffix in SUFFIXES else None
 
 
 def pick_language(available, wanted):
@@ -327,10 +337,11 @@ def read_hydro(folder, language=None):
             draft.add("additional_file/" + safe_name(name.split("/")[-1]), name)
     sources = folder.under("std")
     main = next((n for n in sources if n == "std/std.cpp"), next((n for n in sources if SOURCE.search(n)), None))
+    main = main or next((n for n in sources if source_suffix(n)), None)
     if main:
-        draft.add("std/std.cpp", main)
+        draft.add("std/std" + source_suffix(main), main)
     for name in sources:
-        if name != main and re.search(r"\.(cpp|py)$", name):
+        if name != main and name.endswith(SUFFIXES):
             draft.add("std/" + safe_name(name.split("/")[-1]), name)
     solutions = folder.under("solution")
     main = next((n for n in solutions if n == "solution/solution.md"), next((n for n in solutions if n.endswith(".md")), None))
@@ -420,8 +431,7 @@ def hydro_config(draft, config):
         if len(values) > 1:
             draft.note("各测试点的%s不同（%d 到 %d%s），工作台每题只有一个，已取最大值" % (label, values[0], values[-1], unit))
         setattr(draft, "time_ms" if key == "time" else "memory_mb", values[-1])
-    if config.get("time_limit_rate") or config.get("memory_limit_rate"):
-        draft.note("原题按语言放宽了时限或内存，工作台没有对应设置")
+    hydro_rates(draft, config)
     if config.get("filename"):
         stem = str(config["filename"])
         draft.io = (stem + ".in", stem + ".out")
@@ -429,6 +439,26 @@ def hydro_config(draft, config):
     extra = [str(name) for name in config.get("user_extra_files") or []]
     if extra:
         draft.note("原题会把 %s 和选手程序一起编译或运行，可能是函数交互题。工作台没有自动转换，请按 judge.type=grader 手动配置" % "、".join(extra))
+
+
+def hydro_rates(draft, config):
+    """按语言放宽的时限。没有写明的语言，按 Hydro 自带的倍数。"""
+    rates = config.get("time_limit_rate")
+    if isinstance(rates, dict) and rates:
+        factors, used = {}, set()
+        for name, ids, usual in (("java", ("java",), 2), ("kotlin", ("kt", "kt.jvm"), 2), ("python", ("py.pypy3", "py.py3", "py", "py.py2"), 1)):
+            factors[name] = next((rates[key] for key in ids if key in rates), usual)
+            used.update(ids)
+        try:
+            resolve_time_factors({"timeFactors": factors})
+            draft.extra["timeFactors"] = factors
+        except ValueError as error:
+            draft.note("原题的语言%s，没有导入" % error)
+        others = [str(key) for key in rates if key not in used]
+        if others:
+            draft.note("原题还给这些语言单独设置了时限，工作台没有对应设置: %s" % "、".join(others))
+    if config.get("memory_limit_rate"):
+        draft.note("原题按语言放宽了内存，工作台没有对应设置")
 
 
 def hydro_file(folder, name):
@@ -844,26 +874,26 @@ def polygon_solutions(draft, root):
         if not path or path not in folder:
             continue
         name = safe_name(path.split("/")[-1])
-        stem, ext = os.path.splitext(name)
-        cpp = bool(SOURCE.search(name))
-        if tag == "main" and cpp:
-            draft.add("std/std.cpp", path)
+        stem, suffix = os.path.splitext(name)[0], source_suffix(name)
+        if tag == "main" and suffix:
+            draft.add("std/std" + suffix, path)
             standard = re.search(r"g\+\+(\d\d)", source.get("type") or "")
             if standard and int(standard.group(1)) in (17, 20, 23):
                 modern.append(standard.group(1))
             continue
-        if not cpp and ext != ".py":
-            draft.note("解法 %s 不是 C++ 或 Python，工作台不能运行，保存在 import/files/" % name)
+        if not suffix:
+            draft.note("解法 %s 的语言不支持（可以用 %s），工作台不能运行，保存在 import/files/" % (name, NAMES))
             continue
         if tag == "do-not-run":
             continue
         role, expect = EXPECT.get(tag, EXPECT["rejected"])
         role = role or "std"
-        target = "solutions/%s%s" % (stem, ".cpp" if cpp else ext)
+        target = "solutions/%s%s" % (stem, suffix)
         if not draft.add(target, path):
             continue
         draft.solutions.append({"source": target, "role": role, "expect": expect if isinstance(expect, list) else [expect]})
         if node.find("extra-tags") is not None and len(node.find("extra-tags")):
             draft.note("解法 %s 对部分测试组另有预期结果，工作台只保留了整体预期" % name)
     if modern:
-        draft.note("标程原来用 C++%s 编译，工作台固定使用 C++14，编译不通过时需要改写" % modern[0])
+        draft.extra["compile"] = {"cpp": "-O2 -std=c++%s -static" % modern[0]}
+        draft.note("标程原来用 C++%s 编译，已写入 spec.json 的 compile.cpp" % modern[0])

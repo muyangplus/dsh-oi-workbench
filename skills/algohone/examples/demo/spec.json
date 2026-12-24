@@ -12,6 +12,7 @@
   ],
   "time": "1000ms",
   "memory": "256m",
+  "answer": { "max": "10^5 * 10^9 * 17" },
   "stackLimit": 256,
   "difficulty": 2,
   "compile": {
@@ -24,10 +25,12 @@
     },
     {
       "source": "wrong_int.cpp",
+      "kind": "detail",
       "expect": "WA"
     },
     {
       "source": "wrong_scan.cpp",
+      "kind": "slow",
       "expect": "TLE",
       "score": 68
     }

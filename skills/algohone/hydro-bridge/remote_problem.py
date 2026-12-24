@@ -25,7 +25,7 @@ ATTACHMENT = "附加文件"
 TYPES = {DATA: "testdata", ATTACHMENT: "additional_file"}
 CONFIG = "config.yaml"
 # config.yaml 中由本地题目决定的键；其余（例如网页上设置的 langs）更新时原样保留
-MANAGED = {"type", "time", "memory", "score", "filename", "checker_type", "checker", "interactor", "subtasks", "cases"}
+MANAGED = {"type", "time", "time_limit_rate", "memory", "score", "filename", "checker_type", "checker", "interactor", "subtasks", "cases"}
 # Hydro 上传时按“已有 + 本次”计算文件数，默认上限 100，重传整套数据会被拒绝，所以分批
 BATCH_FILES = 20
 BATCH_BYTES = 32 * 1024 * 1024
@@ -58,6 +58,14 @@ def megabytes(value):
     return "%g MB" % (float(match.group(1)) * {"k": 1 / 1024, "g": 1024}.get(match.group(2), 1))
 
 
+def language_rates(config):
+    """各语言的时限倍数。没有写时按 Hydro 自带的设置：Java 与 Kotlin 两倍，其余不放宽。"""
+    given = config.get("time_limit_rate")
+    rates = {"java": 2, "kt": 2, "py": 1, "py.py3": 1, "py.pypy3": 1, **(given if isinstance(given, dict) else {})}
+    return "，".join("%s %g" % (name, rates[name]) if isinstance(rates[name], (int, float)) else "%s %s" % (name, rates[name])
+                    for name in sorted(rates) if name not in ("kt.jvm", "py.py2"))
+
+
 def judge_settings(text):
     """config.yaml 转成 (设置, 测试点)。没有写测试点时返回 None，由 Hydro 按文件名识别。"""
     config = load_yaml(text) or {}
@@ -65,6 +73,7 @@ def judge_settings(text):
         raise ValueError("config.yaml 不是键值结构")
     fields = {
         "时限": milliseconds(config.get("time", "1000ms")),
+        "语言时限倍数": language_rates(config),
         "内存限制": megabytes(config.get("memory", "256m")),
         "评测类型": config.get("type") or "default",
         "checker": "%s（%s）" % (config["checker"], config.get("checker_type") or "default") if config.get("checker") else "",

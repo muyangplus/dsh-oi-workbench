@@ -2,13 +2,15 @@
 
 *A workbench for competitive programming problem setters*
 
+**简体中文** | [English](docs/en/README.md)
+
 算砚 AlgoHone，算法竞赛出题工作台：帮助你和 AI agent 一起完成从选知识点到发布题目的整个出题流程。
 
 - **出题**：锁定知识点，设计测试点与分数表，编写题面、标程、数据与题解。
 - **检验**：本地评测、随机对拍、校验数据，并用错误解法检验数据强度。支持 testlib checker 与交互题。
 - **导入**：把已有的 Hydro、HOJ 或 Polygon 题目包转成题目目录，继续修改、评测和重新打包。
 - **打包**：生成 Hydro、HOJ、SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge 与 DMOJ 的题目包。
-- **发布**：把题目发布到你自己的 Hydro、HOJ 或 SyncOJ。Hydro 与 HOJ 上的题目还可以核对并更新。
+- **发布**：把题目发布到你自己的 Hydro、HOJ、SyncOJ、DOMjudge、QDUOJ 或 UOJ。Hydro 与 HOJ 上的题目还可以核对并更新。
 - **办比赛**：按难度与知识点组卷，生成整卷 PDF、样例包与 Lemon 数据，在 Hydro 与 HOJ 上创建比赛，赛后分析成绩。
 - **管理**：用模板预设统一出题习惯，用 git 保存每道题的版本。
 
@@ -45,6 +47,7 @@ npx @muyangplus/algohone panel
 |---|---|
 | Python >= 3.10 | 必需。所有脚本只用标准库 |
 | g++，支持 C++14 | 本地评测与验证数据 |
+| gcc、JDK、PyPy、Kotlin 编译器 | 仅在用对应语言写解法时，见[解法的语言](docs/checking.md#解法的语言) |
 | Node.js >= 20 | `algohone` 命令、MCP 服务与独立面板。DeepSeek Harness 自身可能要求更高的版本 |
 | DeepSeek Harness >= 0.1.5-rc.3，实际测试过的版本见[版本记录](version-records/VERSION.md#deepseek-harness-兼容范围) | 仅在 DeepSeek Harness 中使用时 |
 | git >= 2.26 | 仅在面板中保存题目版本时 |
@@ -72,7 +75,8 @@ npx @muyangplus/algohone panel
 
 - Hydro 与 HOJ 的发布、核对、更新与创建比赛只在本地搭建的实例上验证过，没有在正式站点上验收。
 - SyncOJ 可以用访问令牌在面板内发布，需要 0.6.0 之后的版本；更早的版本请在它的后台导入题目包。
-- HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge 与 DMOJ 只生成题目包，需要自己导入。HUSTOJ 与洛谷没有在真实实例上验收。
+- DOMjudge、QDUOJ 与 UOJ 社区版可以在面板内发布与覆盖题目，不能创建比赛与读取成绩，也只在本地搭建的实例上验证过。
+- HUSTOJ、洛谷与 DMOJ 只生成题目包，需要自己导入。HUSTOJ 与洛谷没有在真实实例上验收。
 - Cursor、Windows 与 macOS 没有实测。
 
 各 OJ 验证过的版本见[验证情况](docs/publishing.md#验证情况)。首次发布到正式站点前，请先用一道对选手隐藏的题目试验，并到网页上核对。

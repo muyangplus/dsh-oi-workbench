@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-run_limited.py —— 运行一个程序，限制时间并测量峰值内存（local_judge.py 内部使用，不支持 Windows）。
+run_limited.py —— 运行一个程序，限制时间并测量峰值内存（local_judge.py 在加速内核不能使用时调用，不支持 Windows）。
 
 用法:
-    python run_limited.py <结果文件> <时限秒数> <地址空间上限字节> <程序> [参数...]
+    python run_limited.py <结果文件> <时限秒数> <地址空间上限字节，0 为不限制> <程序> [参数...]
 
 标准输入输出原样交给被测程序，结果以 JSON 写入结果文件：
     {"returncode": 0, "elapsed_ms": 12.3, "peak_mb": 4.5, "timeout": false}
@@ -26,7 +26,8 @@ def main():
     report, timeout, space = sys.argv[1], float(sys.argv[2]), int(sys.argv[3])
     try:
         # 远高于题目内存限制，只防止失控的程序耗尽整机内存；是否超限看峰值。
-        resource.setrlimit(resource.RLIMIT_AS, (space, space))
+        if space:
+            resource.setrlimit(resource.RLIMIT_AS, (space, space))
     except (ValueError, OSError):
         pass
     start = time.perf_counter()

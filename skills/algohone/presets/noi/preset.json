@@ -1,7 +1,9 @@
 {
   "name": "NOI",
   "summary": "部分分与子任务，文件读写",
-  "rules": { "scoring": "points", "contest": "oi", "io": "file" },
+  "rules": { "scoring": "points", "contest": "oi", "io": "file", "cppStandard": "c++14", "optimize": "O2",
+    "timeFactors": { "java": 2, "kotlin": 2, "python": 2 } },
+  "parts": { "hide": [], "misleading": false },
   "cover": {
     "subtitle": "",
     "level": "",

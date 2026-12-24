@@ -6,6 +6,7 @@ make_data.py —— 一键重造数据：用生成器重新生成全部输入，
 用法:
     python make_data.py <题目目录> [--dry-run]     重造输入与答案
     python make_data.py <题目目录> --answers       保留现有输入，只用标程重算答案
+    加 --jobs N 时，最多同时运行 N 个标程，缺省为核数。
 
 生成器放在题目的 generator/ 中，按下面的顺序确定：
     1. spec.json 的 generator。可以是一个文件，也可以逐点写明命令：
@@ -42,10 +43,11 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from local_judge import (DEFAULT_COMPILE, Limits, compile_source, load_spec, parse_memory_mb, parse_time_ms, read_tail,
+from local_judge import (DEFAULT_COMPILE, Limits, build_program, compile_source, load_spec, parse_memory_mb, parse_time_ms, read_tail,
                          run_command, run_program)
 from solutions import SolutionError, find_solution
-from spec_support import DEFAULT_MEMORY, grader_path, limit_errors, resolve_io, resolve_judge
+from spec_support import (DEFAULT_MEMORY, grader_path, limit_errors, resolve_compile, resolve_io, resolve_judge, resolve_time_factors,
+                          scaled_time, time_factor)
 from validate_data import Validator, find_validator, input_files
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -235,13 +237,13 @@ def check_coverage(pdir, spec, names):
         print("[warn] spec.json 没有引用: %s，这些测试点不会计分" % listing(extra))
 
 
-def check_legal(validator, data, names):
+def check_legal(validator, data, names, jobs):
     def check(name):
         path = os.path.join(data, name)
         error = validator.check(path, "data", name[:-3]) if validator.grouped else None
         return error or validator.check(path, "data")
 
-    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+    with ThreadPoolExecutor(jobs) as pool:
         errors = [(name, error) for name, error in zip(names, pool.map(check, names)) if error]
     if errors:
         raise DataError("%d 个输入不合法\n%s" % (len(errors), "\n".join("  %s: %s" % error for error in errors[:20])))
@@ -257,10 +259,9 @@ class Std:
         except SolutionError as error:
             raise DataError(str(error))
         if solution is None:
-            raise DataError("没有找到标程 std/std.cpp，无法生成答案")
+            raise DataError("没有找到标程，期望在 std/std.cpp，无法生成答案")
         self.source, self.tmp = solution.source, tmp
         self.memory_mb = parse_memory_mb(spec.get("memory", DEFAULT_MEMORY))
-        self.time_ms = parse_time_ms(spec.get("time", "1000ms")) * STD_FACTOR
         judge = resolve_judge(spec)
         grader = grader_path(pdir, judge)
         if judge["type"] == "grader" and not grader:
@@ -273,15 +274,11 @@ class Std:
             name = os.path.basename(pdir)
             self.file_io = [name + ".in", name + ".out"]
         path = solution.path(pdir)
-        if path.endswith(".py"):
-            self.command = [sys.executable, path]
-            return
-        exe = os.path.join(tmp, "std" + EXE)
-        result = compile_source(path, exe, DEFAULT_COMPILE, [os.path.dirname(grader)] if grader else None,
-                                [grader] if grader else ())
-        if result.returncode != 0:
-            raise DataError("标程编译失败: %s\n%s" % (self.source, result.stderr))
-        self.command = [exe]
+        self.command, error = build_program(path, tmp, "std", resolve_compile(spec).flags, self.memory_mb, grader)
+        if error:
+            raise DataError("标程编译失败: %s\n%s" % (self.source, error))
+        factor = time_factor(resolve_time_factors(spec), self.command.language)
+        self.time_ms = scaled_time(parse_time_ms(spec.get("time", "1000ms")), factor) * STD_FACTOR
 
     def answer(self, data, output):
         """把 data 的答案写到 output，返回 None 或出错原因。"""
@@ -317,7 +314,7 @@ def answer_name(pdir, cases, name):
     return old[0] if old else stem + ".out"
 
 
-def make_answers(pdir, spec, source, names, output, std):
+def make_answers(pdir, spec, source, names, output, std, jobs):
     """生成全部答案到 output，返回 {输入文件名: 答案文件名}。std 是正在编译的标程，交互题没有。"""
     cases = spec_cases(spec)
     answers = {name: answer_name(pdir, cases, name) for name in names}
@@ -330,7 +327,7 @@ def make_answers(pdir, spec, source, names, output, std):
             shutil.copyfile(given, os.path.join(output, answer))
         return answers
     std = std.result()
-    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+    with ThreadPoolExecutor(jobs) as pool:
         errors = list(pool.map(lambda n: std.answer(os.path.join(source, n), os.path.join(output, answers[n])), names))
     failed = ["  %s: %s" % pair for pair in zip(names, errors) if pair[1]]
     if failed:
@@ -365,9 +362,9 @@ def install(pdir, output, names, backup):
     return folder
 
 
-def make_data(pdir, answers_only=False, dry_run=False, backup=True):
+def make_data(pdir, answers_only=False, dry_run=False, backup=True, jobs=None):
     """重造一道题的数据。失败时抛出 DataError，data/ 保持原样。"""
-    pdir = os.path.abspath(pdir)
+    pdir, jobs = os.path.abspath(pdir), jobs or os.cpu_count() or 1
     spec = load_spec(pdir)
     errors = limit_errors(spec)
     if errors:
@@ -389,12 +386,12 @@ def make_data(pdir, answers_only=False, dry_run=False, backup=True):
         check_coverage(pdir, spec, names)
         if validator:
             validator.finish()
-            check_legal(validator, source, names)
+            check_legal(validator, source, names, jobs)
         else:
             print("[note] 没有校验程序 validator.cpp，没有检查输入是否合法")
         output = os.path.join(tmp, "output")
         os.makedirs(output)
-        answers = make_answers(pdir, spec, source, names, output, std)
+        answers = make_answers(pdir, spec, source, names, output, std, jobs)
         if not answers_only:
             for name in names:
                 shutil.move(os.path.join(source, name), os.path.join(output, name))
@@ -426,11 +423,14 @@ def main():
     parser.add_argument("problem_dir")
     parser.add_argument("--answers", action="store_true", help="保留现有输入，只用标程重算答案")
     parser.add_argument("--dry-run", action="store_true", help="只报告哪些测试点会变化，不写入")
+    parser.add_argument("--jobs", type=int, help="最多同时运行几个标程，缺省为核数")
     args = parser.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs 必须大于 0")
     if not os.path.isdir(args.problem_dir):
         sys.exit("[error] 题目目录不存在: %s" % args.problem_dir)
     try:
-        make_data(args.problem_dir, args.answers, args.dry_run)
+        make_data(args.problem_dir, args.answers, args.dry_run, jobs=args.jobs)
     except DataError as error:
         sys.exit("[error] %s" % error)
 

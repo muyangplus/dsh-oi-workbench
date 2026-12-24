@@ -18,8 +18,11 @@ from dataclasses import dataclass, field
 from xml.sax.saxutils import escape, quoteattr
 
 import build_hoj_package as hoj
+import languages
 import markdown_html
 import spec_support
+from solutions import main_std
+from statement_parts import visible_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -55,6 +58,7 @@ class Problem:
     attachments: list = field(default_factory=list)
     source: str = ""
     notes: list = field(default_factory=list)
+    spec: dict = field(default_factory=dict)
     # 以下设置只有 SyncOJ 能表达
     folder: str = ""
     kind: str = "traditional"                       # traditional | grader | answer_only | interactive
@@ -190,7 +194,7 @@ def load_problem(pdir, native=False):
     statement = os.path.join(pdir, "problem.md")
     if not os.path.isfile(statement):
         raise PackageError("缺少题面 problem.md")
-    markdown = read_text(statement)
+    markdown = visible_text(read_text(statement), spec)
     judge = spec_support.resolve_judge(spec)
     kind, grader = "traditional", None
     if judge["compare"] not in spec_support.COMPARE_MODES:
@@ -208,7 +212,7 @@ def load_problem(pdir, native=False):
     if kind in ("traditional", "answer_only") and judge["spj"] and not judge["checker"]:
         raise PackageError("特殊评测未指定 judge.checker")
     limit = spec.get("examplesLimit", hoj.DEFAULT_EXAMPLES_LIMIT)
-    std = os.path.join(pdir, "std", "std.cpp")
+    std = main_std(pdir)
     extra = os.path.join(pdir, "additional_file")
     return Problem(
         code=str(spec.get("pid") or os.path.basename(pdir)),
@@ -224,21 +228,33 @@ def load_problem(pdir, native=False):
         acm=spec_support.resolve_mode(spec) == "acm",
         checker=find_source(pdir, judge["checker"], "checker") if judge["checker"] else None,
         interactor=find_source(pdir, judge["interactor"], "interactor") if kind == "interactive" else None,
-        std=std if os.path.isfile(std) else None,
+        std=os.path.join(pdir, *std.split("/")) if std else None,
         attachments=[os.path.join(extra, f) for f in sorted(os.listdir(extra))
                      if os.path.isfile(os.path.join(extra, f))] if os.path.isdir(extra) else [],
         source=str(spec.get("source") or ""),
+        spec=spec,
         folder=os.path.basename(os.path.abspath(pdir)),
         kind=kind,
         compare=judge["compare"],
         files=(io_in, io_out) if io_mode == "file" else None,
-        compile_flags=(spec.get("compile") or {}).get("cpp"),
+        compile_flags=syncoj_flags(spec),
         grader=grader,
         stack_mb=spec_support.parse_memory_mb(spec["stackLimit"]) if spec.get("stackLimit") else None,
     )
 
 
 # ---------- 公用部件 ----------
+
+def std_language(problem, oj):
+    """标程的语言；没有标程，或这个 OJ 没有这种语言时返回 None，后一种情况会告诉用户。"""
+    if not problem.std:
+        return None
+    language = languages.language_of(problem.std)
+    if language.oj_name is None:
+        problem.notes.append("%s 没有 %s，包里不含标程" % (oj, language.name))
+        return None
+    return language
+
 
 def statement_parts(problem):
     """拆成 描述 / 输入 / 输出 / 提示；样例由各 OJ 自己的样例字段展示。"""
@@ -395,6 +411,16 @@ def syncoj_testdata(p):
     return files
 
 
+def syncoj_flags(spec):
+    """SyncOJ 的编译参数；没有写 compile.cpp 时返回 None，由 SyncOJ 使用自己的默认参数，与缺省选项相同。"""
+    given = (spec.get("compile") or {}).get("cpp")
+    if not given:
+        return None
+    options = spec_support.resolve_compile(spec)
+    static = ["-static"] if "-static" in given.split() else []
+    return " ".join(["-" + options.optimize, "-std=" + options.standard, *static, *options.others])
+
+
 def syncoj_entry(p):
     """清单中的一道题与它的内层数据包。"""
     if not 100 <= p.time_ms <= 60000 or not 16 <= p.memory_mb <= 4096:
@@ -496,8 +522,9 @@ def build_hustoj(p):
     if parts["hint"]:
         rows.append(node("hint", "[md]\n%s\n[/md]" % parts["hint"]))
     rows.append(node("source", " ".join(p.tags) or p.source))
-    if p.std:
-        rows.append(node("solution", read_text(p.std), language="C++"))
+    language = std_language(p, "HUSTOJ")
+    if language:
+        rows.append(node("solution", read_text(p.std), language=language.name))
     if p.checker:
         rows.append(node("spj", standalone_source(p.checker, adapter=HUSTOJ_CHECKER), language="C++"))
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n<fps version="1.2" url="https://github.com/zhblue/freeproblemset/">\n' \
@@ -517,6 +544,7 @@ def build_qduoj(p):
     def rich(markdown):
         return {"format": "html", "value": markdown_html.to_html(markdown)}
 
+    language = std_language(p, "QDUOJ")
     n = len(p.cases)
     scores = [g.score for g in p.groups] if not p.acm else [100 // n + (i < 100 % n) for i in range(n)]
     payload = {
@@ -531,7 +559,7 @@ def build_qduoj(p):
         "samples": [{"input": read_text(i), "output": read_text(o)} for i, o in p.samples],
         "template": {}, "spj": None, "rule_type": "ACM" if p.acm else "OI",
         "source": p.source,
-        "answers": [{"language": "C++", "code": read_text(p.std)}] if p.std else [],
+        "answers": [{"language": language.oj_name, "code": read_text(p.std)}] if language else [],
     }
     files = {"1/problem.json": json.dumps(payload, ensure_ascii=False, indent=2)}
     files.update(numbered(p.cases, "1/testcase/"))
@@ -592,18 +620,27 @@ def build_uoj(p):
     files.update(numbered(p.samples, "ex_data"))
     if p.checker:
         files["chk.cpp"] = read_text(p.checker)
-    if p.std:
+    if p.std and languages.language_of(p.std) is languages.CPP:
         files["std.cpp"] = read_text(p.std)
+    elif p.std:
+        p.notes.append("UOJ 的数据包只收 C++ 标程，包里不含 %s 标程" % languages.language_of(p.std).name)
     if "." in seconds:
         p.notes.append("时限是小数秒，旧版 UOJ 只支持整数秒")
     p.notes.append("UOJ 的数据包不含题面，请把 problem.md 粘贴到题目编辑页；没有数据校验器 val.cpp 时请关闭 Hack")
     return files
 
 
+def submission_name(std):
+    """DOMjudge 按扩展名判断语言；Java 的 public 类必须与文件同名。"""
+    if languages.language_of(std) is languages.JAVA:
+        return languages.java_names(read_text(std))[0] + ".java"
+    return os.path.basename(std)
+
+
 def build_domjudge(p):
     note_lost_scores(p, "DOMjudge")
     if not p.std:
-        raise PackageError("DOMjudge 题目包需要标程 std/std.cpp")
+        raise PackageError("DOMjudge 题目包需要标程，期望在 std/std.cpp")
     body = markdown_html.to_html(p.markdown, math="html")
     leftover = markdown_html.leftover_tex(body)
     if leftover:
@@ -614,7 +651,7 @@ def build_domjudge(p):
         "problem.yaml": "name: %s\nvalidation: %s\nlimits:\n  memory: %d\n" % (yaml_text(p.title), validation, p.memory_mb),
         "problem.html": '<!DOCTYPE html>\n<html lang="zh">\n<head><meta charset="utf-8"><title>%s</title></head>\n<body>\n%s\n</body>\n</html>\n'
                         % (escape(p.title), body),
-        "submissions/accepted/std.cpp": read_text(p.std),
+        "submissions/accepted/" + submission_name(p.std): read_text(p.std),
     }
     files.update(numbered(p.samples, "data/sample/", "ans"))
     files.update(numbered(p.cases, "data/secret/", "ans"))
@@ -687,10 +724,19 @@ def zip_bytes(files):
     return buffer.getvalue()
 
 
+def build_files(problem, target):
+    """返回 {包内文件名: 内容}，并在 problem.notes 中说明没有写入的编译选项与语言时限。"""
+    files = TARGETS[target].build(problem)
+    if target != "syncoj":    # SyncOJ 写入了编译参数，也只有 C 与 C++，时限没有差别
+        std = languages.language_of(problem.std) if problem.std else None
+        problem.notes += spec_support.language_notes(problem.spec, TARGETS[target].label, std)
+    return files
+
+
 def build(pdir, target):
     """返回 (problem, zip 内容)；problem.notes 是需要告诉用户的事项。"""
     problem = load_problem(pdir, native=target == "syncoj")
-    return problem, zip_bytes(TARGETS[target].build(problem))
+    return problem, zip_bytes(build_files(problem, target))
 
 
 def build_syncoj_contest(pdirs):

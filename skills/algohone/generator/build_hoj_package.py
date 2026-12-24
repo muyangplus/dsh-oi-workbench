@@ -31,8 +31,15 @@ import time
 import zipfile
 
 import spec_support
+import statement_parts
+from languages import CPP, language_of
+from solutions import main_std
 
-DEFAULT_COMPILE_CPP = "-O2 -std=c++14 -static"
+# HOJ 自带的 C++ 语言名称。没有列出的标准与优化级别，HOJ 上没有对应的语言。
+CPP_NAMES = {"c++14": "C++", "c++17": "C++ 17", "c++20": "C++ 20"}
+OPTIMIZE_NAMES = {"O0": "", "O2": " With O2"}
+# HOJ 给 C 与 C++ 以外的语言固定两倍时限与内存，不能按题目修改。它没有 Kotlin。
+TIME_RATES = {"java": 2, "python": 2}
 VALID_JUDGE_MODES = {"default", "spj", "interactive"}
 VALID_CASE_MODES = {"default", "subtask_lowest", "subtask_average"}
 DEFAULT_CODE_TEMPLATES = [{"code": "", "language": "C++"}]
@@ -175,13 +182,34 @@ def fill_default_scores(cases):
     return cases
 
 
+def cpp_language(options):
+    """与编译选项一致的 HOJ 语言名称，没有时返回 None。"""
+    name, suffix = CPP_NAMES.get(options.standard), OPTIMIZE_NAMES.get(options.optimize)
+    return None if name is None or suffix is None else name + suffix
+
+
+def package_notes(spec, pdir):
+    """HOJ 不能表达的编译选项与语言时限。"""
+    std = main_std(pdir)
+    compiles = cpp_language(spec_support.resolve_compile(spec)) is not None and not spec.get("languages")
+    return spec_support.language_notes(spec, "HOJ", language_of(std) if std else None, compiles, TIME_RATES)
+
+
+def default_languages(pdir, options=spec_support.CompileOptions()):
+    """没有写 languages 时允许提交的语言：C++，与编译选项一致的 C++，以及标程使用的语言。"""
+    std = main_std(pdir)
+    language = language_of(std) if std else CPP
+    if language.oj_name is None:
+        print("[warn] HOJ 没有 %s，题目只允许提交 C++。请在 spec.json 的 languages 中写明允许的语言" % language.name)
+    chosen = None if options.usual else cpp_language(options)
+    return ["C++"] + ([chosen] if chosen and chosen != "C++" else []) + ([language.oj_name] if language is not CPP and language.oj_name else [])
+
+
 def parse_problem_md_sections(pdir):
-    """解析 problem.md 的二级标题，返回 {标题: 内容}。"""
-    md_path = os.path.join(pdir, "problem.md")
-    if not os.path.exists(md_path):
+    """解析题面显示的部分的二级标题，返回 {标题: 内容}。"""
+    if not os.path.exists(os.path.join(pdir, "problem.md")):
         return {}
-    with open(md_path, encoding="utf-8") as f:
-        text = f.read()
+    text = statement_parts.read_statement(pdir, load_spec(pdir))
     sections = {}
     cur_title = None
     cur_lines = []
@@ -228,12 +256,12 @@ def parse_problem_md(pdir):
     out = pick("输出格式", "输出")
     data_range = pick("数据范围", "数据范围与约定", "Constraints")
     fixed = {"描述", "题目描述", "Description", "题面", "输入", "输出", "数据范围", "数据范围与约定", "Constraints"}
-    # 自己增加的小节：在输入格式之前的放进描述，其余放进提示。样例由 examples 展示。
+    # 自己增加的小节与样例解释：在输入格式之前的放进描述，其余放进提示。样例由 examples 展示。
     before, after, passed = [], [], False
     for title, body in sections.items():
         name = title.replace("格式", "").strip()
         passed = passed or name == "输入"
-        if body and name not in fixed and "样例" not in title:
+        if body and name not in fixed and ("样例" not in title or re.search(r"解释|说明", title)):
             (after if passed else before).append("**%s**\n\n%s" % (title, body))
     if not desc:
         return "\n".join(sections.values()).strip(), inp, out, data_range
@@ -391,7 +419,7 @@ def build_hoj_payload(spec, cases, pdir):
     memory = spec_support.parse_memory_mb(spec.get("memory", spec_support.DEFAULT_MEMORY))
     io_mode, io_in, io_out = spec_support.resolve_io(spec)
     file_io = {"input": io_in, "output": io_out} if io_mode == "file" else {}
-    languages = spec.get("languages") or ["C++"]
+    languages = spec.get("languages") or default_languages(pdir, spec_support.resolve_compile(spec))
     tags = spec.get("tags") or []
     code_templates = spec.get("codeTemplates") or DEFAULT_CODE_TEMPLATES
     hint = spec.get("hint")
@@ -558,6 +586,8 @@ def main():
         print(f"     OI 总分: {payload['problem']['ioScore']}")
     if any(st.get("if") for st in spec.get("subtasks") or []):
         print("[note] HOJ 不支持 subtask 依赖，依赖未写入包内，得分可能偏高")
+    for note in package_notes(spec, pdir):
+        print(f"[note] {note}")
 
 
 if __name__ == "__main__":
