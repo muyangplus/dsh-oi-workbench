@@ -5,7 +5,7 @@
 ## `algohone` 命令
 
 没有全局安装时，用 `npx @muyangplus/algohone` 代替 `algohone`。
-`aho` 是 `algohone` 的缩写，全局安装后可用。旧命令 `oiwb` 仍可使用。三者功能相同。
+`aho` 是 `algohone` 的缩写，全局安装后可用。两者功能相同。
 
 | 命令 | 作用 |
 |---|---|
@@ -14,12 +14,13 @@
 | `algohone install --agent <名称>` | 接入 agent：安装技能并登记 MCP 服务，OpenCode 另外安装内置面板 |
 | `algohone uninstall --agent <名称>` | 断开 agent |
 | `algohone update [--project <目录>]` | 更新到最新版本，并显示更新日志 |
-| `algohone config [<名称> <值>]` | 查看或修改[更新设置](#更新设置) |
+| `algohone config [<名称> <值>]` | 查看或修改[更新设置](#更新设置)与[重测设置](checking.md#超时一点点时重测) |
 | `algohone list [--project <目录>]` | 查看接入状态 |
 | `algohone status [--root <目录>] [--json]` | 查看各题进度与下一步 |
 | `algohone check <题目目录> [--json]` | 检查题目是否齐全 |
 | `algohone judge <题目目录> [--source <源码>] [--json]` | 本地评测，默认评测标程 |
-| `algohone batch [<目录>…] [--steps <步骤>] [--jobs <N>] [--rerun]` | [批量检查](checking.md#批量检查)整个题库，可以中断后继续，`--help` 查看全部选项 |
+| `algohone batch [<目录>…] [--steps <步骤>] [--jobs <N>] [--rerun\|--failed]` | [批量检查](checking.md#批量检查)整个题库，可以中断后继续，`--help` 查看全部选项 |
+| `algohone blind export\|save\|summary [<目录>…]` | [批量盲审](checking.md#批量盲审)：导出题面、保存报告并汇总，`--help` 查看全部选项 |
 | `algohone build <题目目录> [--target <OJ>] [--json]` | 打包，默认打包 Hydro 与 HOJ |
 | `algohone import <题目包> [--root <目录>] [--json]` | [导入](authoring.md#导入已有题目) Hydro、HOJ 或 Polygon 题目包，每道题新建一个目录 |
 | `algohone pick <条件>… [--repeat] [--save <比赛标题>] [--root <目录>] [--json]` | [按条件选题](contests.md#按条件选题)组卷，可以保存为比赛计划 |
@@ -57,6 +58,8 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 来源、镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
 
+`retest`、`retest-times` 与 `retest-percent` 不属于更新，见[超时一点点时重测](checking.md#超时一点点时重测)。
+
 ## MCP 工具
 
 | 工具 | 作用 |
@@ -83,18 +86,19 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 - `algohone_status`、`algohone_check`、`algohone_judge` 与 `algohone_build` 可以在对话中显示[交互卡片](panel.md#对话内卡片)，不支持卡片的客户端只收到文本结果。
 - DeepSeek Harness 中只有 `algohone_status`，其余操作使用面板或脚本。
 - 没有发布与更新线上题目的工具，这些操作需要在面板中确认，或由你明确要求 agent 执行脚本。
-- 根目录依次取自 `--root` 或 `OIWB_ROOT`、agent 声明的项目目录、当前目录。
+- 根目录依次取自 `--root` 或 `AHO_ROOT`、agent 声明的项目目录、当前目录。
 
 ## 环境变量
 
 | 变量 | 作用 |
 |---|---|
-| `OIWB_ROOT` | 工作台根目录，等同 `--root` |
-| `OIWB_PYTHON` | `algohone` 使用的 Python 解释器 |
-| `OIWB_SOLUTION_PYTHON` | 运行 Python 解法的解释器，默认优先使用 `pypy3`，见[解法的语言](checking.md#解法的语言) |
-| `OIWB_HOME` | 系统数据目录，默认 `~/.algohone`；已有旧版本的数据目录时沿用它 |
-| `OIWB_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
-| `OIWB_NATIVE` | 设为 0 时不使用 C++ 加速内核，评测与对拍的结论不变，只是较慢 |
+| `AHO_ROOT` | 工作台根目录，等同 `--root` |
+| `AHO_PYTHON` | `algohone` 使用的 Python 解释器 |
+| `AHO_SOLUTION_PYTHON` | 运行 Python 解法的解释器，默认优先使用 `pypy3`，见[解法的语言](checking.md#解法的语言) |
+| `AHO_HOME` | 系统数据目录，默认 `~/.algohone`；已有旧版本的数据目录时沿用它 |
+| `AHO_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
+| `AHO_IGNORE_BUSY` | 设为 1 时不判断[机器是否正忙](checking.md#机器正忙时)，超时总是按本机用时 |
+| `AHO_NATIVE` | 设为 0 时不使用 C++ 加速内核，评测与对拍的结论不变，只是较慢 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
 | `SYNCOJ_TOKEN` | 发布到 SyncOJ 的访问令牌 |
@@ -107,6 +111,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/oj.json` | OJ 连接档案，只记录凭据名 |
 | `~/.algohone/contests.json` | 比赛计划 |
 | `~/.algohone/analysis/` | 各比赛计划最近一次赛后分析的结果，不含选手信息 |
+| `~/.algohone/scores/` | [多场分析](contests.md#多场分析)用的每个人的成绩与用户名对照表，主动开启后才有，只有当前用户能读取 |
 | `~/.algohone/backups/` | 更新已发布的题目之前，备份的线上内容，不会自动清理 |
 | `~/.algohone/update.json` | 更新设置 |
 | `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |
@@ -115,7 +120,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/kb/`、`reference/` | 自定义知识库与参考题 |
 | `~/.algohone/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 
-`OIWB_HOME` 会改变连接档案、比赛计划、模板与程序副本的位置。
+`AHO_HOME` 会改变连接档案、比赛计划、模板与程序副本的位置。
 
 ## 脚本
 
@@ -133,6 +138,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/presets.py` | 查看模板预设与新题可用的知识点 |
 | `generator/local_judge.py` | 本地评测 |
 | `generator/verify_solutions.py` | 一键验题 |
+| `generator/blind_batch.py` | 批量盲审：导出多道题的题面，保存报告并汇总 |
 | `generator/batch_check.py` | 对整个题库做校验、验题、对拍与题目检查，也可以重造数据，最后给出汇总表 |
 | `generator/benchmark.py` | 测量本机速度，设置换算用时的[参考机器](checking.md#换算用时) |
 | `generator/make_data.py` | 重造全部测试数据，或只重算答案 |
@@ -157,7 +163,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `hydro-bridge/fetch_results.py`、`hoj-bridge/fetch_results.py` | 取回比赛成绩与逐点结果 |
 | `hoj-bridge/publish_problem.py`、`update_problem.py`、`publish_contest.py`、`manage_hoj.py` | 管理 HOJ |
 | `syncoj-bridge/publish_problem.py` | 发布到 SyncOJ 的场次 |
-| `oj-bridge/publish_problem.py` | 发布到 DOMjudge、QDUOJ 或 UOJ，或覆盖已有题目 |
+| `oj-bridge/publish_problem.py`、`update_problem.py`、`publish_contest.py` | 管理 DOMjudge、QDUOJ 与 UOJ |
 
 参数说明与示例见[生成器说明](../skills/algohone/generator/README.md)、
 [Hydro 对接](../skills/algohone/hydro-bridge/README.md)、[HOJ 对接](../skills/algohone/hoj-bridge/README.md)、

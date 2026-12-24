@@ -1,0 +1,80 @@
+name: 提交 bug / Bug report
+description: 某个功能出错，或结果与文档不一致。Something fails or does not match the documentation.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        issue 是公开的。请先去掉密码、Token、Cookie、本机用户名，以及还没有公开的题面与数据。
+        Issues are public. Remove passwords, tokens, cookies, local user names, and unpublished problems first.
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 写明预期的结果与实际的结果。What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重现步骤 / Steps to reproduce
+      description: 运行的命令或点击的位置。与题目有关时，附上能重现问题的 spec.json。Commands you ran or what you clicked. Attach a spec.json that reproduces it if a problem is involved.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错原文 / Error message
+      description: 直接粘贴文字，会自动显示为代码。Paste the text. It is formatted as code automatically.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: AlgoHone 版本 / AlgoHone version
+      description: 运行 algohone --version，或查看面板的「更新」页。Run algohone --version, or see the Updates (更新) tab.
+    validations:
+      required: true
+  - type: dropdown
+    id: usage
+    attributes:
+      label: 使用方式 / How you use it
+      multiple: true
+      options:
+        - 独立面板 / Standalone panel
+        - 命令行 / Command line
+        - DeepSeek Harness
+        - Claude Code
+        - Codex
+        - Cursor
+        - Gemini CLI
+        - GitHub Copilot
+        - OpenCode
+        - 其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 本机环境 / Environment
+      description: 写明操作系统、agent 的版本，再粘贴 algohone doctor 的全部输出。Your operating system and agent version, then the full output of algohone doctor.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: judge
+    attributes:
+      label: OJ 的名称与版本 / Online judge and version
+      description: 只在打包、导入或发布出错时填写。Only if packaging, importing, or publishing fails.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认 / Before you submit
+      options:
+        - label: 已经去掉凭据、隐私与未公开的题目。I removed credentials, private information, and unpublished problems.
+          required: true
+        - label: 已经搜索过，没有相同的 issue。I searched and found no existing issue for this.
+          required: true

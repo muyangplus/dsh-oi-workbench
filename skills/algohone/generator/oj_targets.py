@@ -297,7 +297,7 @@ DOMJUDGE_EXIT_CODES = """#define OK_EXIT_CODE 42
 
 # 参数为 输入 答案 反馈目录，选手输出来自标准输入。
 DOMJUDGE_CHECKER = """
-static void oiwbRegisterChecker(int argc, char *argv[]) {
+static void ahoRegisterChecker(int argc, char *argv[]) {
     if (argc < 4) quit(_fail, "expected: input answer feedback_dir");
     static std::string output = std::string(argv[3]) + "/team_output.txt";
     std::FILE *file = std::fopen(output.c_str(), "wb");
@@ -308,36 +308,36 @@ static void oiwbRegisterChecker(int argc, char *argv[]) {
     char *args[] = {argv[0], argv[1], &output[0], argv[2]};
     registerTestlibCmd(4, args);
 }
-#define registerTestlibCmd oiwbRegisterChecker
+#define registerTestlibCmd ahoRegisterChecker
 """
 
 DOMJUDGE_INTERACTOR = """
-static void oiwbRegisterInteractor(int argc, char *argv[]) {
+static void ahoRegisterInteractor(int argc, char *argv[]) {
     if (argc < 4) quit(_fail, "expected: input answer feedback_dir");
     static std::string output = std::string(argv[3]) + "/interactor_output.txt";
     char *args[] = {argv[0], argv[1], &output[0], argv[2]};
     registerInteraction(4, args);
 }
-#define registerInteraction oiwbRegisterInteractor
+#define registerInteraction ahoRegisterInteractor
 """
 
 # HUSTOJ 的参数顺序是 输入 答案 选手输出，退出码 0 为通过。
 HUSTOJ_CHECKER = """
-static void oiwbRegisterChecker(int argc, char *argv[]) {
+static void ahoRegisterChecker(int argc, char *argv[]) {
     if (argc < 4) quit(_fail, "expected: input answer output");
     char *args[] = {argv[0], argv[1], argv[3], argv[2]};
     registerTestlibCmd(4, args);
 }
-#define registerTestlibCmd oiwbRegisterChecker
+#define registerTestlibCmd ahoRegisterChecker
 """
 
 
-def numbered(cases, prefix="", output="out"):
-    """按评测顺序重新编号，返回 {包内文件名: 内容}。"""
+def numbered(cases, prefix="", output="out", width=1):
+    """按评测顺序重新编号，返回 {包内文件名: 内容}。编号不足 width 位时在前面补 0。"""
     files = {}
     for i, (inp, out) in enumerate(cases, 1):
-        files["%s%d.in" % (prefix, i)] = read_bytes(inp)
-        files["%s%d.%s" % (prefix, i, output)] = read_bytes(out)
+        files["%s%0*d.in" % (prefix, width, i)] = read_bytes(inp)
+        files["%s%0*d.%s" % (prefix, width, i, output)] = read_bytes(out)
     return files
 
 
@@ -653,8 +653,9 @@ def build_domjudge(p):
                         % (escape(p.title), body),
         "submissions/accepted/" + submission_name(p.std): read_text(p.std),
     }
-    files.update(numbered(p.samples, "data/sample/", "ans"))
-    files.update(numbered(p.cases, "data/secret/", "ans"))
+    # DOMjudge 按文件名的字符顺序评测，位数不同时 10 会排在 2 前面
+    files.update(numbered(p.samples, "data/sample/", "ans", len(str(len(p.samples)))))
+    files.update(numbered(p.cases, "data/secret/", "ans", len(str(len(p.cases)))))
     if p.checker:
         files["output_validators/checker/checker.cpp"] = standalone_source(p.checker, DOMJUDGE_EXIT_CODES, DOMJUDGE_CHECKER)
     if p.interactor:

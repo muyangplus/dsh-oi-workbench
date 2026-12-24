@@ -19,6 +19,7 @@ import os
 import re
 import sys
 
+from legacy import home_dir
 from spec_support import CompileOptions, factors_text
 from statement_parts import PARTS
 
@@ -30,16 +31,6 @@ FILES = {"code": "solution.cpp", "editorial": "solution.md", "statement": "state
 LABELS = {"code": "代码模板", "editorial": "题解模板", "statement": "题面模板", "requirements": "出题要求", "misleading": "误导向提示词", "contest": "比赛说明"}
 SCORING = {"points": "按测试点给分", "subtasks": "按子任务给分", "all": "全部通过才算通过，没有部分分"}
 IO = {"file": "文件读写", "standard": "标准输入输出"}
-
-
-def home_dir():
-    """数据目录，位置规则与系统一致。"""
-    home = os.environ.get("OIWB_HOME")
-    if home:
-        return home
-    user = os.path.expanduser("~")
-    legacy = [os.path.join(user, name) for name in (".dsh-oi-workbench", ".oi-workbench")]
-    return next((path for path in legacy if os.path.isdir(path)), os.path.join(user, ".algohone"))
 
 
 def read_text(path):

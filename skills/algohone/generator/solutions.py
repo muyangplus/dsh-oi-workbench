@@ -32,6 +32,7 @@ spec.json 的 solutions 补充或覆盖上面的结果，每项只有 source 必
     from solutions import find_solution, load_solutions, main_std
     load_solutions(pdir, spec)            全部解法，按标程、暴力、错解排序
     find_solution(pdir, spec, "brute")    第一份不会答错的暴力，没有时返回 None
+    score_text(report)                    验题报告中一份解法的得分
     main_std(pdir)                        打包与题解使用的标程，std/std.* 中的一份，没有时返回 None
 """
 
@@ -79,20 +80,28 @@ class Solution:
         return os.path.join(pdir, *self.source.split("/"))
 
     def problems(self, verdicts, score):
-        """对照实际结果，返回不符合预期的地方；全部符合时为空列表。"""
-        found = []
+        """对照实际结果，返回不符合预期的地方，{哪一项: 说明}；全部符合时为空。"""
+        found = {}
         unexpected = [v for v in VERDICTS if v != "AC" and v not in self.expect and v in verdicts]
         if unexpected:
-            found.append("出现了预期之外的 %s" % "、".join(unexpected))
+            found["verdict"] = "出现了预期之外的 %s" % "、".join(unexpected)
         if "AC" not in self.expect and not any(v in self.expect for v in verdicts):
-            found.append("没有在任何测试点上得到 %s" % " 或 ".join(self.expect))
+            found["missing"] = "没有在任何测试点上得到 %s" % " 或 ".join(self.expect)
         if self.score is not None and not self.score[0] <= score <= self.score[1]:
             low, high = self.score
-            found.append("得分 %d，预期 %s" % (score, low if low == high else "%d 到 %d" % (low, high)))
+            found["low" if score < low else "high"] = "得分 %d，预期 %s" % (score, low if low == high else "%d 到 %d" % (low, high))
         name, top = KINDS.get(self.kind, (None, None))
         if top is not None and score > top and not self.keep:
-            found.append("得分 %d，%s的解法%s" % (score, name, "不能满分" if top == 99 else "不应超过 %d 分" % top))
+            found["kind"] = "得分 %d，%s的解法%s" % (score, name, "不能满分" if top == 99 else "不应超过 %d 分" % top)
         return found
+
+
+def score_text(report):
+    """验题报告中一份解法的得分。有测试点没有运行或待复测时，得分是一个范围。"""
+    low, high = report["score"], report.get("scoreMax")
+    if high is None or high == low:
+        return "%d 分" % low
+    return "%d 到 %d 分" % (low, high) if report.get("pending") else "不超过 %d 分" % high
 
 
 def guess_role(source):

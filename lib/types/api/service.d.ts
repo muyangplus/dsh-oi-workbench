@@ -1,4 +1,4 @@
-import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemStatement, PublishJob, SavedCheck, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
+import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemStatement, PublishJob, SavedCheck, ScoreBook, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
 import { type CredentialStore } from './credentials.js';
 import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
@@ -9,7 +9,7 @@ export declare class BadRequestError extends Error {
 export interface WorkbenchServiceOptions {
     /** Workbench root the plugin scans for problem packages. */
     readonly rootDir: string;
-    /** Directory holding `oj.json` / `contests.json`; defaults to {@link defaultHomeDir} (env `OIWB_HOME` wins). */
+    /** Directory holding `oj.json` / `contests.json`; defaults to {@link defaultHomeDir} (env `AHO_HOME` wins). */
     readonly homeDir?: string;
     /** Bundled skill resource directory; defaults to `<package>/skills/algohone`. */
     readonly skillsDir?: string;
@@ -62,6 +62,7 @@ export declare class WorkbenchService {
     readonly updater: Updater;
     private readonly environments;
     private readonly history;
+    private readonly scoreStore;
     private readonly credentials;
     private job;
     /** Latest verification of each problem, by path relative to the root. */
@@ -211,6 +212,12 @@ export declare class WorkbenchService {
     private analysisFile;
     /** Analyze a score table, or the results read from an OJ, with `generator/analyze_contest.py`. */
     private contestAnalyze;
+    /** What the scores of several contests are read with. */
+    private bookContext;
+    /** Saved scores of all contests, with the students they belong to. */
+    scores(): Promise<ScoreBook>;
+    /** Change the saved scores or who the students are. Messages name nobody, because they end up in the log. */
+    private changeScores;
     private failAnalysis;
     /** Problem ids of a contest on the OJ, in contest order. */
     private contestPids;
@@ -236,6 +243,8 @@ export declare class WorkbenchService {
     private contestSolutions;
     /** Connect or disconnect one agent environment. */
     private changeEnvironment;
+    /** Change whether test cases slightly over the time limit are judged again. */
+    private saveRetest;
     /** Check for, install, or configure updates of this system. */
     private update;
     /**

@@ -43,6 +43,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from legacy import STATE_FOLDER
 from local_judge import (DEFAULT_COMPILE, Limits, build_program, compile_source, load_spec, parse_memory_mb, parse_time_ms, read_tail,
                          run_command, run_program)
 from solutions import SolutionError, find_solution
@@ -59,7 +60,7 @@ GENERATOR_SECONDS = 300
 # 标程的时限放宽到题目时限的若干倍，只用来发现死循环；用时是否合适由一键验题检查。
 STD_FACTOR = 10
 # 不需要复制到生成器工作目录的内容。
-NOT_COPIED = {"data", BACKUP, "stress", "sample", "additional_file", "solution", "__pycache__", ".git", ".oiwb"}
+NOT_COPIED = {"data", BACKUP, "stress", "sample", "additional_file", "solution", "__pycache__", ".git", ".aho", STATE_FOLDER}
 
 
 class DataError(Exception):
@@ -373,7 +374,7 @@ def make_data(pdir, answers_only=False, dry_run=False, backup=True, jobs=None):
     if answers_only and interactive:
         raise DataError("交互题的答案由生成器写出，不能只重算答案")
     commands = [] if answers_only else find_commands(pdir, spec)
-    with tempfile.TemporaryDirectory(prefix="oiwb-data-", ignore_cleanup_errors=True) as tmp, \
+    with tempfile.TemporaryDirectory(prefix="aho-data-", ignore_cleanup_errors=True) as tmp, \
             ThreadPoolExecutor(1) as background:
         validator_source = find_validator(pdir)
         # 校验程序与标程的编译较慢，与生成器同时进行。

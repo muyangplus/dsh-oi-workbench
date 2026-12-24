@@ -1,0 +1,20 @@
+name: 功能建议 / Feature request
+description: 希望增加或改进某个功能。Suggest a new feature or an improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 想完成什么 / What you want to do
+      description: 写明使用场景，以及现在卡在哪一步。Describe your use case and where you are stuck now.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样改 / What you suggest
+      description: 希望支持新的 OJ 时，附上题目包格式说明或接口文档。For a new online judge, include its package format or API documentation.
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 现在的替代办法 / Current workaround

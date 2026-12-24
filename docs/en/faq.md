@@ -1,6 +1,7 @@
 # FAQ
 
 This page lists common symptoms, causes, and solutions by stage. If you do not find an answer, run `algohone doctor` first to check your environment.
+If that does not help, [report a bug](contributing.md#reporting-a-bug).
 
 ## Installation
 
@@ -31,7 +32,7 @@ The file may contain comments, and the tool does not rewrite such files. Add the
 
 ### The agent says it cannot determine the workbench root
 
-The agent was started in your home directory or at the root of a disk. Start the session in the directory where you keep your problems, or set the environment variable `OIWB_ROOT` for the MCP server.
+The agent was started in your home directory or at the root of a disk. Start the session in the directory where you keep your problems, or set the environment variable `AHO_ROOT` for the MCP server.
 
 ## Judging
 
@@ -39,7 +40,7 @@ The agent was started in your home directory or at the root of a disk. Start the
 
 Run `algohone doctor`, or click Start check (开始体检) in the Environments (环境) tab of the panel. It actually runs each tool and suggests fixes for your system.
 
-- The `algohone` command tries the common names of the Python command. You can also set the interpreter with `OIWB_PYTHON`.
+- The `algohone` command tries the common names of the Python command. You can also set the interpreter with `AHO_PYTHON`.
 - The DeepSeek Harness plugin looks for `python3` and `python`. You can also set `python` in the plugin configuration.
 - You need to install g++ yourself, and it must run directly in a terminal.
 

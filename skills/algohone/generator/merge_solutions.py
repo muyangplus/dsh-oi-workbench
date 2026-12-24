@@ -203,7 +203,7 @@ def to_pdf(contest, chapters, images, folder, out_path):
     import build_statement_pdf as pdf
 
     names = {"%s/%s" % (quote(folder), name): path for path, name in images.files.items()}
-    with tempfile.TemporaryDirectory(prefix="oiwb-pdf-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="aho-pdf-", ignore_cleanup_errors=True) as tmp:
         def image(source, alt):
             path = names.get(source)
             if path is None or not path.lower().endswith(PDF_IMAGES):

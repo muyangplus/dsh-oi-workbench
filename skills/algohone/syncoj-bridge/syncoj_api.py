@@ -129,7 +129,7 @@ class SyncojClient:
         """上传题目包并取得导入预览。SyncOJ 只暂存文件，不改动场次。"""
         if len(content) > MAX_PACKAGE_BYTES:
             raise SyncojError("题目包有 %d MB，超过 SyncOJ 的 512 MB 上限" % (len(content) >> 20))
-        boundary = "oiwb-" + uuid.uuid4().hex
+        boundary = "aho-" + uuid.uuid4().hex
         head = ("--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\n"
                 "Content-Type: application/zip\r\n\r\n" % (boundary, name)).encode("ascii")
         body = b"".join([head, content, ("\r\n--%s--\r\n" % boundary).encode("ascii")])

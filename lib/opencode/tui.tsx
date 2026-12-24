@@ -42,7 +42,7 @@ const LISTED = 6
 /** agent 连续调用工具时，两次读取进度的最短间隔。 */
 const REFRESH_MS = 2_000
 
-const { oiwb } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { readonly oiwb: readonly string[] }
+const { aho } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { readonly aho: readonly string[] }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -187,7 +187,7 @@ class Workbench {
   }
 
   private start(args: readonly string[]): ChildProcess {
-    const [command = 'node', ...prefix] = oiwb
+    const [command = 'node', ...prefix] = aho
     // Windows 上 npx 是脚本，要写出扩展名才能启动。
     const program = process.platform === 'win32' && command === 'npx' ? 'npx.cmd' : command
     const child = spawn(program, [...prefix, ...args, '--root', this.root], { cwd: this.root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
@@ -249,7 +249,7 @@ export default Plugin.define({
     context.keymap.layer(() => ({
       mode: 'global',
       commands: [
-        { id: 'algohone.menu', title: '选择题目与操作', group: GROUP, palette: true, slash: { name: 'algohone-panel', aliases: ['oiwb'] /* 旧命令 */ }, run: () => ui.menu(active()) },
+        { id: 'algohone.menu', title: '选择题目与操作', group: GROUP, palette: true, slash: { name: 'algohone-panel' }, run: () => ui.menu(active()) },
         ...(Object.keys(ACTIONS) as Action[]).map((action) => ({
           id: `algohone.${action}`, title: `${ACTIONS[action]}当前题目`, group: GROUP, palette: true as const, enabled: hasProblems, run: () => ui.act(active(), action),
         })),

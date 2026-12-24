@@ -50,7 +50,7 @@ apple/
 ├── generator/           # gen.py 生成数据，gen_small.py 用于对拍，manual/ 放手工编写的输入
 ├── similar.txt          # 原题查重用的抽象题意
 ├── stress/              # 对拍找到的反例，自动生成
-├── .oiwb/               # 最近一次检查的结果与发布记录，自动生成
+├── .aho/               # 最近一次检查的结果与发布记录，自动生成
 ├── data-backup/         # 重造数据时换下的旧文件，自动生成
 ├── additional_file/     # 附件，例如大样例压缩包
 └── VERIFICATION.md      # 验证记录

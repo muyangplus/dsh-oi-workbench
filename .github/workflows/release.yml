@@ -86,8 +86,9 @@ jobs:
           VERSION: ${{ needs.publish.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          node tools/release_notes.mjs "$VERSION" > release-notes.md
           gh release delete beta --yes --cleanup-tag || true
-          gh release create beta release-assets/* --prerelease --latest=false --target "$GITHUB_SHA" --title "beta: v$VERSION" --notes-file "version-records/changelog/v${VERSION%%-*}.md"
+          gh release create beta release-assets/* --prerelease --latest=false --target "$GITHUB_SHA" --title "beta: v$VERSION" --notes-file release-notes.md
 
   release:
     needs: publish
@@ -102,11 +103,13 @@ jobs:
           node-version: 20
       # 以 GitHub 为更新来源的用户从这些附件更新；脚本会等待 npm 同步新版本。
       - run: node tools/release_assets.mjs release-assets
+      # 说明取自更新日志。GitHub 自动生成的说明只列出发布用的 PR，看不出改了什么。
+      - run: node tools/release_notes.mjs > release-notes.md
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.package-version.outputs.version }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: release-assets/*
           fail_on_unmatched_files: true
         env:

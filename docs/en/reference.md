@@ -5,7 +5,7 @@ This page lists the `algohone` commands, MCP tools, environment variables, data 
 ## The `algohone` command
 
 If it is not installed globally, use `npx @muyangplus/algohone` instead of `algohone`.
-`aho` is short for `algohone` and available after a global installation. The old command `oiwb` still works. All three do the same.
+`aho` is short for `algohone` and available after a global installation. Both do the same.
 
 | Command | Purpose |
 |---|---|
@@ -14,12 +14,13 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone install --agent <name>` | Connect an agent: install the skill and register the MCP server, plus the built-in panel for OpenCode |
 | `algohone uninstall --agent <name>` | Disconnect an agent |
 | `algohone update [--project <directory>]` | Update to the latest version and show the changelog |
-| `algohone config [<name> <value>]` | View or change the [update settings](#update-settings) |
+| `algohone config [<name> <value>]` | View or change the [update settings](#update-settings) and the [retest settings](checking.md#retesting-when-only-slightly-over-the-limit) |
 | `algohone list [--project <directory>]` | Show what is connected |
 | `algohone status [--root <directory>] [--json]` | Show the progress and next step of each problem |
 | `algohone check <problem> [--json]` | Check whether a problem is complete |
 | `algohone judge <problem> [--source <source>] [--json]` | Judge locally, the model solution by default |
-| `algohone batch [<directory>…] [--steps <steps>] [--jobs <N>] [--rerun]` | [Check a whole library](checking.md#batch-checking). Can be interrupted and resumed, and `--help` shows all options |
+| `algohone batch [<directory>…] [--steps <steps>] [--jobs <N>] [--rerun\|--failed]` | [Check a whole library](checking.md#batch-checking). Can be interrupted and resumed, and `--help` shows all options |
+| `algohone blind export\|save\|summary [<directory>…]` | [Batch blind review](checking.md#batch-blind-review): export statements, save reports, and print a summary. `--help` shows all options |
 | `algohone build <problem> [--target <judge>] [--json]` | Package a problem, for Hydro and HOJ by default |
 | `algohone import <package> [--root <directory>] [--json]` | [Import](authoring.md#import-existing-problems) a Hydro, HOJ, or Polygon package, creating a new directory for each problem |
 | `algohone pick <criterion>… [--repeat] [--save <contest-title>] [--root <directory>] [--json]` | [Pick problems by criteria](contests.md#pick-problems-by-criteria), and optionally save them as a contest plan |
@@ -57,6 +58,8 @@ A custom mirror must work by putting the full GitHub address after the mirror ad
 
 Source, mirror, and proxy addresses cannot contain an account or password. Put registries that need a login in your npm configuration, and proxies that need a login in the environment variable `HTTPS_PROXY`.
 
+`retest`, `retest-times`, and `retest-percent` are not about updates, see [retesting when only slightly over the limit](checking.md#retesting-when-only-slightly-over-the-limit).
+
 ## MCP tools
 
 | Tool | Purpose |
@@ -83,18 +86,19 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 - `algohone_status`, `algohone_check`, `algohone_judge`, and `algohone_build` can show an [interactive card](panel.md#cards-in-the-conversation) in the conversation. Clients without card support only get text.
 - DeepSeek Harness only has `algohone_status`. Use the panel or scripts for everything else.
 - There is no tool for publishing or updating online problems. Confirm these in the panel, or explicitly ask the agent to run a script.
-- The root is taken from `--root` or `OIWB_ROOT`, then the project directory declared by the agent, then the current directory.
+- The root is taken from `--root` or `AHO_ROOT`, then the project directory declared by the agent, then the current directory.
 
 ## Environment variables
 
 | Variable | Purpose |
 |---|---|
-| `OIWB_ROOT` | Workbench root, same as `--root` |
-| `OIWB_PYTHON` | Python interpreter used by `algohone` |
-| `OIWB_SOLUTION_PYTHON` | Interpreter that runs Python solutions, `pypy3` preferred by default, see [Solution languages](checking.md#solution-languages) |
-| `OIWB_HOME` | System data directory, `~/.algohone` by default. An existing data directory from an old version is still used |
-| `OIWB_NO_UPDATE` | Set to 1 to turn off background checks and automatic updates |
-| `OIWB_NATIVE` | Set to 0 to turn off the C++ acceleration core. Judging and stress testing give the same results, only more slowly |
+| `AHO_ROOT` | Workbench root, same as `--root` |
+| `AHO_PYTHON` | Python interpreter used by `algohone` |
+| `AHO_SOLUTION_PYTHON` | Interpreter that runs Python solutions, `pypy3` preferred by default, see [Solution languages](checking.md#solution-languages) |
+| `AHO_HOME` | System data directory, `~/.algohone` by default. An existing data directory from an old version is still used |
+| `AHO_NO_UPDATE` | Set to 1 to turn off background checks and automatic updates |
+| `AHO_IGNORE_BUSY` | Set to 1 to ignore whether [the computer is busy](checking.md#when-the-computer-is-busy). Timeouts then always follow local times |
+| `AHO_NATIVE` | Set to 0 to turn off the C++ acceleration core. Judging and stress testing give the same results, only more slowly |
 | `HYDRO_PASSWORD`, `HYDRO_COOKIE` | Credentials for publishing to Hydro |
 | `HOJ_PASSWORD`, `HOJ_TOKEN` | Credentials for publishing to HOJ |
 | `SYNCOJ_TOKEN` | Access token for publishing to SyncOJ |
@@ -107,6 +111,7 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `~/.algohone/oj.json` | Judge connections, with credential names only |
 | `~/.algohone/contests.json` | Contest plans |
 | `~/.algohone/analysis/` | Latest post-contest analysis of each contest plan, without contestant information |
+| `~/.algohone/scores/` | Individual scores and the name table for [multi-contest analysis](contests.md#multi-contest-analysis). Exists only after you turn it on, readable only by the current user |
 | `~/.algohone/backups/` | Online content backed up before updating published problems, never cleaned automatically |
 | `~/.algohone/update.json` | Update settings |
 | `~/.algohone/cache/` | Compiled checkers, interactors, validators, and acceleration core, and the latest update check. Can be deleted at any time |
@@ -115,7 +120,7 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `~/.algohone/kb/`, `reference/` | Custom knowledge base and reference problems |
 | `~/.algohone/app/` | Copy of the program used by user-level connections, replaced as a whole when updating |
 
-`OIWB_HOME` changes the location of connections, contest plans, templates, and the program copy.
+`AHO_HOME` changes the location of connections, contest plans, templates, and the program copy.
 
 ## Scripts
 
@@ -133,6 +138,7 @@ The scripts are in the [skill directory](installation.md#where-the-skill-directo
 | `generator/presets.py` | View template presets and the topics available for new problems |
 | `generator/local_judge.py` | Judge locally |
 | `generator/verify_solutions.py` | Verify solutions |
+| `generator/blind_batch.py` | Batch blind review: export the statements of many problems, save the reports, and summarize |
 | `generator/batch_check.py` | Validate, verify, stress test, and check a whole library, optionally regenerating data, and print a summary table |
 | `generator/benchmark.py` | Measure the speed of your computer and set the [reference machine](checking.md#normalized-time) for normalized time |
 | `generator/make_data.py` | Regenerate all test data, or only recompute the answers |
@@ -157,7 +163,7 @@ The scripts are in the [skill directory](installation.md#where-the-skill-directo
 | `hydro-bridge/fetch_results.py`, `hoj-bridge/fetch_results.py` | Fetch contest results and results per test |
 | `hoj-bridge/publish_problem.py`, `update_problem.py`, `publish_contest.py`, `manage_hoj.py` | Manage HOJ |
 | `syncoj-bridge/publish_problem.py` | Publish to a SyncOJ session |
-| `oj-bridge/publish_problem.py` | Publish to DOMjudge, QDUOJ, or UOJ, or overwrite an existing problem |
+| `oj-bridge/publish_problem.py`, `update_problem.py`, `publish_contest.py` | Manage DOMjudge, QDUOJ, and UOJ |
 
 For options and examples, see the [generator notes](../../skills/algohone/generator/README.md),
 [Hydro integration](../../skills/algohone/hydro-bridge/README.md), [HOJ integration](../../skills/algohone/hoj-bridge/README.md),

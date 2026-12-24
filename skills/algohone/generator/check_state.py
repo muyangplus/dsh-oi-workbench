@@ -6,10 +6,10 @@ check_state.py —— 保存验题、数据校验与对拍的结果，并判断�
 用法:
     python check_state.py <题目目录> [--json <文件>]
 
-三项检查在结束时各写一份记录到题目目录的 .oiwb/ 中，内容是结论与当时各输入文件的指纹。
+三项检查在结束时各写一份记录到题目目录的 .aho/ 中，内容是结论与当时各输入文件的指纹。
 之后标程、数据等文件改动过，结果就算过期，需要重跑。这里只提醒，退出码总是 0。
 
-.oiwb/ 是本机的运行记录，自带 .gitignore，不进入题目包，可以随时删除。
+.aho/ 是本机的运行记录，自带 .gitignore，不进入题目包，可以随时删除。
 
 用法（供其他脚本使用）:
     from check_state import take_snapshot, changed_files
@@ -30,10 +30,11 @@ import os
 import re
 import sys
 
+from legacy import STATE_FOLDER, adopt_state
 from solutions import SolutionError, find_solution, load_solutions
 from spec_support import resolve_judge
 
-FOLDER = ".oiwb"
+FOLDER = ".aho"
 FORMAT = 1
 KINDS = {"verify": "验题", "validate": "数据校验", "stress": "对拍"}
 # spec.json 中影响结果的字段。改标题、标签等不会让结果过期。
@@ -112,6 +113,17 @@ def changed_files(pdir, snapshot, names=None):
     return config + sorted(found, key=natural_key)
 
 
+def tools_digest():
+    """脚本的指纹。更新工具后，以前的结果不再沿用。"""
+    digest, here = hashlib.sha256(), os.path.dirname(os.path.abspath(__file__))
+    for folder in (here, os.path.join(here, "..", "tools")):
+        for name in sorted(os.listdir(folder)):
+            if name.endswith((".py", ".cpp")) and name != "batch_check.py":
+                with open(os.path.join(folder, name), "rb") as f:
+                    digest.update(name.encode("utf-8") + b"\0" + f.read())
+    return digest.hexdigest()
+
+
 # ── 各项检查用到的文件 ──────────────────────────────────────────────────
 
 def match_files(pdir, *patterns):
@@ -153,9 +165,14 @@ def input_names(pdir, kind):
 
 # ── 记录 ────────────────────────────────────────────────────────────────
 
+def state_path(pdir, *names):
+    """.aho/ 或其中一个文件的路径。旧版本保存的结果会先搬过来。"""
+    return os.path.join(adopt_state(os.path.join(pdir, STATE_FOLDER), os.path.join(pdir, FOLDER)), *names)
+
+
 def state_folder(pdir):
-    """建立 .oiwb/ 并返回它的路径。"""
-    folder = os.path.join(pdir, FOLDER)
+    """建立 .aho/ 并返回它的路径。"""
+    folder = state_path(pdir)
     os.makedirs(folder, exist_ok=True)
     ignore = os.path.join(folder, ".gitignore")
     if not os.path.exists(ignore):
@@ -165,7 +182,7 @@ def state_folder(pdir):
 
 
 def write_record(pdir, name, record):
-    """写入 .oiwb/<name>.json。先写临时文件再改名，中断时保留原来的记录。"""
+    """写入 .aho/<name>.json。先写临时文件再改名，中断时保留原来的记录。"""
     path = os.path.join(state_folder(pdir), name + ".json")
     temporary = "%s.%d.tmp" % (path, os.getpid())
     with open(temporary, "w", encoding="utf-8") as f:
@@ -183,9 +200,9 @@ class Recorder:
         self.pdir, self.kind = pdir, kind
         self.snapshot = take_snapshot(pdir, input_names(pdir, kind), SPEC_KEYS[kind])
 
-    def save(self, ok, message, report=None):
-        """保存结论。写不进去时只提示，不影响检查本身。"""
-        record = {"format": FORMAT, "ok": ok, "message": message, "finishedAt": now(), "snapshot": self.snapshot}
+    def save(self, ok, message, report=None, **details):
+        """保存结论，details 一并写入记录。写不进去时只提示，不影响检查本身。"""
+        record = {"format": FORMAT, "ok": ok, "message": message, "finishedAt": now(), "snapshot": self.snapshot, **details}
         if report is not None:
             record["report"] = report
         try:
@@ -201,7 +218,7 @@ def now():
 def load_record(pdir, kind):
     """读取一份记录；没有、损坏或格式不同时返回 None。"""
     try:
-        with open(os.path.join(pdir, FOLDER, kind + ".json"), encoding="utf-8") as f:
+        with open(state_path(pdir, kind + ".json"), encoding="utf-8") as f:
             record = json.load(f)
         snapshot = record["snapshot"]
         valid = (record["format"] == FORMAT and isinstance(record["message"], str) and isinstance(record["finishedAt"], str)
@@ -213,13 +230,16 @@ def load_record(pdir, kind):
 
 
 def check_states(pdir):
-    """有记录的各项检查：{kind, label, ok, message, finishedAt, changed, report?}。changed 不为空表示已过期。"""
+    """有记录的各项检查：{kind, label, ok, pending, message, finishedAt, changed, report?}。
+
+    changed 不为空表示已过期；pending 表示没有不符合预期的，但还有待复测的测试点。
+    """
     states = []
     for kind, label in KINDS.items():
         record = load_record(pdir, kind)
         if record is None:
             continue
-        state = {"kind": kind, "label": label, "ok": bool(record["ok"]), "message": record["message"],
+        state = {"kind": kind, "label": label, "ok": bool(record["ok"]), "pending": record.get("status") == "pending", "message": record["message"],
                  "finishedAt": record["finishedAt"],
                  "changed": changed_files(pdir, record["snapshot"], input_names(pdir, kind))}
         if "report" in record:
@@ -239,6 +259,8 @@ def reminders(pdir):
     for state in check_states(pdir):
         if state["changed"]:
             found.append("%s结果已过期，之后改动过 %s，建议重跑" % (state["label"], describe_changes(state["changed"])))
+        elif state["pending"]:
+            found.append("最近一次%s还没有完成：%s" % (state["label"], state["message"]))
         elif not state["ok"]:
             found.append("最近一次%s没有通过：%s" % (state["label"], state["message"]))
     return found

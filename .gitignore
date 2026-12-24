@@ -9,4 +9,4 @@ package-lock.json
 # 参考题测试数据不入库（由 generator/gen.py + std 现场生成；CI 先 regenerate_reference.py）
 skills/algohone/reference/**/data/
 .DS_Store
-.oiwb/
+.aho/

@@ -29,6 +29,8 @@ IO 与评测模式从 spec.json 读取（约定见 spec_support.py / templates/p
       退出码 0 = AC，否则 WA（checker 源码放 data/ 或 checker/ 下）。
     - 计分：traditional 逐点；acm 全部通过才得分；subtask 按 type 取最低（min，默认）、求和（sum）
       或最高（max），依赖的 subtask 全部通过才计分。
+    - 重测：用时只比时限多一点（缺省 10% 以内）的测试点自动重测，最多 10 次，有一次在时限内就按那一次的结果，
+      并注明是压线通过；超得多的直接判 TLE。开关、范围与次数见 retest_rule。
     - 内存：峰值超过限制判 MLE；Windows 上不检查内存。
     - 输出比较：全文比较（过滤行末空格及文末换行）。
 """
@@ -61,6 +63,7 @@ EARLY_EXIT_SECONDS = 5
 import languages
 import runner
 from benchmark import Machine
+from legacy import home_dir, setting
 from solutions import main_std
 from spec_support import (DEFAULT_MEMORY, case_points, factors_text, find_checker_source, grader_path, limit_errors, parse_memory_mb,
                           parse_time_ms, resolve_compile, resolve_io, resolve_judge, resolve_mode, resolve_time_factors,
@@ -149,17 +152,7 @@ def build_program(source, folder, name, compile_flags=DEFAULT_COMPILE, memory_mb
 # 缓存的 checker / interactor 个数，超出时删除最久未用的
 CACHE_ENTRIES = 20
 # 批量检查时题目多，用这个变量临时放大，免得各题的程序互相挤掉。之后的单题检查会恢复成上面的个数。
-CACHE_VARIABLE = "OIWB_CACHE_ENTRIES"
-
-
-def home_dir():
-    """系统数据目录，位置规则与管理面板一致。"""
-    home = os.environ.get("OIWB_HOME")
-    if not home:
-        user = os.path.expanduser("~")
-        legacy = [os.path.join(user, name) for name in (".dsh-oi-workbench", ".oi-workbench")]
-        home = next((path for path in legacy if os.path.isdir(path)), os.path.join(user, ".algohone"))
-    return home
+CACHE_VARIABLE = "AHO_CACHE_ENTRIES"
 
 
 def helper_cache_dir():
@@ -191,7 +184,7 @@ def store_helper(exe, cached):
         os.replace(staging, cached)
         entries = sorted((e for e in os.scandir(folder) if e.is_file()),
                          key=lambda e: e.stat().st_mtime, reverse=True)
-        for entry in entries[int(os.environ.get(CACHE_VARIABLE) or CACHE_ENTRIES):]:
+        for entry in entries[int(setting(CACHE_VARIABLE) or CACHE_ENTRIES):]:
             os.remove(entry.path)
     except OSError:
         try:
@@ -243,10 +236,10 @@ RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_limited.p
 class Limits:
     """运行选手程序的时间与内存限制。"""
 
-    def __init__(self, time_ms, memory_mb, folder):
+    def __init__(self, time_ms, memory_mb, folder, exact=True):
         self.time_ms, self.memory_mb, self.folder = time_ms, memory_mb, folder
-        # 超过时限后再等一会儿，以便给出实际用时。
-        self.timeout = max(0.05, time_ms / 1000.0 * 1.5 + 0.5)
+        # 超过时限后再等一会儿，以便给出实际用时；不需要知道超过多少时马上终止。
+        self.timeout = max(0.05, time_ms / 1000.0 * 1.5 + 0.5) if exact else time_ms / 1000.0 + 0.05
         self.measured = os.name != "nt"
 
     def command(self, program):
@@ -490,10 +483,41 @@ def subtask_result(spec, subtask, verdicts):
 
 
 class CaseResult:
-    """一个测试点的结果。elapsed_ms 为 None 表示没有测到用时，例如超时后被终止。"""
+    """一个测试点的结果。elapsed_ms 为 None 表示没有测到用时，例如超时后被终止；at_least_ms 是已知至少用了多久。
+
+    retests 是超时一点点后重测了几次，first_ms 是重测之前的用时。
+    """
 
     def __init__(self, name, verdict, detail, elapsed_ms=None):
         self.name, self.verdict, self.detail, self.elapsed_ms = name, verdict, detail, elapsed_ms
+        self.at_least_ms = elapsed_ms or 0
+        self.retests, self.first_ms = 0, None
+
+    @property
+    def squeezed(self):
+        """重测后才在时限内通过。"""
+        return self.retests > 0 and self.verdict == "AC"
+
+
+# 超时一点点时自动重测：开关、最多几次、超过时限百分之几以内才重测。
+RETEST = {"enabled": True, "times": 10, "percent": 10}
+RETEST_RANGES = {"times": (1, 100), "percent": (1, 50)}
+
+
+def retest_rule():
+    """这台电脑的重测设置，由面板的开关或 algohone config 写入 <数据目录>/retest.json；没有写或写错的用缺省值。"""
+    try:
+        with open(os.path.join(home_dir(), "retest.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = None
+    rule = dict(RETEST)
+    if isinstance(saved, dict):
+        rule["enabled"] = saved.get("enabled") is not False
+        for name, (low, high) in RETEST_RANGES.items():
+            if type(saved.get(name)) is int and low <= saved[name] <= high:
+                rule[name] = saved[name]
+    return rule
 
 
 def note_slow_python(sources):
@@ -517,6 +541,7 @@ class Evaluator:
             sys.exit("spec.json: %s" % "；".join(errors))
         self.time_ms = time_ms or parse_time_ms(spec.get("time", "1000ms"))
         self.factors = {} if time_ms else resolve_time_factors(spec)
+        self.retest_rule = retest_rule()
         options = resolve_compile(spec)
         self.compile_flags = compile_flags or options.flags
         self.helper_flags = compile_flags or DEFAULT_COMPILE
@@ -554,9 +579,10 @@ class Evaluator:
         """这份源码的时限，毫秒。"""
         return scaled_time(self.time_ms, self.factor_of(source))
 
-    def limits_of(self, program):
-        """program 是编译得到的 languages.Command。"""
-        return Limits(scaled_time(self.time_ms, time_factor(self.factors, program.language)), self.memory_mb, self.folder)
+    def limits_of(self, program, relax=1, exact=True):
+        """program 是编译得到的 languages.Command；relax 是时限再放宽几倍。"""
+        time_ms = scaled_time(self.time_ms, time_factor(self.factors, program.language))
+        return Limits(round(time_ms * relax), self.memory_mb, self.folder, exact)
 
     def _find_pairs(self):
         if not os.path.isdir(self.data_dir):
@@ -616,10 +642,10 @@ class Evaluator:
         return self._helpers[label].finish() if label in self._helpers else None
 
     def measure(self):
-        """测一次本机速度。先等后台编译结束，否则测到的是编译占用的时间。"""
+        """测一次本机速度，返回 benchmark.Sample 或 None。先等后台编译结束，否则测到的是编译占用的时间。"""
         for label in self._helpers:
             self._helper(label)
-        self.machine.measure()
+        return self.machine.measure()
 
     def early_exit_problems(self):
         """交互题：选手程序立即退出时出问题的测试点，返回 [(测试点, 说明)]，找到三个就停止。"""
@@ -650,18 +676,47 @@ class Evaluator:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def run(self, program):
-        """逐点评测一份程序，依次给出 CaseResult。全部编译完成后才开始运行，避免影响计时。"""
+    def run(self, program, names=None, relax=1, exact=True):
+        """逐点评测一份程序，依次给出 CaseResult。全部编译完成后才开始运行，避免影响计时。
+
+        names 是要评测的测试点，缺省为全部；relax 是时限再放宽几倍；exact 为假时超时后马上终止，不测实际用时。
+        """
         interactor_exe, checker_exe = self._helper("interactor"), self._helper("checker")
         self._warm_up(program)
-        limits = self.limits_of(program)
-        for in_name, out_name in self.pairs:
+        limits, outputs = self.limits_of(program, relax, exact), dict(self.pairs)
+        for in_name in outputs if names is None else names:
+            out_name = outputs[in_name]
             # 每个测试点用全新的目录，上一份程序或上一个测试点的文件不会留下来。
             workdir = tempfile.mkdtemp(prefix="case-", dir=self.folder)
             try:
-                yield self._run_case(program, limits, interactor_exe, checker_exe, in_name, out_name, workdir)
+                case = self._run_case(program, limits, interactor_exe, checker_exe, in_name, out_name, workdir)
+                if case.verdict == "TLE" and case.elapsed_ms is None:
+                    case.at_least_ms = limits.timeout * 1000
+                yield case
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
+
+    def barely_late(self, case, limit_ms):
+        """这个测试点是否只比时限慢一点，值得重测。checker 超时不算。"""
+        rule = self.retest_rule
+        return (rule["enabled"] and case.verdict == "TLE" and case.elapsed_ms is not None
+                and limit_ms < case.elapsed_ms <= limit_ms * (1 + rule["percent"] / 100))
+
+    def retest(self, program, first, relax=1):
+        """重测只慢了一点的测试点，有一次没有超时就停止，返回那一次的结果；每次都超时时返回最快的一次。"""
+        times, best = 0, first
+        for case in self.run(program, [first.name] * self.retest_rule["times"], relax):
+            times += 1
+            if case.verdict != "TLE":
+                best = case
+                break
+            if case.elapsed_ms is not None and case.elapsed_ms < best.elapsed_ms:
+                best = case
+        note = "首次 %.1fms，" % first.elapsed_ms
+        note += "重测 %d 次都超时" % times if best.verdict == "TLE" else "第 %d 次重测%s" % (times, "压线通过" if best.verdict == "AC" else "没有超时")
+        result = CaseResult(first.name, best.verdict, "%s，%s" % (best.detail, note), best.elapsed_ms)
+        result.retests, result.first_ms = times, first.elapsed_ms
+        return result
 
     def _run_case(self, program, limits, interactor_exe, checker_exe, in_name, out_name, workdir):
         file_io = self.file_io
@@ -752,7 +807,7 @@ def main():
     source = os.path.join(os.path.normpath(args.problem_dir), args.source or main_std(args.problem_dir) or "std/std.cpp")
     if not os.path.exists(source):
         sys.exit("源代码不存在: %s" % source)
-    with tempfile.TemporaryDirectory(prefix="oiwb-judge-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="aho-judge-", ignore_cleanup_errors=True) as tmp:
         evaluator = Evaluator(args.problem_dir, tmp, args.time, args.memory, args.compile, args.file_io, args.testlib_dir, timing=True)
         [(program, error)] = evaluator.compile_all([source])
         if program is None:
@@ -762,8 +817,13 @@ def main():
         if evaluator.factor_of(source) != 1:
             print("[options] %s 的时限是 %dms，C++ 的 %g 倍" % (program.language.name, evaluator.time_of(source), evaluator.factor_of(source)))
         evaluator.measure()
-        verdicts, times = {}, []
+        verdicts, times, squeezed = {}, [], []
+        limit_ms = evaluator.time_of(source)
         for idx, case in enumerate(evaluator.run(program), 1):
+            if evaluator.barely_late(case, limit_ms):
+                case = evaluator.retest(program, case)
+            if case.squeezed:
+                squeezed.append(case.name)
             verdicts[case.name] = case.verdict
             times.append(case.elapsed_ms)
             points = "" if evaluator.subtasks or evaluator.mode == "acm" else " +%d" % (
@@ -774,7 +834,9 @@ def main():
         if machine:
             if None not in times:
                 print("[speed] 最慢 %.0fms，换算后约 %.0fms" % (max(times), max(times) * machine["factor"]))
-            print("%s %s" % ("[warn]" if machine["busy"] else "[speed]", machine["message"]))
+            print("%s %s" % ("[warn]" if machine["busy"] or machine["slowdown"] > 1 else "[speed]", machine["message"]))
+        if squeezed:
+            print("[warn] %d 个测试点重测后才压线通过：%s。时限偏紧，在 OJ 上可能超时" % (len(squeezed), "、".join(squeezed)))
         got, rows = evaluator.total(verdicts)
         for gidx, (points, accepted, deps) in enumerate(rows, 1):
             print("  [subtask %d] %s +%d (case 依赖: %s)" % (

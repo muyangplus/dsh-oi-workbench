@@ -308,7 +308,7 @@ def main():
     keep_cdf = os.path.exists(cdf_path) and not args.force_cdf
     # 先在旁边生成，全部成功后再换上：中途失败（例如 checker 编译不过）时，原来的目录与比赛文件保持不变。
     os.makedirs(args.out, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".oiwb-", dir=args.out, ignore_cleanup_errors=True) as staging:
+    with tempfile.TemporaryDirectory(prefix=".aho-", dir=args.out, ignore_cleanup_errors=True) as staging:
         fresh = os.path.join(staging, "new")
         write_files(fresh, problems)
         with open(os.path.join(fresh, "README.txt"), "w", encoding="utf-8") as f:

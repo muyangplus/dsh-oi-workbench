@@ -15,6 +15,9 @@ analyze_contest.py —— 赛后分析：统计每题平均分、得分分布、
 
 --problems 按比赛顺序给出题目目录，用来取得满分、测试点名称与子任务划分，可以不写。
 报告只有统计数字，不包含选手的姓名与账号。
+
+--scores 另外写出每个人每道题的得分率，供面板的「多场分析」使用，其中含有用户名。
+从 OJ 取回成绩时要给 fetch_results.py 加 --names，成绩表格用 --account 指定用户名所在的列，可以不写。
 """
 
 import argparse
@@ -38,6 +41,9 @@ RARE = 0.05                  # 子任务或测试点的通过率低于它时提�
 WEAK = 0.2                   # 区分度低于它时提示
 MAX_XLSX_BYTES = 64 * 1024 * 1024
 
+# 依次尝试，用来认出每一行是谁；同一个 OJ 上姓名可能重复，所以先找用户名
+ACCOUNT_COLUMNS = ("用户名", "username", "user", "账号", "用户", "选手编号", "学号", "studentid", "编号", "选手", "姓名", "name", "名称")
+REAL_NAME_COLUMNS = ("姓名", "realname", "name", "名称", "昵称", "nickname")
 # 成绩表中不是题目的列，比较时忽略大小写与空白
 NAME_COLUMNS = {"user", "username", "name", "用户", "用户名", "选手", "选手编号", "姓名", "名称", "编号", "学号", "账号"}
 OTHER_COLUMNS = NAME_COLUMNS | {
@@ -131,7 +137,13 @@ def parse_score(text, where):
     return value
 
 
-def from_table(rows, columns=None):
+def find_column(header, wanted):
+    """第一个能对上的列，没有时返回 None。"""
+    names = [plain(name) for name in header]
+    return next((names.index(name) for name in wanted if name in names), None)
+
+
+def from_table(rows, columns=None, account=None):
     """把成绩表整理成与 fetch_results.py 相同的结构。"""
     rows = [(number, row) for number, row in enumerate(rows, 1) if any(row)]
     if len(rows) < 2:
@@ -143,6 +155,14 @@ def from_table(rows, columns=None):
     if any(plain(name) in ("ac", "solved", "totalpenaltytime") or "penalty" in plain(name) or "罚时" in name for name in header):
         raise AnalysisError("这是 ACM 赛制的榜单，没有每题得分，请改用 OJ 连接读取成绩")
 
+    if account:
+        if header.count(account) != 1:
+            raise AnalysisError("成绩表中没有「%s」这一列，或者有重复" % account)
+        who = header.index(account)
+    else:
+        who = find_column(header, ACCOUNT_COLUMNS)
+    real_name = find_column(header, REAL_NAME_COLUMNS)
+
     if columns:
         missing = [name for name in columns if name not in header]
         if missing:
@@ -151,7 +171,7 @@ def from_table(rows, columns=None):
     else:
         # Hydro 导出的题目列都写作「#序号 标题」
         numbered = [name for name in header if re.match(r"#\d+ ", name)]
-        labels = numbered or [name for name in header if plain(name) not in OTHER_COLUMNS and not re.fullmatch(r".+#\d+", name)]
+        labels = numbered or [name for name in header if plain(name) not in OTHER_COLUMNS and name != account and not re.fullmatch(r".+#\d+", name)]
     if not labels:
         raise AnalysisError("没有找到题目的得分列")
     repeated = next((name for name in labels if header.count(name) > 1), None)
@@ -182,11 +202,12 @@ def from_table(rows, columns=None):
                     raise AnalysisError("第 %d 行 %s#%d 的内容「%s」无法识别，通过写 1，没有通过写 0" % (number, label, case, row[index][:20]))
                 result[str(case)] = 1 if cell in PASS_CELLS else 0
             cases.append(result or None)
-        contestants.append({"scores": scores, "cases": cases})
+        contestants.append({"scores": scores, "cases": cases, "account": "" if who is None else row[who],
+                            "name": "" if real_name is None else row[real_name]})
     return {"problems": problems, "contestants": contestants, "warnings": []}
 
 
-def load_results(path, columns=None):
+def load_results(path, columns=None, account=None):
     with open(path, "rb") as f:
         data = f.read()
     extension = os.path.splitext(path)[1].lower()
@@ -196,9 +217,9 @@ def load_results(path, columns=None):
         except ValueError as error:
             raise AnalysisError("成绩文件不是有效的 JSON") from error
     if extension in (".csv", ".tsv", ".txt"):
-        return from_table(read_csv(data), columns)
+        return from_table(read_csv(data), columns, account)
     if extension == ".xlsx":
-        return from_table(read_xlsx(data), columns)
+        return from_table(read_xlsx(data), columns, account)
     raise AnalysisError("只支持 .csv、.xlsx 与 .json 文件，旧版 .xls 请先另存为 .xlsx")
 
 
@@ -227,6 +248,8 @@ def load_local(folder):
 def match_problems(problems, folders, warnings):
     """每道题对应的本地题目：能用编号或目录名对上时按名称，否则按顺序。"""
     local = [load_local(folder) for folder in folders]
+    for index, entry in enumerate(local):
+        entry["index"] = index
     if not local:
         return [None] * len(problems)
     if len(local) != len(problems):
@@ -415,6 +438,28 @@ def analyze(results, folders=(), full=None):
     }
 
 
+def personal_scores(results, folders, report):
+    """每个参赛者每道题的得分率，题目次序与 folders 相同；没有成绩的格子为 None，没有提交算 0。"""
+    problems = results["problems"]
+    places = list(range(len(problems)))
+    if folders:
+        order = [entry["index"] for entry in match_problems(problems, folders, [])]
+        places = [order.index(index) for index in range(len(folders))]
+    rows = []
+    for contestant in results["contestants"]:
+        scores = contestant["scores"]
+        if all(score is None for score in scores):
+            continue
+        rates = [None if scores[i] == UNKNOWN else round((scores[i] or 0) / report["problems"][i]["full"], 4) for i in places]
+        rows.append({"account": str(contestant.get("account") or "").strip(), "name": str(contestant.get("name") or "").strip(), "rates": rates})
+    unnamed = sum(not row["account"] for row in rows)
+    if unnamed:
+        raise AnalysisError("有 %d 人没有用户名，无法保存每个人的成绩。请核对用户名所在的列" % unnamed)
+    if len({row["account"] for row in rows}) < len(rows):
+        raise AnalysisError("有几行的用户名相同，无法区分是谁。请换用没有重复的列")
+    return {"date": results.get("date") or "", "contestants": rows}
+
+
 # ---------- 输出 ----------
 
 def print_stats(stats):
@@ -454,11 +499,15 @@ def main():
     ap.add_argument("--columns", nargs="+", metavar="列名", help="成绩表中的得分列，缺省自动识别")
     ap.add_argument("--full", nargs="+", type=float, metavar="满分", help="每题满分，只写一个时用于全部题目，缺省 100")
     ap.add_argument("--json", metavar="文件", help="把完整结果写入 JSON 文件")
+    ap.add_argument("--scores", metavar="文件", help="另外写出每个人每道题的得分率，含用户名")
+    ap.add_argument("--account", metavar="列名", help="成绩表中用户名所在的列，缺省自动识别")
     args = ap.parse_args()
     if args.full and min(args.full) <= 0:
         ap.error("满分必须大于 0")
     try:
-        report = analyze(load_results(args.results, args.columns), args.problems, args.full)
+        results = load_results(args.results, args.columns, args.account)
+        report = analyze(results, args.problems, args.full)
+        personal = personal_scores(results, args.problems, report) if args.scores else None
     except AnalysisError as error:
         sys.exit("[error] %s" % error)
     except OSError as error:
@@ -467,6 +516,9 @@ def main():
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(report, f, ensure_ascii=False)
+    if args.scores:
+        with open(args.scores, "w", encoding="utf-8") as f:
+            json.dump(personal, f, ensure_ascii=False)
     flagged = sum(bool(problem["findings"]) for problem in report["problems"])
     print("[ok] 已分析 %d 人、%d 道题%s" % (report["contestants"], len(report["problems"]), "，%d 道题有需要留意的地方" % flagged if flagged else ""))
 

@@ -19,7 +19,7 @@ export interface EnvironmentManagerOptions {
     readonly projectDir: string;
     /** 用户主目录；仅测试需要覆盖。 */
     readonly userDir?: string;
-    /** 系统数据目录，默认见 {@link defaultHomeDir}（环境变量 `OIWB_HOME` 优先）。 */
+    /** 系统数据目录，默认见 {@link defaultHomeDir}（环境变量 `AHO_HOME` 优先）。 */
     readonly homeDir?: string;
 }
 export interface InstallOptions {

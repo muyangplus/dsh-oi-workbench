@@ -3,7 +3,7 @@
 runner.py —— 启动程序的加速内核，供本地评测与对拍调用。
 
 native_core.cpp 随技能附带，首次使用时用 g++ 编译，保存在 ~/.algohone/cache/native/。它常驻后台，
-依次启动被测程序，每次比 run_limited.py 少用约 20 毫秒。Windows、编译失败或设置了 OIWB_NATIVE=0 时，
+依次启动被测程序，每次比 run_limited.py 少用约 20 毫秒。Windows、编译失败或设置了 AHO_NATIVE=0 时，
 available() 返回 None，调用者改用原来的 Python 实现，两者的判定结果相同。
 """
 
@@ -14,6 +14,8 @@ import platform
 import subprocess
 import sys
 import threading
+
+from legacy import home_dir, setting
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "native_core.cpp")
@@ -40,9 +42,8 @@ def _works(exe):
 
 
 def _prepare():
-    if os.name == "nt" or os.environ.get("OIWB_NATIVE") == "0":
+    if os.name == "nt" or setting("AHO_NATIVE") == "0":
         return None
-    from local_judge import home_dir
     try:
         with open(SOURCE, "rb") as f:
             text = f.read()
@@ -164,7 +165,7 @@ class PythonHosts:
     """反复运行同一个 Python 程序，见 python_host.py。不再使用时调用 close()。"""
 
     def __init__(self, program):
-        usable = os.name != "nt" and os.environ.get("OIWB_NATIVE") != "0"
+        usable = os.name != "nt" and setting("AHO_NATIVE") != "0"
         self.pool = Pool([sys.executable, os.path.join(HERE, "python_host.py"), program]) if usable else None
 
     def run(self, args, *request):

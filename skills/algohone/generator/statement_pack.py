@@ -35,7 +35,8 @@ class PackError(ValueError):
     """无法导出题面。"""
 
 
-def _inside(path, folder):
+def is_inside(path, folder):
+    """path 是否就是 folder 或在它里面，按真实路径比较。"""
     path, folder = (os.path.normcase(os.path.realpath(entry)) for entry in (path, folder))
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
@@ -57,7 +58,7 @@ def _referenced(pdir, text):
         name = os.path.normpath(unquote(re.sub(r"^file://", "", source, flags=re.I).split("#")[0].split("?")[0]))
         extra = os.path.join(pdir, "additional_file")
         for path, folder, allowed in ((os.path.join(extra, name), extra, True), (os.path.join(pdir, name), pdir, name.lower().endswith(IMAGES))):
-            if allowed and os.path.isfile(path) and _inside(path, folder):
+            if allowed and os.path.isfile(path) and is_inside(path, folder):
                 found[os.path.relpath(path, pdir).replace(os.sep, "/")] = path
                 break
     return found
@@ -77,7 +78,7 @@ def _folder(pdir, folder):
     if folder is None:
         return tempfile.mkdtemp(prefix="algohone-blind-")
     folder = os.path.abspath(folder)
-    if _inside(folder, pdir):
+    if is_inside(folder, pdir):
         raise PackError("导出目录不能放在题目目录中，审题者会看到标程与难度：%s" % folder)
     if os.path.exists(folder) and (not os.path.isdir(folder) or os.listdir(folder)):
         raise PackError("导出目录已存在且不为空：%s" % folder)
