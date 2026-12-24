@@ -35,6 +35,7 @@ import tempfile
 
 import presets
 import spec_support
+import statement_parts
 
 # ---------- 元数据 ----------
 
@@ -52,7 +53,7 @@ def load_problem(problem_dir, story_dir=None):
     else:
         md_path = os.path.join(problem_dir, "problem.md")
     with open(md_path, encoding="utf-8") as f:
-        md = f.read()
+        md = statement_parts.visible_text(f.read(), spec)
     subtasks = spec.get("subtasks") or []
     cases = spec.get("cases") or [c for subtask in subtasks for c in subtask.get("cases") or []]
     scores = [c.get("score") for c in cases if c.get("score") is not None]
@@ -73,6 +74,8 @@ def load_problem(problem_dir, story_dir=None):
         "output": io_out if io_mode == "file" else "标准输出",
         "time": spec_support.time_text(spec.get("time", "1000ms")),
         "memory": spec_support.memory_text(spec.get("memory", spec_support.DEFAULT_MEMORY)),
+        "compile": spec_support.resolve_compile(spec).flags,
+        "factors": spec_support.resolve_time_factors(spec) if "timeFactors" in spec else {},
         "points": str(points),
         "equal": "否" if subtasks or len(set(scores)) > 1 else "是",
         "md": md,
@@ -330,13 +333,31 @@ def cover_latex(args, problems):
     return "\n".join(head)
 
 
+def compile_lines(problems):
+    """编译选项；各题不同时逐题列出。"""
+    chosen = {p["compile"] for p in problems}
+    text = "\\texttt{%s}" % chosen.pop() if len(chosen) == 1 else "；".join(
+        "%s 为 \\texttt{%s}" % (convert_inline(p["name"]), p["compile"]) for p in problems)
+    return ["\\vspace{0.4em}", "\\noindent\\textbf{编译选项}", "\\par\\noindent 对于 C++ 语言：" + text]
+
+
+def factor_lines(problems):
+    """写明了 timeFactors、并且有语言放宽时限时说明；各题不同时逐题列出。"""
+    texts = [spec_support.factors_text(p["factors"]) if any(factor != 1 for factor in p["factors"].values()) else "" for p in problems]
+    if not any(texts):
+        return []
+    text = texts[0] if len(set(texts)) == 1 else "；".join(
+        "%s 为 %s" % (convert_inline(p["name"]), text) for p, text in zip(problems, texts) if text)
+    return ["\\par\\noindent 上表的时间限制适用于 C 与 C++，其他语言：" + text]
+
+
 def contest_tables(problems):
     """XCPC 封面：题目列表与限制，没有文件名与测试点。"""
     rows = [" & ".join((spec_support.letter(k), convert_inline(p["name"]), p["time"], p["memory"])) + " \\\\ \\hline"
             for k, p in enumerate(problems)]
     return ["\\begin{center}", "\\renewcommand{\\arraystretch}{1.3}", "\\begin{tabular}{|c|p{7cm}|c|c|}", "\\hline",
             "题号 & 题目名称 & 时间限制 & 内存限制 \\\\ \\hline", *rows, "\\end{tabular}", "\\end{center}",
-            "\\vspace{0.4em}", "\\noindent\\textbf{编译选项}", "\\par\\noindent 对于 C++ 语言：\\texttt{-O2 -std=c++14 -static}"]
+            *compile_lines(problems), *factor_lines(problems)]
 
 
 def exam_tables(problems):
@@ -379,9 +400,7 @@ def exam_tables(problems):
         "\\hline",
         "\\end{tabular}",
         "\\end{center}",
-        "\\vspace{0.4em}",
-        "\\noindent\\textbf{编译选项}",
-        "\\par\\noindent 对于 C++ 语言：\\texttt{-O2 -std=c++14 -static}",
+        *compile_lines(problems),
     ]
 
 

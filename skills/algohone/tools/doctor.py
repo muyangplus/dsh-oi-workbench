@@ -8,7 +8,7 @@ doctor.py —— 环境体检：检查出题要用的程序能否正常工作，
 
 逐项实际运行一次，不只看命令是否存在：
     Python、g++（按 C++14 编译并运行）、静态编译（评测固定使用 -static）、
-    testlib（checker、interactor 与校验程序）、XeLaTeX（只影响整卷 PDF）。
+    testlib（checker、interactor 与校验程序）、其他解法语言（没有安装不算问题）、XeLaTeX（只影响整卷 PDF）。
 
 不联网，不安装任何东西。退出码: 0 必需项全部正常，1 有必需项不能用。
 --json 只输出一个 JSON 对象：{"ok": bool, "checks": [{"name", "status", "detail", "fix"}]}，
@@ -16,6 +16,8 @@ status 为 ok、warn（可选项不能用）、error（必需项不能用）或 
 """
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import platform
@@ -32,6 +34,14 @@ LATEX_TIMEOUT = 100
 
 HELLO = "#include <bits/stdc++.h>\nint main(){auto f=[](auto x){return x+1;};std::cout<<f(41)<<std::endl;}\n"
 TESTLIB = '#include "testlib.h"\nint main(int argc,char**argv){registerValidation(argc,argv);inf.readInt(1,9);inf.readEoln();inf.readEof();}\n'
+
+# 解法可以使用的其他语言，各写一个输出 42 的小程序。
+SAMPLES = {
+    "C": '#include <stdio.h>\n#include <math.h>\nint main(void){printf("%.0f\\n",sqrt(1764.0));return 0;}\n',
+    "Java": 'public class Main{public static void main(String[] a){System.out.println(42);}}\n',
+    "Python": "print(42)\n",
+    "Kotlin": "fun main() { println(42) }\n",
+}
 
 # 各系统安装工具链的命令；键是包管理器，按顺序取第一个存在的。
 INSTALL = {
@@ -121,14 +131,18 @@ def check_gxx(tmp):
     ok, output = build_and_run(tmp, "hello", HELLO, ["-O2", "-std=c++14"])
     if not ok or output != "42":
         return "error", "不能编译或运行 C++14 程序：" + reason(output), install_hint("g++")
-    return "ok", version[0] if version else "可以编译 C++14", ""
+    empty = os.path.join(tmp, "empty.cpp")
+    with open(empty, "w", encoding="utf-8"):
+        pass
+    newer = [number for number in ("17", "20", "23", "26") if run(["g++", "-std=c++" + number, "-fsyntax-only", empty], COMPILE_TIMEOUT)[0]]
+    return "ok", "%s，C++ 标准可选 %s" % (version[0] if version else "g++", "、".join(["14", *newer])), ""
 
 
 def check_static(tmp):
     ok, output = build_and_run(tmp, "static", HELLO, ["-O2", "-std=c++14", "-static"])
     if not ok or output != "42":
         return "error", "加 -static 后不能编译或运行：" + reason(output), install_hint("static")
-    return "ok", "可以使用 -O2 -std=c++14 -static", ""
+    return "ok", "可以使用 -static", ""
 
 
 def check_testlib(tmp, flags):
@@ -139,6 +153,37 @@ def check_testlib(tmp, flags):
     if not ok:
         return "error", "不能编译或运行校验程序：" + reason(output), "更新 g++，或重新安装工作台"
     return "ok", "可以编译 checker、interactor 与校验程序", ""
+
+
+def check_languages(tmp):
+    """C++ 以外的解法语言。没有安装时只说明，装了却不能用时才提醒。"""
+    import languages
+    usable, absent, broken = [], [], []
+    for name, source in SAMPLES.items():
+        language = next(entry for entry in languages.LANGUAGES if entry.name == name)
+        path = os.path.join(tmp, "sample" + language.suffix)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(source)
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                command, error = languages.build(path, tmp, "sample-" + language.fence, 256)
+            except languages.MissingTool as missing:
+                absent.append("%s（%s）" % (name, missing))
+                continue
+        # Java 虚拟机可能在标准错误中输出提示，只看最后一行。
+        ok, output = run(command, 30) if command else (False, error)
+        if not ok or output.split("\n")[-1].strip() != "42":
+            broken.append("%s：%s" % (name, reason(output)))
+        elif language is languages.PYTHON:
+            usable.append("Python（没有 pypy3，用普通 Python，较慢）" if languages.solution_python()[1] else "Python（%s）" % command[0])
+        else:
+            usable.append(name)
+    detail = "可以使用 %s" % "、".join(["C++"] + usable)
+    if absent:
+        detail += "；不能使用 " + "、".join(absent)
+    if broken:
+        return "warn", "已安装但不能用：%s" % "；".join(broken), "重新安装对应的编译器；不用这种语言写解法时可以忽略"
+    return "ok", detail, ""
 
 
 def check_xelatex(tmp):
@@ -171,6 +216,7 @@ def examine():
         else:
             for name in ("静态编译", "testlib"):
                 add(name, ("skip", "g++ 不能用，没有检查", ""))
+        add("解法语言", check_languages(tmp))
         add("XeLaTeX", check_xelatex(tmp))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

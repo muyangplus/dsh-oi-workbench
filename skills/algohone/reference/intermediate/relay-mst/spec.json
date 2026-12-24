@@ -12,6 +12,7 @@
   ],
   "time": "1000ms",
   "memory": "512m",
+  "answer": { "max": "1009 * 10^9" },
   "stackLimit": 512,
   "difficulty": 6,
   "compile": {

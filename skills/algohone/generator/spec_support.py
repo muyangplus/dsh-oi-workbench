@@ -29,12 +29,20 @@ import os
 import re
 import subprocess
 import tempfile
+from dataclasses import dataclass
 
 # 题目包的压缩级别。测试数据上比默认的 6 级快约三倍，体积只大约 2%。
 ZIP_LEVEL = 4
 
 # spec.json 没有写 memory 时的内存限制，各种题目包、评测与题面都用它。
 DEFAULT_MEMORY = "256m"
+
+# 编译 C++ 解法的缺省选项。只有标准与优化级别可以选，-static 总是加上。
+DEFAULT_STANDARD, DEFAULT_OPTIMIZE = "c++14", "O2"
+# spec.json 没有写 timeFactors 时，各语言的时限是 C++ 的几倍。C 与 C++ 总是 1 倍，不能修改。
+DEFAULT_TIME_FACTORS = {"java": 2, "kotlin": 2, "python": 2}
+TIME_FACTOR_NAMES = {"java": "Java", "kotlin": "Kotlin", "python": "Python"}
+MAX_TIME_FACTOR = 10
 
 COMPARE_MODES = ("both", "trailing_spaces", "trailing_newlines", "strict")
 
@@ -73,14 +81,110 @@ def memory_text(value):
     return "%d MiB" % parse_memory_mb(value)
 
 
+@dataclass(frozen=True)
+class CompileOptions:
+    """编译 C++ 解法的选项。others 是 spec.json 中另外写的参数，只有 SyncOJ 使用。"""
+
+    standard: str = DEFAULT_STANDARD
+    optimize: str = DEFAULT_OPTIMIZE
+    others: tuple = ()
+
+    @property
+    def flags(self):
+        return "-%s -std=%s -static" % (self.optimize, self.standard)
+
+    @property
+    def usual(self):
+        return (self.standard, self.optimize) == (DEFAULT_STANDARD, DEFAULT_OPTIMIZE)
+
+
+def resolve_compile(spec):
+    """spec.json 的 compile.cpp 中的标准与优化级别，没有写的用缺省值。写错时抛出 ValueError。"""
+    options = spec.get("compile")
+    text = options.get("cpp") if isinstance(options, dict) else options
+    if text is None:
+        return CompileOptions()
+    if not isinstance(text, str):
+        raise ValueError("编译选项应为文字（例如 -O2 -std=c++17）")
+    standard, optimize, others = DEFAULT_STANDARD, DEFAULT_OPTIMIZE, []
+    for flag in text.split():
+        if flag.startswith("-std="):
+            standard = flag[5:]
+            if not re.fullmatch(r"(?:c|gnu)\+\+\d\w", standard):
+                raise ValueError("C++ 标准无法识别: %s（例如 -std=c++17）" % flag)
+        elif flag.startswith("-O"):
+            optimize = "O1" if flag == "-O" else flag[1:]
+            if not re.fullmatch(r"O[0-3]", optimize):
+                raise ValueError("优化级别只能是 -O0、-O1、-O2 或 -O3: %s" % flag)
+        elif flag != "-static":
+            others.append(flag)
+    return CompileOptions(standard, optimize, tuple(others))
+
+
+def resolve_time_factors(spec):
+    """各语言的时限是 time 的几倍：{"java": 2, "kotlin": 2, "python": 2}。写错时抛出 ValueError。"""
+    given = spec.get("timeFactors")
+    if given is None:
+        return dict(DEFAULT_TIME_FACTORS)
+    if not isinstance(given, dict):
+        raise ValueError('时限倍数应为对象（例如 {"java": 2, "python": 2}）')
+    for name, factor in given.items():
+        if name not in DEFAULT_TIME_FACTORS:
+            raise ValueError("时限倍数只能写 %s，不能写 %s。C 与 C++ 总是 1 倍" % ("、".join(DEFAULT_TIME_FACTORS), name))
+        if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not 1 <= factor <= MAX_TIME_FACTOR:
+            raise ValueError("%s 的时限倍数应为 1 到 %d 的数字: %s" % (name, MAX_TIME_FACTOR, factor))
+    return {**DEFAULT_TIME_FACTORS, **given}
+
+
+def time_factor(factors, language):
+    """language 是 languages.Language；没有列出的语言是 1 倍。"""
+    return factors.get(language.key, 1)
+
+
+def scaled_time(time_ms, factor):
+    return max(1, round(time_ms * factor))
+
+
+def factors_text(factors):
+    """Java 2 倍、Kotlin 2 倍、Python 2 倍；都是 1 倍时说明各语言相同。"""
+    if all(factor == 1 for factor in factors.values()):
+        return "各语言相同"
+    return "、".join("%s %g 倍" % (TIME_FACTOR_NAMES[name], factor) for name, factor in factors.items())
+
+
+def language_notes(spec, oj, std_language=None, compiles=False, rates=None):
+    """包中没有写入的编译选项与语言时限，返回需要告诉用户的说明。
+
+    compiles 表示包里已写明编译选项；rates 是这个 OJ 固定使用的时限倍数，不写表示由 OJ 的设置决定。
+    时限倍数只在题目写了 timeFactors，或标程的语言需要放宽时说明。
+    """
+    notes, options, factors = [], resolve_compile(spec), resolve_time_factors(spec)
+    if not compiles and not options.usual:
+        notes.append("题目按 -std=%s -%s 验证，%s 的题目包不能指定，请确认 OJ 上有相同的 C++ 选项" % (options.standard, options.optimize, oj))
+    relevant = "timeFactors" in spec or (std_language is not None and time_factor(factors, std_language) != 1)
+    if rates:
+        names = [name for name, rate in rates.items() if factors[name] != rate]
+        if relevant and names:
+            notes.append("%s 固定把%s的时限放宽为 %s，不能按题目修改，与本题的设置（%s）不同" % (
+                oj, "、".join(TIME_FACTOR_NAMES[name] for name in names), "、".join("%g 倍" % rates[name] for name in names), factors_text(factors)))
+    elif relevant and any(factor != 1 for factor in factors.values()):
+        notes.append("%s 的题目包不能写各语言的时限，本题的设置（%s）没有写入，实际倍数由 OJ 决定" % (oj, factors_text(factors)))
+    return notes
+
+
 def limit_errors(spec):
-    """时间、内存与栈限制的写法错误，都能识别时为空列表。"""
+    """时间、内存与栈限制，以及编译选项与时限倍数的写法错误，都能识别时为空列表。"""
     errors = []
     for key, default, parse in (("time", "1000ms", parse_time_ms), ("memory", DEFAULT_MEMORY, parse_memory_mb),
                                 ("stackLimit", None, parse_memory_mb)):
         try:
             if key in spec or default:
                 parse(spec.get(key, default))
+        except ValueError as error:
+            errors.append("%s 的%s" % (key, error))
+    for key, resolve in (("compile.cpp", resolve_compile), ("timeFactors", resolve_time_factors)):
+        try:
+            resolve(spec)
         except ValueError as error:
             errors.append("%s 的%s" % (key, error))
     return errors

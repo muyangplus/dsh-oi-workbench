@@ -20,6 +20,8 @@ export declare function problemStatus(problem: ProblemEntry, profiles: readonly 
 export declare function progressOf(problem: ProblemEntry, profiles: readonly OjProfile[]): ProblemStage[];
 /** Request for an agent, for the steps that the panel cannot do itself. */
 export declare function agentPrompt(problem: ProblemEntry): string;
+/** Request for an agent to rewrite the sample explanation after the panel turned the misleading one on or off. */
+export declare function explanationPrompt(problem: ProblemEntry, misleading: boolean): string;
 /** Request for an agent to review the chosen parts of a problem. */
 export declare function reviewPrompt(problem: ProblemEntry, items: readonly ReviewItem[]): string;
 /** Request for an agent to carry out the suggestions of the last review. */

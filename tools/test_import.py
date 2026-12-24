@@ -124,6 +124,11 @@ class Hydro(ImportCase):
                            language="en", name="second")[0]
         self.assertIn("English", (english / "problem.md").read_text(encoding="utf-8"))
 
+    def test_std_in_other_languages(self):
+        folder, _, notes = self.one(self.package("time: 1s\n", {"std/Main.java": "class A {}", "std/b.py": "print(1)", "std/c.pas": "x"}))
+        self.assertEqual(sorted(path.name for path in (folder / "std").iterdir()), ["b.py", "std.java"])
+        self.assertNotIn("可以使用的标程", notes)
+
     def test_scores_follow_hydro(self):
         # 除不尽时 Hydro 让后面的测试点多得 1 分。
         cases = "".join("  - {input: %d.in, output: %d.out%s}\n" % (i, i, ", score: 41" if i == 1 else "") for i in range(1, 8))
@@ -296,14 +301,14 @@ class Polygon(ImportCase):
     <validators><validator><source path="files/val.cpp" type="cpp.g++17"/></validator></validators>
     <solutions><solution tag="main"><source path="solutions/ok.cpp" type="cpp.g++17"/></solution>
       <solution tag="wrong-answer"><source path="solutions/bad.cpp" type="cpp.g++17"/></solution>
-      <solution tag="accepted"><source path="solutions/Main.java" type="java11"/></solution></solutions>%s
+      <solution tag="accepted"><source path="solutions/old.pas" type="pas.fpc"/></solution></solutions>%s
   </assets>
   <tags><tag value="math"/></tags>
 </problem>""" % (tests, groups, assets)
         sections = "statement-sections/english/"
         files = {"problem.xml": xml, "files/testlib.h": "old", "files/tool.h": "// tool", "files/gen.cpp": "int main() {}",
                  "files/check.cpp": CHECKER.replace("WRONG", "_wa"), "files/val.cpp": VALIDATOR, "solutions/ok.cpp": STD, "solutions/bad.cpp": WRONG,
-                 "solutions/Main.java": "x", "doall.sh": "x", sections + "name.tex": "A plus B",
+                 "solutions/old.pas": "x", "doall.sh": "x", sections + "name.tex": "A plus B",
                  sections + "legend.tex": "Find \\textbf{sum}, 50\\% of $a_i$.\n\\begin{itemize}\n\\item one\n\\item two\n\\end{itemize}",
                  sections + "input.tex": "Two numbers", sections + "output.tex": "Sum", sections + "tutorial.tex": "Add.",
                  sections + "example.01": "1 1\r\n", sections + "example.01.a": "2\r\n", "statement-sections/russian/legend.tex": "Сумма"}
@@ -321,7 +326,7 @@ class Polygon(ImportCase):
         self.assertEqual((folder / "sample/1.in").read_bytes(), b"1 1\n")
         self.assertIn("Add.", (folder / "solution/solution.md").read_text(encoding="utf-8"))
         self.assertIn("2: gen 1", (folder / "import/polygon-tests.txt").read_text(encoding="utf-8"))
-        for name in ("generator/gen.cpp", "generator/tool.h", "data/tool.h", "import/files/solutions/Main.java", "import/files/statement-sections/russian/legend.tex"):
+        for name in ("generator/gen.cpp", "generator/tool.h", "data/tool.h", "import/files/solutions/old.pas", "import/files/statement-sections/russian/legend.tex"):
             self.assertTrue((folder / name).is_file(), name)
         self.assertIn("C++17", notes)
         self.assertEqual(spec["solutions"], [{"source": "solutions/bad.cpp", "role": "wrong", "expect": ["WA"]}])
@@ -329,6 +334,15 @@ class Polygon(ImportCase):
         self.assertIn("4/4", self.run_script("validate_data.py", folder))
         for script in ("build_package.py", "build_hoj_package.py"):
             self.run_script(script, folder, "--out", self.root / "again.zip")
+
+    def test_solutions_in_other_languages(self):
+        package = self.package(extra={"solutions/Main.java": "class A {}", "solutions/slow.kt": "fun main() {}"})
+        package["problem.xml"] = package["problem.xml"].replace('solutions/ok.cpp" type="cpp.g++17"', 'solutions/Main.java" type="java11"') \
+            .replace('solutions/old.pas" type="pas.fpc"', 'solutions/slow.kt" type="kotlin"')
+        folder, spec, notes = self.one(package)
+        self.assertEqual((folder / "std/std.java").read_text(), "class A {}")
+        self.assertIn("solutions/slow.kt", [entry["source"] for entry in spec["solutions"]])
+        self.assertNotIn("可以使用的标程", notes)
 
     def test_groups_and_points(self):
         tests = "".join('<test method="manual" points="%s" group="%s"/>' % pair for pair in (("0", "0"), ("30", "2"), ("20.5", "1"), ("19.5", "1"), ("30", "2")))

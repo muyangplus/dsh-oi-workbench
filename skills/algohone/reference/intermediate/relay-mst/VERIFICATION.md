@@ -18,3 +18,8 @@
   （`data/1.in..25.in`）；由 std 生成对应 `data/*.out`；`spec.json` cases 同步为 25 点（等分，总分 100）。
 - 验证：`generator/local_judge.py --source std/std.cpp` 全部 AC（100/100）；
   测试点表格点数 == data 对数 == spec cases 数（=25），由 `tools/ci_quality.py` 一致性检查复核。
+
+## 约束修正
+
+- 题面原来允许 $n=1$，与 $m\ge 1$、$u_i\ne v_i$ 矛盾，没有合法输入。现在 $n$ 的下界是 2，题面与 `validator.cpp` 一致。
+- 现有数据与样例的 $n$ 都不小于 2，数据、样例与标程不变。

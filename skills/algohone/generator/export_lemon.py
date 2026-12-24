@@ -18,7 +18,7 @@ export_lemon.py —— 导出 Lemon 评测机比赛数据（含 std 选手与 <�
       --out dist/lemon
 
 说明：
-  - 每题目录需含 spec.json（title/io/time/memory/cases）、data/、std/std.cpp；
+  - 每题目录需含 spec.json（title/io/time/memory/cases）、data/ 与标程；std 选手只包含 C++ 标程；
   - 测试点命名采用 Lemon 惯用格式 <题目英文名><编号>.in/.out；
   - 默认打包为 <out>/<contest>-Lemon比赛数据.zip，--no-zip 可只生成目录；
   - 生成 <contest>.cdf：内含全部题目与 std 选手（未评测）；
@@ -36,6 +36,7 @@ import zipfile
 
 import oj_targets
 import spec_support
+from solutions import main_std
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -69,6 +70,7 @@ def load_problem(problem_dir):
         "io": {"type": "file", "input": io_in, "output": io_out} if io_mode == "file" else {},
         "interactive": bool(judge["interactor"]) or judge["type"] in ("interactive", "grader"),
         "judge": judge,
+        "compile": spec_support.resolve_compile(spec),
         "time": spec.get("time", "1000ms"),
         "memory": spec.get("memory", spec_support.DEFAULT_MEMORY),
         "groups": groups,
@@ -100,6 +102,11 @@ def grader_source(problem):
     if os.path.isfile(os.path.join(data, "interact.h")):
         return spec_support.grader_path(problem["dir"], {**problem["judge"], "type": "grader"})
     return None
+
+
+def compiler_name(options):
+    """LemonLime 编译器设置中的名称，例如 C++14 O2、C++17 O2；不开优化时没有后缀。"""
+    return options.standard.upper().replace("GNU", "C") + ("" if options.optimize == "O0" else " " + options.optimize)
 
 
 def checker_binary(problem):
@@ -137,7 +144,7 @@ def build_cdf(contest_title, problems):
         task = {
             "answerFileExtension": "out",
             "comparisonMode": comparison_mode,
-            "compilerConfiguration": {"g++": "C++14 O2"},
+            "compilerConfiguration": {"g++": compiler_name(p["compile"])},
             "diffArguments": "--ignore-space-change --text --brief",
             "inputFileName": in_name,
             "outputFileName": out_name,
@@ -235,14 +242,17 @@ def write_files(contest_dir, problems):
         for i, (source, answer) in enumerate((c for group in p["groups"] for c in group.cases), 1):
             shutil.copyfile(source, os.path.join(dst_data, "%s%d.in" % (p["file"], i)))
             shutil.copyfile(answer, os.path.join(dst_data, "%s%d.out" % (p["file"], i)))
-        std_src = os.path.join(p["dir"], "std", "std.cpp")
+        std_src = os.path.join(p["dir"], *(main_std(p["dir"]) or "std/std.cpp").split("/"))
         if p["interactive"]:
             lemon_std = os.path.join(p["dir"], "std", "std_lemon.cpp")
             if os.path.exists(lemon_std):
                 std_src = lemon_std
             shutil.copyfile(grader_source(p), os.path.join(dst_data, "__grader.cpp"))
             shutil.copyfile(os.path.join(p["dir"], "data", "interact.h"), os.path.join(dst_data, "interact.h"))
-        shutil.copyfile(std_src, os.path.join(contest_dir, "source", "std", p["cpp"]))
+        if std_src.endswith(".cpp"):
+            shutil.copyfile(std_src, os.path.join(contest_dir, "source", "std", p["cpp"]))
+        else:
+            print("[warn] %s 的标程不是 C++，没有放进 std 选手，评测 std 时这道题没有分数" % p["file"])
         if p["checker"]:
             # 源码放在可执行文件旁边：换一种系统时需要重新编译，SyncOJ 导入时也读取源码。
             shutil.copyfile(p["checker"], os.path.join(dst_data, os.path.basename(p["checker"])))
@@ -280,6 +290,9 @@ def main():
             continue
         if problem["depends"]:
             print("[note] %s 的 subtask 依赖未写入 .cdf，得分可能偏高" % problem["file"])
+        if not problem["compile"].usual:
+            print("[note] %s 选用编译配置「%s」，请确认 LemonLime 的编译器设置中有这个名称，且选项与它一致" % (
+                problem["file"], compiler_name(problem["compile"])))
         problems.append(problem)
     if not problems:
         print("[warn] 没有可以导出到 LemonLime 的题目，未生成比赛数据")

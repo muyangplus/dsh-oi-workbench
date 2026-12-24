@@ -10,6 +10,8 @@ import hashlib
 import io
 import json
 import os
+import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,11 +26,20 @@ GEN = Path(__file__).resolve().parent.parent / "skills" / "algohone" / "generato
 DEMO = GEN.parent / "examples" / "demo"
 sys.path.insert(0, str(GEN))
 
+import answer_bound  # noqa: E402
+import benchmark  # noqa: E402
+import build_hoj_package  # noqa: E402
 import build_statement_pdf  # noqa: E402
+import languages  # noqa: E402
+from yaml_lite import load as load_yaml  # noqa: E402
 import local_judge  # noqa: E402
 import markdown_html  # noqa: E402
+import runner  # noqa: E402
+import misleading  # noqa: E402
 import oj_targets  # noqa: E402
 import spec_support  # noqa: E402
+import statement_parts  # noqa: E402
+import stress_test  # noqa: E402
 import verify_oj_package  # noqa: E402
 import yaml_lite  # noqa: E402
 
@@ -112,6 +123,7 @@ class PackageTest(unittest.TestCase):
         (pdir / "std" / "std.cpp").write_text("int main() {}\n")
         (pdir / "problem.md").write_text(STATEMENT, encoding="utf-8")
         for name, content in (files or {}).items():
+            (pdir / name).parent.mkdir(exist_ok=True)
             (pdir / name).write_text(content, encoding="utf-8")
         (pdir / "spec.json").write_text(json.dumps({"title": "求和: A", "pid": "P7", "time": "1500ms", "memory": "256m", **spec}))
         return pdir
@@ -386,6 +398,122 @@ class PackageTest(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 5)
         self.assertEqual(local_judge.run_command([sys.executable, "-c", "raise SystemExit(3)"], 10), 3)
 
+    # ---------- 加速内核 ----------
+
+    @unittest.skipIf(os.name == "nt", "Windows 上不使用加速内核")
+    def test_native_core_agrees_with_python(self):
+        self.assertIsNotNone(runner.available(), "加速内核没有编译成功")
+        source, exe = self.root / "probe.cpp", str(self.root / "probe")
+        source.write_text("""#include <bits/stdc++.h>
+            #include <unistd.h>
+            int main(int argc, char *argv[]) {
+                std::string mode = argv[1];
+                if (mode == "echo") { std::cout << std::cin.rdbuf(); fputs(argv[2], stderr); }
+                if (mode == "cwd") { char path[4096]; puts(getcwd(path, sizeof path)); }
+                if (mode == "exit") return 7;
+                if (mode == "abort") abort();
+                if (mode == "pipe") raise(SIGPIPE);
+                if (mode == "spin") for (;;) {}
+                if (mode == "sleep") sleep(30);
+                if (mode == "grow") { std::vector<char> v(100 << 20, 1); return v[5] - 1; }
+                if (mode == "huge") { std::vector<char> v(3000u << 20, 1); return v[5] - 1; }
+            }""", encoding="utf-8")
+        subprocess.run(["g++", "-O1", "-o", exe, str(source)], check=True)
+        (self.root / "given.txt").write_bytes(b"1 2\n\0\xff")
+        work = self.root / "work"
+        work.mkdir()
+        limits = local_judge.Limits(100, 64, str(self.root))
+
+        def outcome(*command):
+            paths = [str(self.root / name) for name in ("given.txt", "stdout", "stderr")]
+            try:
+                code, elapsed, peak = local_judge.run_program(list(command), limits, *paths, str(work))
+                result = code, limits.exceeded(peak)
+            except subprocess.TimeoutExpired:
+                result = "timeout"
+            return result, *(Path(path).read_bytes() for path in paths[1:])
+
+        for mode in ("echo", "cwd", "exit", "abort", "pipe", "spin", "sleep", "grow", "huge"):
+            with self.subTest(mode):
+                native = outcome(exe, mode, "参数 '\"\n")
+                with unittest.mock.patch.object(runner, "_found", [None]):
+                    self.assertEqual(native, outcome(exe, mode, "参数 '\"\n"))
+        with self.assertRaises(OSError):
+            outcome(str(self.root / "missing"))
+        self.assertEqual(outcome(exe, "exit")[0], (7, False), "启动失败后仍可继续使用")
+        # 常驻进程被杀死时改用原来的方式，不影响结论
+        for server in runner._native[0].idle:
+            server.process.kill()
+        self.assertEqual(outcome(exe, "exit")[0], (7, False))
+        self.assertEqual(outcome(exe, "exit")[0], (7, False))
+
+    def test_large_outputs_compare_the_same(self):
+        rng = random.Random(1)
+        pieces = [b"a", b"7", b" ", b"\t", b"\n", b"\r", b"\r\n", b"\x0b", b"\x1c", b"\0", b"\n\n", b" \n", "中".encode(), b"\xff", b"\xc2\xa0", b"\xc2\x85"]
+        # 前面的公共部分让 \\r\\n 恰好落在读取缓冲区的边界上
+        heads = [b"", b"x" * 65535, b"y\n" * 32767 + b"z"]
+        paths = [str(self.root / name) for name in ("first", "second")]
+        decided = 0
+        with unittest.mock.patch.object(runner, "COMPARE_BYTES", 0):
+            for _ in range(1500):
+                body = [rng.choice(pieces[:12] if rng.random() < 0.99 else pieces) for _ in range(rng.randint(0, 6))]
+                other = list(body)
+                for _ in range(rng.randint(0, 2)):
+                    other.insert(rng.randint(0, len(other)), rng.choice(pieces[2:12]))
+                head = rng.choice(heads)
+                texts = [head + b"".join(part) for part in (body, other)]
+                for path, text in zip(paths, texts):
+                    Path(path).write_bytes(text)
+                compare = rng.choice(["both", "trailing_spaces", "trailing_newlines", "strict"])
+                expected = len({local_judge.normalize_output(text.decode("utf-8", "replace"), compare) for text in texts}) == 1
+                native = runner.same_output(*paths, compare)
+                decided += native is not None
+                self.assertIn(native, (None, expected), (compare, texts[0][-20:], texts[1][-20:]))
+                self.assertEqual(local_judge.same_output(*paths, compare), expected)
+        if os.name != "nt":
+            self.assertGreater(decided, 1000)
+
+    @unittest.skipIf(os.name == "nt", "Windows 上不使用常驻解释器")
+    def test_python_host_behaves_like_a_fresh_interpreter(self):
+        (self.root / "helper_module.py").write_text("log = open('late.txt', 'w')\nlog.write('late')\n", encoding="utf-8")
+        programs = {
+            "正常": "import sys, random\nrandom.seed(int(sys.argv[1]))\nprint(random.random(), sys.argv[1:], __name__)",
+            "读标准输入": "import sys\nprint(input(), sys.stdin.read(), end='')",
+            "直接读描述符": "import os, sys\nos.write(1, os.read(0, 100)); print(open(0).read())",
+            "没有关闭的文件": "out = open('late.txt', 'w')\nout.write('late')",
+            "别的模块没有关闭文件": "import helper_module",
+            "替换标准输出": "import sys, io\nsys.stdout = io.TextIOWrapper(sys.stdout.buffer)\nprint(1)",
+            "关闭标准输出": "import sys\nprint(1)\nsys.stdout.close()",
+            "线程": "import threading, time\nthreading.Thread(target=lambda: (time.sleep(0.1), print(5))).start()",
+            "退出时执行": "import atexit\natexit.register(print, 'bye')\nprint(1)",
+            "退出码": "import sys\nprint(1)\nsys.exit(3)",
+            "退出说明": "raise SystemExit('stop')",
+            "异常": "print(1)\n1 / 0",
+            "语法错误": "print(",
+            "位置": "import os, sys\nprint(os.getcwd(), __file__, sys.path[0], sys.argv[0])",
+            "类与序列化": "import pickle\nclass A: pass\nprint(type(pickle.loads(pickle.dumps(A()))).__module__)",
+            "超时": "while True: pass",
+        }
+        (self.root / "given.txt").write_text("first\nsecond\n", encoding="utf-8")
+        for name, code in programs.items():
+            path = self.root / "program.py"
+            path.write_text(code + "\n", encoding="utf-8")
+            program = stress_test.Program(str(path), str(self.root), "source", 256)
+            results = []
+            for env in ({}, {"OIWB_NATIVE": "0"}):
+                with unittest.mock.patch.dict(os.environ, env):
+                    program.hosts = runner.PythonHosts(str(path))
+                    self.assertEqual(program.hosts.pool is None, bool(env))
+                    for seed in ("1", "2"):
+                        work = Path(tempfile.mkdtemp(dir=self.root))
+                        error = program.run(str(self.root / "given.txt"), str(work / "out"), str(work), 1, [seed])
+                        late = work / "late.txt"
+                        text = (work / "out").read_text(encoding="utf-8").replace(str(work), "WORK")
+                        results.append((error and (error[0], error[1].split()[:2]), text, late.exists() and late.read_text()))
+                    program.hosts.close()
+            with self.subTest(name):
+                self.assertEqual(results[:2], results[2:])
+
     def test_local_judge_interactive(self):
         spec = {"judge": {"type": "interactive", "interactor": "it.cpp"}, "files": {"data/it.cpp": INTERACTOR}, "count": 1, "time": "500ms"}
         # interactor 先给出 secret，答案是 secret + 1；直接读到题目输入的程序会多读一个数
@@ -397,6 +525,166 @@ class PackageTest(unittest.TestCase):
         self.assertIn(": TLE", self.judge("int main() { int x; cin >> x; usleep(700000); cout << x + 1 << endl; }", **spec))
         self.assertIn(": RE", self.judge("int main() { int x; cin >> x; cout << x + 1 << endl; return 3; }", **spec))
 
+    # ---------- 其他语言 ----------
+
+    SUMS = {
+        ".c": '#include <stdio.h>\nint main(void) { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a + b); return 0; }\n',
+        ".java": "import java.util.*;\n// void main {\npublic class Main { static class Node { int x; }\n"
+                 "  public static void main(String[] x) { Scanner s = new Scanner(System.in); System.out.println(s.nextInt() + s.nextInt()); } }\n",
+        ".py": "a, b = map(int, input().split())\nprint(a + b)\n",
+        ".kt": "fun main() { println(readLine()!!.split(\" \").sumOf { it.toInt() }) }\n",
+    }
+    TOOLS = {".c": "gcc", ".java": "javac", ".kt": "kotlinc"}
+
+    def usable(self, suffix):
+        """没有安装编译器的语言跳过；CI 上不一定都有。"""
+        tool = self.TOOLS.get(suffix)
+        return tool is None or shutil.which(tool) is not None
+
+    def only_std(self, suffix, **spec):
+        """标程只有一份，用指定的语言。"""
+        pdir = self.problem(files={"std/std" + suffix: self.SUMS[suffix]}, **{"time": "5000ms", **spec})
+        for path in (pdir / "std").iterdir():
+            if path.suffix != suffix:
+                path.unlink()
+        return pdir
+
+    def run_tool(self, name, *args):
+        run = subprocess.run([sys.executable, str(GEN / name), *map(str, args)], capture_output=True, text=True, encoding="utf-8",
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8", "OIWB_SOLUTION_PYTHON": sys.executable})
+        return run.returncode, run.stdout + run.stderr
+
+    def test_std_in_every_language(self):
+        for suffix in self.SUMS:
+            with self.subTest(suffix):
+                if not self.usable(suffix):
+                    self.skipTest("没有安装 %s" % self.TOOLS[suffix])
+                pdir = self.only_std(suffix)
+                for native in ("1", "0"):
+                    with unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+                        code, out = self.run_tool("local_judge.py", pdir)
+                    self.assertEqual((code, "[result] 100/100" in out), (0, True), out)
+                generator = pdir / "generator"
+                generator.mkdir(exist_ok=True)
+                (generator / "gen_small.py").write_text("import sys\nprint(int(sys.argv[1]) % 5, 1)\n")
+                (pdir / "brute.py").write_text(self.SUMS[".py"])
+                for native in ("1", "0"):
+                    with unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+                        code, out = self.run_tool("stress_test.py", pdir, "--rounds", "3")
+                    self.assertEqual((code, "没有找到反例" in out), (0, True), out)
+                (generator / "gen.py").write_text("import sys\nfor i in range(1, 5):\n    open('%s/%d.in' % (sys.argv[1], i), 'w').write('%d 1\\n' % i)\n")
+                code, out = self.run_tool("make_data.py", pdir)
+                self.assertEqual((code, "不变 4 组" in out), (0, True), out)
+
+    @unittest.skipUnless(shutil.which("javac"), "没有安装 JDK")
+    def test_java_beyond_memory_limit_is_mle(self):
+        greedy = "class A { static long[][] all = new long[4096][];\n" \
+                 "  public static void main(String[] x) { for (int i = 0; i < 4096; i++) all[i] = new long[1 << 17]; } }\n"
+        for native in ("1", "0"):
+            with unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+                out, report = self.verify({"wrong_mem.java": greedy, "wrong_crash.java": "class B { public static void main(String[] x) { throw new RuntimeException(); } }\n"},
+                                          code=1, count=1, time="5000ms", memory="64m")
+            self.assertEqual([[case["verdict"] for case in s["cases"].values()] for s in report["solutions"]], [["AC"], ["RE"], ["MLE"]], out)
+
+    def test_java_class_names(self):
+        for source, expected in (
+                ("package a.b;\npublic final class Foo { public static void main(String... a) { String s = \"}}{\"; char c = '{'; } }\nclass Z {}", ("Foo", "a.b.Foo")),
+                ("class Node {}\nclass Sol { class In {} public static void main(String[] a) {} }", ("Sol", "Sol")),
+                ("/* class X { void main */ class Main {}", ("Main", "Main"))):
+            self.assertEqual(languages.java_names(source), expected)
+
+    def test_unusable_languages_are_explained(self):
+        with unittest.mock.patch.object(languages.shutil, "which", return_value=None):
+            self.assertRegex(local_judge.build_program("a.kt", str(self.root), "a")[1], "没有找到 kotlinc")
+        self.assertRegex(local_judge.build_program("a.pas", str(self.root), "a")[1], "不支持这种语言")
+        self.assertRegex(local_judge.build_program("a.py", str(self.root), "a", grader="g.cpp")[1], "只支持 C\\+\\+")
+
+    def test_std_language_in_packages(self):
+        names = {".c": ("C", "C", "std.c"), ".java": ("Java", "Java", "Main.java"), ".py": ("Python", "Python3", "std.py"), ".kt": (None, None, "std.kt")}
+        for suffix, (hustoj, other, submission) in names.items():
+            with self.subTest(suffix):
+                pdir = self.only_std(suffix)
+                solution = ElementTree.fromstring(self.build(pdir, "hustoj")[0]["fps.xml"]).find("item/solution")
+                self.assertEqual(None if solution is None else solution.get("language"), hustoj)
+                files, notes = self.build(pdir, "qduoj")
+                answers = json.loads(files["1/problem.json"])["answers"]
+                self.assertEqual([answer["language"] for answer in answers], [other] if other else [])
+                self.assertEqual(any("没有 Kotlin" in note for note in notes), suffix == ".kt")
+                files, notes = self.build(pdir, "uoj")
+                self.assertTrue("std.cpp" not in files and any("只收 C++ 标程" in note for note in notes))
+                self.assertIn("submissions/accepted/" + submission, self.build(pdir, "domjudge")[0])
+                self.assertEqual(build_hoj_package.default_languages(str(pdir)), ["C++"] + ([other] if other else []))
+        self.assertEqual(build_hoj_package.default_languages(str(self.problem())), ["C++"])
+
+    # ---------- 编译选项与各语言的时限 ----------
+
+    SLEEPY = "import time\na, b = map(int, input().split())\ntime.sleep(0.75)\nprint(a + b)\n"
+    STANDARD = "int main() { int a, b; cin >> a >> b; cout << (__cplusplus %s ? a + b : -1) << endl; }"
+
+    def test_time_factors(self):
+        std = {"std/std.cpp": "#include <iostream>\nint main() { int a, b; std::cin >> a >> b; std::cout << a + b; }\n"}
+        for factors, verdict, limit in (({}, "AC", 1000), ({"timeFactors": {"java": 3}}, "AC", 1000), ({"timeFactors": {"python": 1}}, "TLE", 500)):
+            for native in ("1", "0"):
+                with self.subTest(factors=factors, native=native), unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+                    pdir = self.problem(count=1, files={**std, "brute.py": self.SLEEPY}, **{"time": "500ms", **factors})
+                    self.run_tool("verify_solutions.py", pdir, "--no-stress", "--json", self.root / "report.json")
+                    report = json.loads((self.root / "report.json").read_text(encoding="utf-8"))
+                    std_result, brute = report["solutions"]
+                    self.assertEqual((brute["cases"]["1.in"]["verdict"], brute["timeMs"], std_result["timeMs"], report["timeMs"]), (verdict, limit, 500, 500))
+        out = self.run_tool("local_judge.py", pdir, "--source", "brute.py", "--time", 1500)[1]
+        self.assertTrue("100/100" in out and "各语言相同" in out, out)
+
+    def test_interactive_time_factor(self):
+        code = "import time\nx = int(input())\ntime.sleep(0.75)\nprint(x + 1, flush=True)\n"
+        for factor, verdict in ((2, "AC"), (1, "TLE")):
+            pdir = self.problem(count=1, files={"data/it.cpp": INTERACTOR, "brute.py": code}, time="500ms", timeFactors={"python": factor},
+                                judge={"type": "interactive", "interactor": "it.cpp"})
+            self.assertIn(": " + verdict, self.run_tool("local_judge.py", pdir, "--source", "brute.py")[1])
+
+    def test_compile_options(self):
+        source = "#include <iostream>\nusing namespace std;\n" + self.STANDARD
+        for spec, check in (({}, "== 201402L"), ({"compile": {"cpp": "-std=c++17"}}, "== 201703L"), ({"compile": {"cpp": "-O2 -std=c++20 -static"}}, "> 201703L")):
+            with self.subTest(check):
+                pdir = self.problem(count=2, files={"std/std.cpp": source % check}, **spec)
+                self.assertIn("100/100", self.run_tool("local_judge.py", pdir)[1])
+                code, out = self.run_tool("make_data.py", pdir, "--answers")
+                self.assertEqual((code, "不变 2 组" in out), (0, True), out)
+                files = {"generator/gen_small.py": "import sys\nprint(int(sys.argv[1]) % 5, 1)\n", "brute.py": self.SUMS[".py"], "std/std.cpp": source % check}
+                self.assertIn("没有找到反例", self.run_tool("stress_test.py", self.problem(count=2, files=files, **spec), "--rounds", 3)[1])
+        optimized = "#ifdef __OPTIMIZE__\n#define OK -1\n#else\n#define OK (a + b)\n#endif\n"
+        cpp = "#include <cstdio>\n" + optimized + 'int main() { int a, b; if (scanf("%d%d", &a, &b) == 2) printf("%d", OK); }\n'
+        pdir = self.problem(files={"std/std.cpp": cpp, "brute.c": cpp.replace("cstdio", "stdio.h")}, compile={"cpp": "-O0"})
+        for name in ("std/std.cpp", "brute.c"):
+            out = self.run_tool("local_judge.py", pdir, "--source", name)[1]
+            self.assertTrue("100/100" in out and "-O0 -std=c++14 -static" in out, out)
+
+    def test_invalid_options_are_refused(self):
+        for spec, message in (({"compile": {"cpp": "-Ofast"}}, "优化级别"), ({"compile": {"cpp": "-std=17"}}, "C\\+\\+ 标准"), ({"compile": {"cpp": 1}}, "应为文字"),
+                              ({"timeFactors": {"cpp": 2}}, "不能写 cpp"), ({"timeFactors": {"java": 0.5}}, "1 到 10"), ({"timeFactors": 2}, "应为对象")):
+            with self.subTest(message):
+                self.refuse(self.problem(**spec), "luogu", message)
+
+    def test_options_in_packages(self):
+        def notes(target, **spec):
+            return [note for note in self.build(self.problem(**spec), target)[1] if "倍" in note or "-std=" in note]
+        for target in ("hustoj", "qduoj", "luogu", "uoj", "domjudge", "dmoj"):
+            self.assertEqual(notes(target), [], target)
+            self.assertEqual(len(notes(target, compile={"cpp": "-O2 -std=c++20"}, timeFactors={"java": 3})), 2, target)
+            self.assertEqual(notes(target, timeFactors={"java": 1, "kotlin": 1, "python": 1}), [], target)
+        self.assertEqual(notes("syncoj", compile={"cpp": "-O2 -std=c++20"}, timeFactors={"java": 3}), [])
+        package = self.root / "a.zip"
+        for spec, rate in (({}, 2), ({"timeFactors": {"java": 1, "python": 2.5}}, 1)):
+            self.run_tool("build_package.py", self.problem(**spec), "--out", package)
+            with zipfile.ZipFile(package) as archive:
+                rates = load_yaml(archive.read("testdata/config.yaml").decode())["time_limit_rate"]
+            self.assertEqual((rates["java"], rates["kt.jvm"], rates["py.pypy3"]), (rate, 2, 2.5 if spec else 2))
+        for flags, names in (("-O2 -std=c++14", ["C++"]), ("-O2 -std=c++17", ["C++", "C++ 17 With O2"]), ("-O0 -std=c++20", ["C++", "C++ 20"]), ("-O3 -std=c++20", ["C++"])):
+            out = self.run_tool("build_hoj_package.py", self.problem(compile={"cpp": flags}), "--out", package)[1]
+            with zipfile.ZipFile(package) as archive:
+                self.assertEqual(json.loads(archive.read("problem_P7.json"))["languages"], names)
+            self.assertEqual("不能指定" in out, "O3" in flags, out)
+        self.assertIn("固定把Java的时限放宽为 2 倍", self.run_tool("build_hoj_package.py", self.problem(timeFactors={"java": 3}), "--out", package)[1])
+
     # ---------- 一键验题 ----------
 
     def verify(self, files, code=0, **spec):
@@ -405,7 +693,7 @@ class PackageTest(unittest.TestCase):
         std = 'int main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a + b); }'
         for old in [*self.root.glob("sum/wrong*"), *self.root.glob("sum/brute*")]:
             old.unlink()
-        pdir = self.problem(files={name: body if name.endswith(".py") else header + body
+        pdir = self.problem(files={name: header + body if name.endswith(".cpp") else body
                                    for name, body in {"std/std.cpp": std, **files}.items()}, **{"time": "300ms", **spec})
         report = self.root / "report.json"
         report.unlink(missing_ok=True)
@@ -443,16 +731,101 @@ class PackageTest(unittest.TestCase):
 
     def test_verify_time_margins(self):
         pause = 'int main() { int a, b; scanf("%%d%%d", &a, &b); usleep(%d); printf("%%d\\n", a + b); }'
-        out, report = self.verify({"std/std.cpp": pause % 500000, "wrong.cpp": pause % 1100000}, count=1, time="1000ms")
+        out, report = self.verify({"std/std.cpp": pause % 800000, "wrong.cpp": pause % 1100000}, count=1, time="1000ms")
         self.assertTrue(report["ok"])
         self.assertIn("超过时限 1000ms 的三分之一", out)
         self.assertIn("只比时限慢一点", out)
         self.assertNotIn("三分之一", self.verify({"std/std.cpp": pause % 100000}, count=1, time="1000ms")[0])
 
+    def test_verify_caps_scores_by_kind(self):
+        right = 'int main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a + b); }'
+        kinds = lambda kind, **entry: [{"source": "wrong.cpp", "kind": kind, **entry}]
+        small = "import sys\nprint(int(sys.argv[1]) % 7, 1)\n"
+        # WRONG 在 11 个测试点中错一个，得 90 分左右。
+        for kind, body, code, status, message in (
+                ("detail", WRONG, 0, None, "符合预期"),
+                ("idea", WRONG, 1, "found", "思路错误的解法不应超过 75 分"),
+                ("slow", WRONG, 1, "skipped", "做法太慢的解法不应超过 75 分"),
+                (None, WRONG, 0, "found", "用 kind 写明错在哪里")):
+            with self.subTest(kind):
+                out, report = self.verify({"wrong.cpp": body, "generator/gen_small.py": small}, code=code, count=11,
+                                          solutions=kinds(kind) if kind else [])
+                self.assertIn(message, out)
+                self.assertEqual([entry["stress"]["status"] for entry in report["overscored"]], [status] if status else [])
+                if status == "found":
+                    self.assertTrue((self.root / "sum" / report["overscored"][0]["stress"]["file"]).is_file())
+        out, _ = self.verify({"wrong.cpp": right}, code=1, solutions=kinds("close", expect=["AC", "TLE"]))
+        self.assertIn("慢一档的解法不能满分", out)
+        self.assertIn("用 keep 写明理由", out)
+        out, report = self.verify({"wrong.cpp": right}, solutions=kinds("close", keep="再收紧会误伤正解"))
+        self.assertIn("允许满分，理由：再收紧会误伤正解", out)
+        self.assertNotIn("没有写明预期结果", out)
+        self.assertEqual((report["overscored"], report["solutions"][-1]["keep"]), ([], "再收紧会误伤正解"))
+        self.verify({"wrong.cpp": WRONG}, code=1, solutions=kinds("close", keep="答错不能保留"))
+        out, report = self.verify({"wrong.cpp": WRONG, "generator/gen_small.py": "raise SystemExit(1)"}, code=1, count=11, solutions=kinds("idea"))
+        self.assertEqual(report["overscored"][0]["stress"]["status"], "found", "已保存的反例先重跑")
+        shutil.rmtree(self.root / "sum/stress")
+        _, report = self.verify({"wrong.cpp": WRONG, "generator/gen_small.py": "raise SystemExit(1)"}, code=1, count=11, solutions=kinds("idea"))
+        self.assertIn("生成器", report["overscored"][0]["stress"]["message"])
+        self.assertIn("暴力得了满分", self.verify({"brute.cpp": right})[0])
+
+    def test_verify_converts_times(self):
+        _, report = self.verify({})
+        factor, std = report["machine"]["factor"], report["solutions"][0]
+        self.assertAlmostEqual(std["convertedMs"], std["maxMs"] * factor, delta=0.2)
+        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"OIWB_HOME": home}):
+            self.script("benchmark.py", "--set-reference", 3000)
+            self.assertEqual(benchmark.reference_ms(), 150)
+            self.script("benchmark.py", "--reset")
+            self.assertEqual(benchmark.reference_ms(), benchmark.REFERENCE_MS)
+            machine = benchmark.Machine.__new__(benchmark.Machine)
+            machine.flags, machine.reasons, machine.samples = "", [], [75.0, 76.0]
+            self.assertFalse(machine.report()["busy"])
+            machine.samples = [150.0, 150.0]
+            self.assertIn("比这台电脑最快时慢 2.0 倍", machine.report()["message"])
+            self.assertAlmostEqual(machine.report()["factor"], 0.5)
+            machine.samples = []
+            self.assertIsNone(machine.report())
+
+    def test_verify_answer_bound(self):
+        for text, value in (("2*10^5 * 10^9", 2 * 10 ** 14), ("5000*4999*4998/6", 5000 * 4999 * 833), ("(1e9+7)^2-1", (10 ** 9 + 7) ** 2 - 1)):
+            self.assertEqual(answer_bound.evaluate(text), value)
+        for text in ("", "1 2", "(2", "x", "1/0", "-3", "9^9^9", "10^99999"):
+            with self.subTest(text), self.assertRaises(answer_bound.BoundError):
+                answer_bound.evaluate(text)
+        for answer, code, message in (
+                ({"max": "10^19"}, 1, "超出 long long 的上限"),
+                ({"max": "10^19", "type": "__int128"}, 0, "答案可以超过 long long，但 data/ 中最大只有"),
+                ({"max": "10^10"}, 0, "答案可以超过 int"),
+                ({"max": 1}, 1, "答案超过填写的上界 1"),
+                ({"max": 10 ** 18}, 1, "请写成字符串"),
+                ({"max": "1", "type": "double"}, 1, "answer.type 应为")):
+            with self.subTest(answer):
+                out, report = self.verify({}, code=code, answer=answer)
+                self.assertIn(message, out)
+                self.assertEqual(report["answer"]["ok"], code == 0)
+        self.assertIsNone(self.verify({}, answer={"type": "big"})[1]["answer"])
+
+    def test_verify_interactor_survives_an_early_exit(self):
+        std = "int main() { int x; cin >> x; cout << x + 1 << endl; }"
+        body = ('#include "testlib.h"\n#include <csignal>\n#include <iostream>\nint main(int c, char **v) { %s registerInteraction(c, v); '
+                'int s = inf.readInt(); std::cout << s << std::endl; %s if (ouf.readInt() != s + 1) quitf(_wa, "no"); quitf(_ok, "ok"); }')
+        ignore = "signal(SIGPIPE, SIG_IGN);"
+        for start, middle, message in (("", "", "SIGPIPE"), (ignore, "if (ouf.seekEof()) for (;;);", "没有结束"),
+                                       (ignore, 'if (ouf.seekEof()) quitf(_fail, "eof");', "报告题目有错"),
+                                       (ignore, 'if (ouf.seekEof()) quitf(_ok, "eof");', "判为通过"), (ignore, "", None)):
+            with self.subTest(message):
+                out, report = self.verify({"std/std.cpp": std, "data/it.cpp": body % (start, middle)}, code=1 if message else 0,
+                                          count=1, judge={"type": "interactive", "interactor": "it.cpp"})
+                self.assertEqual(report["interactor"]["ok"], message is None)
+                self.assertIn(message or "全部符合预期", out)
+
     def test_verify_checks_the_configuration(self):
         for entry, message in (({"source": "none.cpp"}, "不存在"), ({"source": "../x.cpp"}, "不在题目目录内"), ({}, "source"),
                                ({"source": "std/std.cpp", "expect": "OK"}, "expect"), ({"source": "std/std.cpp", "role": "x"}, "role"),
-                               ({"source": "std/std.cpp", "score": [9, 1]}, "score")):
+                               ({"source": "std/std.cpp", "score": [9, 1]}, "score"), ({"source": "std/std.cpp", "kind": "idea"}, "kind"),
+                               ({"source": "std/std.cpp", "role": "wrong", "kind": "slow", "keep": "理由"}, "keep"),
+                               ({"source": "std/std.cpp", "role": "wrong", "kind": "close", "keep": " "}, "keep")):
             with self.subTest(entry):
                 self.assertIn(message, self.verify({}, code=1, solutions=[entry])[0])
 
@@ -614,6 +987,138 @@ class PackageTest(unittest.TestCase):
                 content = b"".join(self.build(pdir, target)[0].values()).decode("utf-8", "replace")
                 self.assertIn("EXTRA-BEFORE", content)
                 self.assertIn("EXTRA-AFTER", content)
+
+    PARTS = """# 求和
+
+## 题目背景
+
+P-BACKGROUND
+
+## 题目描述
+
+求和。
+
+```text
+## 样例解释 9
+```
+
+## 输入格式
+
+两个数。
+
+## 输出格式
+
+一个数。
+
+## 样例输入 1
+
+```
+1 1
+```
+
+## 样例输出 1
+
+```
+2
+```
+
+## 样例解释 1
+
+P-EXPLANATION
+
+### 细节
+
+P-DETAIL
+
+## 样例 3
+
+P-BIG
+
+## 数据范围
+
+P-RANGE
+
+| 测试点 | $n$ | 特殊性质 |
+|---|---|---|
+| $1\\sim 4$ | P-TABLE | A |
+
+特殊性质 A：P-PROPERTY。
+
+时间限制：1.5s；空间限制：256MB。
+
+## 说明与澄清
+
+P-NOTES
+
+## 来源
+
+P-SOURCE
+"""
+
+    def test_statement_parts_can_be_left_out(self):
+        """每一部分只影响自己，固定的部分与代码块不受影响。"""
+        marks = {"background": ["P-BACKGROUND"], "explanation": ["P-EXPLANATION", "P-DETAIL"], "bigSamples": ["P-BIG"],
+                 "table": ["P-TABLE", "P-PROPERTY"], "limits": ["时间限制"], "notes": ["P-NOTES"], "来源": ["P-SOURCE"]}
+        self.assertEqual([part["key"] for part in statement_parts.list_parts(self.PARTS, {})], list(marks))
+        self.assertTrue(all(part["present"] and part["shown"] for part in statement_parts.list_parts(self.PARTS, {})))
+        self.assertEqual(statement_parts.visible_text(self.PARTS, {}), self.PARTS)
+        for key in marks:
+            with self.subTest(key):
+                text = statement_parts.visible_text(self.PARTS, {"statement": {"hide": [key]}})
+                for other, words in marks.items():
+                    for word in words:
+                        self.assertEqual(word in text, other != key, word)
+                for word in ("求和。", "## 样例解释 9", "## 样例输出 1", "P-RANGE"):
+                    self.assertIn(word, text)
+        self.assertEqual(statement_parts.setting_errors({"statement": {"hide": ["table", "来源"], "misleading": True, "trap": "wrong.cpp"}}), [])
+        for wrong in ([], {"hide": "table"}, {"hide": ["输入格式"]}, {"misleading": 1}, {"trap": 3}, {"show": []}):
+            self.assertEqual(len(statement_parts.setting_errors({"statement": wrong})), 1, wrong)
+
+    def test_left_out_parts_reach_no_package(self):
+        hidden = ["explanation", "table", "来源"]
+        for hide, seen in (([], True), (hidden, False)):
+            pdir = self.problem(statement={"hide": hide}, files={"problem.md": self.PARTS})
+            package = self.root / "sum.zip"
+            subprocess.run([sys.executable, str(GEN / "build_package.py"), str(pdir), "--out", str(package)], check=True, capture_output=True)
+            with zipfile.ZipFile(package) as archive:
+                texts = {"hydro": archive.read("problem.md").decode("utf-8")}
+            texts["hoj"] = json.dumps(self.hoj(pdir), ensure_ascii=False)
+            texts["pdf"] = build_statement_pdf.load_problem(str(pdir))["md"]
+            for target in ("hustoj", "qduoj", "domjudge"):
+                texts[target] = b"".join(self.build(pdir, target)[0].values()).decode("utf-8", "replace")
+            for target, text in texts.items():
+                with self.subTest(target, hide=hide):
+                    for word in ("P-EXPLANATION", "P-TABLE", "P-SOURCE"):
+                        self.assertEqual(word in text, seen, word)
+                    self.assertIn("P-RANGE", text)
+            self.assertEqual((pdir / "problem.md").read_text(encoding="utf-8"), self.PARTS)
+
+    def test_misleading_explanation_needs_a_caught_solution(self):
+        wrong = "#include <cstdio>\nint main() { int a, b; scanf(\"%d %d\", &a, &b); printf(\"%d\\n\", 2 * a); }\n"
+        std = wrong.replace("2 * a", "a + b")
+        files = {"problem.md": self.PARTS, "std/std.cpp": std, "wrong_double.cpp": wrong, "solution/solution.md": "# 求和\n"}
+        check = lambda pdir: subprocess.run([sys.executable, str(GEN.parent / "tools" / "check_problem.py"), str(pdir)], capture_output=True, encoding="utf-8").stdout
+        verify = lambda pdir: subprocess.run([sys.executable, str(GEN / "verify_solutions.py"), str(pdir), "--no-stress"], capture_output=True, encoding="utf-8").stdout
+
+        self.assertNotIn("误导", check(self.problem(files=files)))
+        self.assertIn("没有写明引向哪份错解", check(self.problem(files=files, statement={"misleading": True})))
+        self.assertIn("不是解法清单中的错解", check(self.problem(files=files, statement={"misleading": True, "trap": "std/std.cpp"})))
+        self.assertIn("样例解释设为不显示", check(self.problem(files=files, statement={"misleading": True, "hide": ["explanation"]})))
+        chosen = {"statement": {"misleading": True, "trap": "wrong_double.cpp"}, "solutions": [{"source": "wrong_double.cpp", "kind": "idea"}]}
+        pdir = self.problem(files=files, **chosen)
+        self.assertIn("请重新验题", check(pdir))
+        verify(pdir)
+        # a = b = 1 时恰好正确，其余三个测试点答错。
+        self.assertEqual(misleading.trap_state(str(pdir), chosen)["status"], "caught")
+        self.assertNotIn("误导向样例解释：", check(pdir))
+        self.assertEqual(len(misleading.solution_errors(str(pdir), "先排序。")), 1)
+        self.assertEqual(misleading.solution_errors(str(pdir), "样例解释只在 a = b 时成立。"), [])
+        for number in range(2, 5):
+            (pdir / "data" / ("%d.in" % number)).write_text("%d %d\n" % (number, number))
+            (pdir / "data" / ("%d.out" % number)).write_text("%d\n" % (2 * number))
+        self.assertEqual(misleading.trap_state(str(pdir), chosen)["status"], "unverified")
+        verify(pdir)
+        self.assertEqual(misleading.trap_state(str(pdir), chosen)["status"], "alive")
 
     def test_default_memory_is_the_same_everywhere(self):
         pdir = self.problem()

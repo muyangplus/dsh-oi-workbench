@@ -5,11 +5,12 @@ validate_spj.py —— 特殊评测（spj/交互题）样例验证自动化。
 
 为带 `judge.spj`（checker 或 interactor）的题目自动验证：
   1. 标程在本地评测下应全 AC；
-  2. 一个故意输出错误答案的程序应被特殊评测判为 WA（不能 100/100）。
+  2. 一个故意输出错误答案的程序应被特殊评测判为 WA（不能 100/100）；
+  3. 交互题：选手程序一启动就退出时，interactor 应正常判错，不能崩溃、卡住或报告题目有错。
 
 用法：
   python generator/validate_spj.py --problem <题目目录>
-  python generator/validate_spj.py --problem <题目目录> --source-std std/std.cpp
+  python generator/validate_spj.py --problem <题目目录> [--source-std std/std.cpp]
 """
 import argparse
 import json
@@ -18,7 +19,9 @@ import re
 import sys
 import tempfile
 
-from spec_support import run_captured
+from local_judge import Evaluator
+from solutions import main_std
+from spec_support import resolve_judge, run_captured
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -61,22 +64,22 @@ def run_local(pdir, source, timeout=300):
 def main():
     ap = argparse.ArgumentParser(description="spj/交互题样例验证自动化")
     ap.add_argument("--problem", required=True)
-    ap.add_argument("--source-std", default="std/std.cpp")
+    ap.add_argument("--source-std", help="标程，相对题目目录，缺省自动查找")
     args = ap.parse_args()
 
     pdir = os.path.normpath(args.problem)
     spec = load_spec(pdir)
-    judge = spec.get("judge") or {}
-    if not judge.get("spj"):
+    judge = resolve_judge(spec)
+    if not judge["spj"]:
         print("[skip] 非特殊评测题目（judge.spj=false），无需验证")
         return
 
-    interactive = bool(judge.get("interactor"))
+    interactive = bool(judge["interactor"])
     kind = "interactor" if interactive else "checker"
     print("== 验证 %s（%s）==" % (pdir, kind))
 
     # 1) 标程应全 AC（local_judge 内部会把 pdir 与 --source 拼接，这里传相对路径）
-    score_std, out_std = run_local(pdir, args.source_std)
+    score_std, out_std = run_local(pdir, args.source_std or main_std(pdir) or "std/std.cpp")
     if score_std != 100:
         print("[FAIL] 标程未全 AC：%s" % score_std)
         print(out_std[-500:])
@@ -97,6 +100,17 @@ def main():
         print("[ok] 错误程序被击杀：%s/100" % score_bad)
     finally:
         os.unlink(bad_path)
+
+    # 3) 选手程序提前退出
+    if interactive:
+        with tempfile.TemporaryDirectory(prefix="oiwb-spj-", ignore_cleanup_errors=True) as folder:
+            problems = Evaluator(pdir, folder).early_exit_problems()
+        if problems:
+            for name, problem in problems:
+                print("[FAIL] %s：选手程序立即退出时，interactor %s" % (name, problem))
+            print("写法见 specs/checker-design.md 第 3 节")
+            sys.exit(1)
+        print("[ok] 选手程序立即退出时正常判错")
 
     print("[ok] %s 样例验证通过" % kind)
 

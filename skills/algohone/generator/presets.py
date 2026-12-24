@@ -19,12 +19,15 @@ import os
 import re
 import sys
 
+from spec_support import CompileOptions, factors_text
+from statement_parts import PARTS
+
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILTIN = ("noi", "xcpc")
 MINE = "mine"
 FILES = {"code": "solution.cpp", "editorial": "solution.md", "statement": "statement.md",
-         "requirements": "requirements.md", "contest": "contest.md"}
-LABELS = {"code": "代码模板", "editorial": "题解模板", "statement": "题面模板", "requirements": "出题要求", "contest": "比赛说明"}
+         "requirements": "requirements.md", "misleading": "misleading.md", "contest": "contest.md"}
+LABELS = {"code": "代码模板", "editorial": "题解模板", "statement": "题面模板", "requirements": "出题要求", "misleading": "误导向提示词", "contest": "比赛说明"}
 SCORING = {"points": "按测试点给分", "subtasks": "按子任务给分", "all": "全部通过才算通过，没有部分分"}
 IO = {"file": "文件读写", "standard": "标准输入输出"}
 
@@ -84,9 +87,22 @@ class Preset:
         self.base = self.id if self.id in BUILTIN else own.get("base") if own.get("base") in BUILTIN else "noi"
         base = read_json(os.path.join(folder_of(self.base), "preset.json"), dict)
         self.name = own.get("name") or "我的预设"
-        self.rules, self.cover = ({**base[key], **(own[key] if isinstance(own.get(key), dict) else {})} for key in ("rules", "cover"))
+        self.rules, self.cover, self.parts = ({**base[key], **(own[key] if isinstance(own.get(key), dict) else {})} for key in ("rules", "cover", "parts"))
         self.levels = own["levels"] if isinstance(own.get("levels"), list) else base["levels"]
         self.changes = own["topics"] if isinstance(own.get("topics"), dict) else {}
+
+    def spec_fields(self):
+        """新题写进 spec.json 的编译选项、各语言的时限倍数与题面包含的部分。"""
+        options = CompileOptions(self.rules["cppStandard"], self.rules["optimize"])
+        statement = {**({"hide": self.parts["hide"]} if self.parts["hide"] else {}),
+                     **({"misleading": True} if self.parts["misleading"] else {})}
+        return {"compile": {"cpp": options.flags}, "timeFactors": self.rules["timeFactors"], **({"statement": statement} if statement else {})}
+
+    def parts_text(self):
+        """题面写哪些部分、不写哪些部分，各一行。"""
+        shown = ["%s，%s" % PARTS[key] for key in PARTS if key not in self.parts["hide"]]
+        hidden = [PARTS[key][0] for key in PARTS if key in self.parts["hide"]]
+        return "；".join(shown) or "只有固定的部分", "、".join(hidden)
 
     def path(self, item):
         """一项模板所在的文件；没有设置时为 None，只有代码模板会没有。"""
@@ -151,12 +167,21 @@ def main():
     files = {item: preset.path(item) for item in FILES}
     if args.json:
         print(json.dumps({"id": preset.id, "name": preset.name, "base": preset.base, "rules": preset.rules,
-                          "cover": preset.cover, "levels": preset.levels, "files": files}, ensure_ascii=False))
+                          "specFields": preset.spec_fields(),
+                          "parts": preset.parts, "cover": preset.cover, "levels": preset.levels, "files": files}, ensure_ascii=False))
         return
     print("模板预设：%s（%s）" % (preset.name, preset.id))
     print("计分：%s" % SCORING[preset.rules["scoring"]])
     print("读写：%s" % IO[preset.rules["io"]])
     print("赛制：%s" % preset.rules["contest"])
+    print("C++ 编译选项：-std=%s -%s" % (preset.rules["cppStandard"], preset.rules["optimize"]))
+    print("其他语言的时限：%s" % factors_text(preset.rules["timeFactors"]))
+    print("新题写进 spec.json：%s" % json.dumps(preset.spec_fields(), ensure_ascii=False)[1:-1])
+    shown, hidden = preset.parts_text()
+    print("题面要写的部分：%s" % shown)
+    if hidden:
+        print("题面不写的部分：%s" % hidden)
+    print("误导向样例解释：%s" % ("开启，按「误导向提示词」写" if preset.parts["misleading"] else "关闭"))
     print("难度等级：%s" % "，".join("%s %g–%g" % (level["name"], level["min"], level["max"]) for level in preset.levels))
     for item, path in files.items():
         print("%s：%s" % (LABELS[item], path or "没有设置"))

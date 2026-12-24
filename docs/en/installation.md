@@ -1,0 +1,218 @@
+# Installation and updates
+
+This page explains how to install, update, and uninstall the workbench in each environment. For requirements, see the [home page](README.md#requirements).
+After installing, you can follow the [tutorial](getting-started.md).
+
+## What each environment provides
+
+| Environment | How to install | Skill | MCP tools | Management panel |
+|---|---|---|---|---|
+| DeepSeek Harness | `dsh plugin add` | Yes | Only the `algohone_status` session tool | Sidebar |
+| Claude Code | Plugin marketplace, or `algohone install` | Yes | Yes | `algohone panel`. With `algohone install`, also a [built-in panel](panel.md#claude-code-built-in-panel) |
+| Gemini CLI | Extension, or `algohone install` | Yes | Yes | `algohone panel` |
+| Codex, Cursor, GitHub Copilot, OpenCode | `algohone install` | Yes | Yes | `algohone panel` |
+
+Use only one installation method per environment. Otherwise the skill appears twice under the same name.
+
+`algohone` is this project's command-line program. If it is not installed globally, use `npx @muyangplus/algohone` instead.
+
+## DeepSeek Harness
+
+```bash
+dsh plugin --profile web add @muyangplus/algohone
+```
+
+You can also install from GitHub:
+
+```bash
+dsh plugin --profile web add github:muyangplus/algohone
+```
+
+Restart DeepSeek Harness afterwards. "算砚" appears in the sidebar, and sessions can use the `algohone` skill and the `algohone_status` tool.
+
+The plugin has two settings, both optional:
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `rootDir` | The workbench root, where problems are stored | The directory where DeepSeek Harness was started |
+| `python` | Python interpreter | Looks for `python3` and `python` |
+
+## Claude Code
+
+```text
+/plugin marketplace add muyangplus/algohone
+/plugin install algohone@algohone
+```
+
+To install without the marketplace, use `npx @muyangplus/algohone install --agent claude`.
+This also installs the [built-in panel](panel.md#claude-code-built-in-panel).
+
+## Gemini CLI
+
+```bash
+gemini extensions install https://github.com/muyangplus/algohone
+```
+
+To install without the extension, use `npx @muyangplus/algohone install --agent gemini`.
+
+## Codex, Cursor, GitHub Copilot, and OpenCode
+
+For all projects of the current user:
+
+```bash
+npx @muyangplus/algohone install --agent codex
+```
+
+For a single project, optionally connecting several environments at once:
+
+```bash
+npx @muyangplus/algohone install --agent cursor,copilot --project .
+```
+
+Add `--dry-run` to see what would be written first. For all options, see the [command and tool reference](reference.md#the-algohone-command).
+
+You can also connect environments in the Environments (环境) tab of the [panel](panel.md).
+
+Verification and stress testing can take several minutes and are interrupted if the agent stops waiting for the tool. When connecting Codex, the tool timeout is set to 31 minutes.
+Some users report that Cursor stops waiting after about 60 seconds and that this cannot be changed. In that case, verify in the panel, or have the agent run `verify_solutions.py` and `stress_test.py` directly.
+
+## Other tools
+
+- Tools that support Agent Skills: put the whole `skills/algohone/` directory into the tool's skill directory.
+- Tools that support MCP: register the start command `npx -y @muyangplus/algohone mcp`.
+
+## Where files are written
+
+`algohone install` writes to the skill directory and the MCP configuration. User-level paths are relative to your home directory, and project-level paths to the project root.
+
+| Environment | Skill directory | User-level MCP configuration | Project-level MCP configuration |
+|---|---|---|---|
+| Claude Code | `.claude/skills/` | Managed with the `claude mcp` command | `.mcp.json` |
+| Codex | `.agents/skills/` | `.codex/config.toml` | `.codex/config.toml` |
+| Cursor | `.agents/skills/` | `.cursor/mcp.json` | `.cursor/mcp.json` |
+| Gemini CLI | `.agents/skills/` | `.gemini/settings.json` | `.gemini/settings.json` |
+| GitHub Copilot | `.agents/skills/` | `.copilot/mcp-config.json` | `.mcp.json` |
+| OpenCode | `.agents/skills/` | `.config/opencode/opencode.json` | `opencode.json` |
+
+- The Claude Code built-in panel is written to `.claude/skills/algohone-panel/` at user level and contains no skill. It is not installed for project-level connections or with `--skill-only`.
+- All environments except Claude Code share one copy of the skill. After connecting one of them, the others see the skill too, but each needs its own MCP connection.
+- A user-level connection copies the program to `~/.algohone/app/`. The MCP server starts from there and needs no network.
+- A project-level connection writes an `npx` command with a fixed version and no local paths, so it can be committed to the repository.
+- For OpenCode, a built-in panel plugin is also written, to `.config/opencode/plugins/algohone/` at user level or `.opencode/plugins/algohone/` at project level.
+  See [Management panel](panel.md#opencode-built-in-panel) for how to use it. It is not installed with `--skill-only`.
+- Only content written by this tool is updated or deleted. If content with the same name has an unknown origin, the tool stops unless you add `--force`.
+
+## Where the skill directory is
+
+In the commands throughout these documents, `<skill-dir>` is where `skills/algohone` is installed:
+
+| Installation method | Location |
+|---|---|
+| `algohone install`, Claude Code | `~/.claude/skills/algohone` |
+| `algohone install`, other environments | `~/.agents/skills/algohone` |
+| `algohone install --project <directory>` | `.claude/skills/algohone` or `.agents/skills/algohone` in that project |
+| Downloaded or cloned repository | `skills/algohone` in the repository |
+| Plugin marketplace, extension, or DeepSeek Harness plugin | Decided by the environment. Ask the agent "which directory is the algohone skill in?" |
+
+If you connected with `algohone install`, `algohone list` shows the actual location.
+
+## Updating
+
+By default, the workbench checks for a new version once a day and installs it automatically. It takes effect after you restart DeepSeek Harness, the panel, or the agent session.
+Checks run while the panel, the MCP server, or the DeepSeek Harness plugin is running. Version 0.4.3 and earlier do not have this feature and must be updated manually once.
+
+| Installation method | Automatic updates | Manual update |
+|---|---|---|
+| `algohone install`, user level | Yes | `npx @muyangplus/algohone@latest update` |
+| `algohone install`, project level | No, because the configuration is shared with the repository | `npx @muyangplus/algohone@latest update --project .` |
+| Global npm installation | Yes, if you can write to the global directory | `npm install -g @muyangplus/algohone@latest` |
+| DeepSeek Harness, from npm | Yes | `dsh plugin --profile web add @muyangplus/algohone@latest` |
+| DeepSeek Harness, from GitHub | No | Install again with the original command |
+| Claude Code plugin marketplace, Gemini CLI extension | Managed by the environment | Use the environment's own plugin or extension updates |
+
+In the Updates (更新) tab of the panel you can read the changelog, turn off automatic updates, and choose the update source and download route. There are also commands:
+
+```bash
+npx @muyangplus/algohone update --check
+npx @muyangplus/algohone config auto-update off
+npx @muyangplus/algohone config update-source github
+npx @muyangplus/algohone config update-mirror gh-proxy.com
+```
+
+For all settings, see the [command and tool reference](reference.md#update-settings).
+
+### Beta versions
+
+By default you only get stable versions. Tick Receive beta versions (接收测试版) in the Updates (更新) tab, or run `config update-channel beta`, to get beta versions too. They may be unstable.
+Once the matching stable version is released, you are moved to it automatically. If you opt out, the current version stays until a newer stable version is available.
+
+### Update sources
+
+| Source | Notes |
+|---|---|
+| Automatic (default) | Tries the registry in your npm configuration, the official npm registry, npmmirror, and GitHub in that order, and uses the first that works |
+| GitHub | Downloads from GitHub Releases. You can choose a direct connection, a mirror in China, or a custom mirror. By default it connects directly first and then tries the mirrors |
+| Official npm registry, npmmirror, npm configuration, custom | Uses only that npm registry |
+
+The built-in GitHub mirrors are `gh-proxy.com`, `github.ednovas.xyz`, and `ghfast.top`. They are run by third parties unrelated to this project and may limit speed or stop working at any time.
+If one stops working, switch to another or enter a custom mirror. They are contacted only when you choose GitHub as the source.
+
+**Package verification**: npm signs every published package, and the workbench includes the corresponding public key.
+
+- When downloading from GitHub or a mirror, both the signature and the package must pass verification, or the installation is refused. A mirror cannot tamper with the package, but it may keep offering an old version.
+- The changelog shown before installation comes from the mirror and is not covered by the signature. Rely on the one in the installed version.
+- When downloading from an npm registry, the signature is verified if there is one, and a mismatch is refused. A self-hosted registry may not provide signatures. Then only the digest it gives is checked, and the Updates tab says so.
+
+Updating replaces the whole skill directory, so do not keep your own files in it. Put a custom knowledge base and reference problems in `~/.algohone/`,
+see the [authoring guide](authoring.md#custom-knowledge-base-and-reference-problems).
+
+## Migrate from dsh-oi-workbench
+
+Version 0.4.1 and earlier were named `dsh-oi-workbench` and had no automatic updates, so you need to migrate manually once. The command, skill, MCP server, and tools all use the new name.
+The old command `oiwb` still works, and environment variables are still named `OIWB_*`. Follow the part that matches how you installed it:
+
+**`algohone install`**: run an update once. The skill, program copy, built-in panel, and MCP configuration all switch to the new name and version. For a project-level connection, add `--project <directory>`.
+
+```bash
+npx @muyangplus/algohone@latest update
+```
+
+If you installed the old package globally, first run `npm uninstall -g @muyangplus/dsh-oi-workbench`.
+
+**DeepSeek Harness**: remove the old plugin, install the new one, and restart. They cannot be installed together.
+
+```bash
+dsh plugin --profile web remove @muyangplus/dsh-oi-workbench
+dsh plugin --profile web add @muyangplus/algohone
+```
+
+If you set `rootDir` or `python` in the profile's `cordis.patch.yml`, change the `id` of that entry from `dsh-oi-workbench` to `algohone`.
+Otherwise DeepSeek Harness ignores the setting and reports at startup that the entry cannot be found.
+
+**Claude Code plugin marketplace**: removing the old marketplace also uninstalls its plugins. Then add the new one.
+
+```text
+/plugin marketplace remove dsh-oi-workbench
+/plugin marketplace add muyangplus/algohone
+/plugin install algohone@algohone
+```
+
+**Gemini CLI extension**: find the name of the old extension with `gemini extensions list`, uninstall it, and install the new one.
+
+```bash
+gemini extensions uninstall <old-extension-name>
+gemini extensions install https://github.com/muyangplus/algohone
+```
+
+You do not need to move your custom knowledge base, reference problems, contest plans, or judge connections. If a data directory from an old version exists (for example `~/.dsh-oi-workbench/`), it is still used.
+To switch to the new directory, quit all programs that use the workbench, rename the old one to `~/.algohone/`, and run the `update` above once more.
+
+## Check status and uninstall
+
+```bash
+npx @muyangplus/algohone list
+npx @muyangplus/algohone uninstall --agent codex
+```
+
+For a project-level connection, add `--project <directory>`. A shared skill still used by another environment is kept.
+Uninstalling does not delete your custom knowledge base, reference problems, contest plans, or judge connections.

@@ -17,6 +17,8 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 
+from solutions import STD_SOURCES
+
 MAX_FILES = 50_000
 MAX_BYTES = 4 * 1024 ** 3
 MAX_TEXT = 32 * 1024 ** 2
@@ -377,8 +379,8 @@ class Writer:
             self.put("sample/%d.out" % index, expected, draft.unix_newlines)
         for name, source in draft.files.items():
             self.put(name, source)
-        if "std/std.cpp" not in draft.files:
-            draft.note("包里没有 C++ 标程，请补上 std/std.cpp，否则检查不通过，也不能验题")
+        if not any(source in draft.files for source in STD_SOURCES):
+            draft.note("包里没有可以使用的标程，请补上 std/std.cpp，否则检查不通过，也不能验题")
         self.leftovers()
         with open(self.path("spec.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(spec, f, ensure_ascii=False, indent=2)

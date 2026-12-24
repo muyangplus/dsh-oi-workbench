@@ -1,6 +1,7 @@
 # 文档目录
 
 本文列出全部使用文档。第一次使用时，先按[仓库首页](../README.md#快速开始)安装，再跟着[入门教程](getting-started.md)走一遍。
+English documentation: [docs/en/](en/README.md).
 
 ## 使用说明
 

@@ -18,15 +18,16 @@
 | `algohone list [--project <目录>]` | 查看接入状态 |
 | `algohone status [--root <目录>] [--json]` | 查看各题进度与下一步 |
 | `algohone check <题目目录> [--json]` | 检查题目是否齐全 |
-| `algohone judge <题目目录> [--source <源码>] [--json]` | 本地评测，默认评测 `std/std.cpp` |
+| `algohone judge <题目目录> [--source <源码>] [--json]` | 本地评测，默认评测标程 |
+| `algohone batch [<目录>…] [--steps <步骤>] [--jobs <N>] [--rerun]` | [批量检查](checking.md#批量检查)整个题库，可以中断后继续，`--help` 查看全部选项 |
 | `algohone build <题目目录> [--target <OJ>] [--json]` | 打包，默认打包 Hydro 与 HOJ |
 | `algohone import <题目包> [--root <目录>] [--json]` | [导入](authoring.md#导入已有题目) Hydro、HOJ 或 Polygon 题目包，每道题新建一个目录 |
 | `algohone pick <条件>… [--repeat] [--save <比赛标题>] [--root <目录>] [--json]` | [按条件选题](contests.md#按条件选题)组卷，可以保存为比赛计划 |
 | `algohone similar <题目目录> [--json]` | 检查查重文字是否脱敏，列出查重网站，不联网，见[原题查重](checking.md#原题查重) |
 | `algohone review <题目目录> [--json]` | 查看上次的审查结果，见[题目审查](checking.md#题目审查) |
-| `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib 与 XeLaTeX，并给出修复方法 |
+| `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib、其他解法语言与 XeLaTeX，并给出修复方法 |
 | `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](presets.md#模板预设) |
-| `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`contest` |
+| `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`misleading`、`contest` |
 | `algohone --help`、`algohone --version` | 查看用法与版本 |
 
 agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`，多个用逗号分隔，`all` 表示全部。
@@ -61,9 +62,9 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | 工具 | 作用 |
 |---|---|
 | `algohone_status` | 根目录、版本、题目与进度、比赛计划、OJ 档案 |
-| `algohone_check` | 检查题目是否完整，题面、配置与数据是否一致，检查结果是否过期 |
+| `algohone_check` | 检查题目是否完整，题面、配置与数据是否一致，检查结果是否过期，题库中有没有英文名相同的题目 |
 | `algohone_judge` | 本地逐点评测，会编译并运行指定源码 |
-| `algohone_verify` | 一键验题：运行标程、暴力解法与全部错误解法，核对每份解法的预期结果 |
+| `algohone_verify` | 一键验题：运行标程、暴力解法与全部错误解法，核对预期结果与得分，为得分过高的错误解法寻找反例 |
 | `algohone_validate` | 用题目的校验程序检查全部输入，并列出没有取到上下界的变量 |
 | `algohone_stress` | 用随机小数据对拍，保存反例；会编译并运行题目中的程序 |
 | `algohone_generate` | 用生成器重造全部输入，再用标程生成答案；会编译并运行题目中的程序 |
@@ -90,11 +91,14 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 |---|---|
 | `OIWB_ROOT` | 工作台根目录，等同 `--root` |
 | `OIWB_PYTHON` | `algohone` 使用的 Python 解释器 |
+| `OIWB_SOLUTION_PYTHON` | 运行 Python 解法的解释器，默认优先使用 `pypy3`，见[解法的语言](checking.md#解法的语言) |
 | `OIWB_HOME` | 系统数据目录，默认 `~/.algohone`；已有旧版本的数据目录时沿用它 |
 | `OIWB_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
+| `OIWB_NATIVE` | 设为 0 时不使用 C++ 加速内核，评测与对拍的结论不变，只是较慢 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
 | `SYNCOJ_TOKEN` | 发布到 SyncOJ 的访问令牌 |
+| `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD`、`UOJ_PASSWORD` | 发布到 DOMjudge、QDUOJ 与 UOJ 的密码 |
 
 ## 数据位置
 
@@ -105,7 +109,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/analysis/` | 各比赛计划最近一次赛后分析的结果，不含选手信息 |
 | `~/.algohone/backups/` | 更新已发布的题目之前，备份的线上内容，不会自动清理 |
 | `~/.algohone/update.json` | 更新设置 |
-| `~/.algohone/cache/` | checker、interactor 与校验程序的编译缓存、最近一次检查更新的结果，可以随时删除 |
+| `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |
 | `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](presets.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
 | `~/.algohone/topics.json` | [知识点](presets.md#知识点与难度)的名称、别名与自己添加的知识点 |
 | `~/.algohone/kb/`、`reference/` | 自定义知识库与参考题 |
@@ -115,19 +119,22 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 ## 脚本
 
-脚本位于[技能目录](installation.md#技能目录在哪里)，只依赖 Python 标准库。除 `check_problem.py` 外，均可加 `--help` 查看参数。
+脚本位于[技能目录](installation.md#技能目录在哪里)，只依赖 Python 标准库，均可加 `--help` 查看参数。
 
 | 脚本 | 作用 |
 |---|---|
-| `tools/check_problem.py` | 检查题目目录是否完整，题面、配置与数据是否一致，检查结果是否过期 |
+| `tools/check_problem.py` | 检查题目目录是否完整，题面、配置与数据是否一致，检查结果是否过期，题库中有没有英文名相同的题目 |
 | `tools/check_solution.py` | [检查题解](checking.md#检查题解)，写入参考代码 |
 | `generator/check_state.py` | 查看验题、数据校验与对拍的结果是否过期 |
+| `generator/statement_parts.py` | 列出题面的各部分，核对误导向样例解释；不改动 `problem.md` |
 | `tools/doctor.py` | 环境体检 |
 | `generator/find_similar.py` | 检查查重文字是否脱敏 |
 | `generator/review_problem.py` | 取得题目审查的要求，保存与查看结果 |
 | `generator/presets.py` | 查看模板预设与新题可用的知识点 |
 | `generator/local_judge.py` | 本地评测 |
 | `generator/verify_solutions.py` | 一键验题 |
+| `generator/batch_check.py` | 对整个题库做校验、验题、对拍与题目检查，也可以重造数据，最后给出汇总表 |
+| `generator/benchmark.py` | 测量本机速度，设置换算用时的[参考机器](checking.md#换算用时) |
 | `generator/make_data.py` | 重造全部测试数据，或只重算答案 |
 | `generator/validate_data.py` | 校验测试数据的格式与范围 |
 | `generator/stress_test.py` | 随机小数据对拍，保存反例 |
@@ -150,7 +157,9 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `hydro-bridge/fetch_results.py`、`hoj-bridge/fetch_results.py` | 取回比赛成绩与逐点结果 |
 | `hoj-bridge/publish_problem.py`、`update_problem.py`、`publish_contest.py`、`manage_hoj.py` | 管理 HOJ |
 | `syncoj-bridge/publish_problem.py` | 发布到 SyncOJ 的场次 |
+| `oj-bridge/publish_problem.py` | 发布到 DOMjudge、QDUOJ 或 UOJ，或覆盖已有题目 |
 
 参数说明与示例见[生成器说明](../skills/algohone/generator/README.md)、
-[Hydro 对接](../skills/algohone/hydro-bridge/README.md)、[HOJ 对接](../skills/algohone/hoj-bridge/README.md)与
-[SyncOJ 对接](../skills/algohone/syncoj-bridge/README.md)。
+[Hydro 对接](../skills/algohone/hydro-bridge/README.md)、[HOJ 对接](../skills/algohone/hoj-bridge/README.md)、
+[SyncOJ 对接](../skills/algohone/syncoj-bridge/README.md)与
+[DOMjudge、QDUOJ 与 UOJ 对接](../skills/algohone/oj-bridge/README.md)。

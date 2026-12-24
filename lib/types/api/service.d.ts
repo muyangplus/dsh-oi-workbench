@@ -90,6 +90,8 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} when the directory is not a problem or has no readable `problem.md`.
      */
     statement(dir: unknown): Promise<ProblemStatement>;
+    /** Choose what the statement of a problem shows. */
+    private saveStatement;
     /**
      * Saved results of the checks of one problem, and what changed since.
      * @param dir - problem directory, absolute or relative to the root.
@@ -351,7 +353,7 @@ export declare class WorkbenchService {
     private writeJsonAtomic;
 }
 /** What an agent needs to know before it writes something new, as the status tools report it. */
-export declare function presetSummary({ id, name, rules, levels, texts }: PresetDetail): JsonRecord;
+export declare function presetSummary({ id, name, rules, parts, levels, texts }: PresetDetail): JsonRecord;
 /** Topics that new problems may use, one line per group with the difficulty after each name. */
 export declare function topicLines(topics: readonly Topic[]): string[];
 /** The text that would become public, what is wrong with it, and where to paste it once nothing is. */

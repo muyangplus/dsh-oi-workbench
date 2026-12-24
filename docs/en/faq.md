@@ -1,0 +1,93 @@
+# FAQ
+
+This page lists common symptoms, causes, and solutions by stage. If you do not find an answer, run `algohone doctor` first to check your environment.
+
+## Installation
+
+### "算砚" is missing from the DeepSeek Harness sidebar
+
+Restart DeepSeek Harness first. If it is still missing, look for `skipping profile bundle "@muyangplus/algohone"` in the startup output,
+or `is incompatible with dsh` in the installation output. Either one means that your DeepSeek Harness version is outside the range the plugin supports, so update both to the latest version.
+For version requirements, see the [home page](README.md#requirements).
+
+### npm reports `ERESOLVE` during installation
+
+This happens when plugin version 0.4.0 or earlier is installed in the same directory as a prerelease of DeepSeek Harness. Update to the latest version.
+
+### Checking for updates fails
+
+Updates go through npm, so the `npm` command must work. With npm 12, version 0.6.0 and earlier cannot find updates, so [update manually](installation.md#updating) once.
+The Updates (更新) tab of the panel shows why each source failed.
+If the network is the problem, switch to npmmirror, choose GitHub with a mirror, or set a network proxy.
+A failure does not stop you from using the workbench, which tries again a few hours later.
+
+### The install command says the content is of unknown origin and changes nothing
+
+A skill or MCP server with the same name already exists and was not written by this tool. If it is safe to overwrite, add `--force`, or move the existing content away first.
+
+### The install command says a configuration file is not standard JSON
+
+The file may contain comments, and the tool does not rewrite such files. Add the MCP server by hand as instructed, or use `--skill-only` to install only the skill.
+
+### The agent says it cannot determine the workbench root
+
+The agent was started in your home directory or at the root of a disk. Start the session in the directory where you keep your problems, or set the environment variable `OIWB_ROOT` for the MCP server.
+
+## Judging
+
+### Python or g++ is not found
+
+Run `algohone doctor`, or click Start check (开始体检) in the Environments (环境) tab of the panel. It actually runs each tool and suggests fixes for your system.
+
+- The `algohone` command tries the common names of the Python command. You can also set the interpreter with `OIWB_PYTHON`.
+- The DeepSeek Harness plugin looks for `python3` and `python`. You can also set `python` in the plugin configuration.
+- You need to install g++ yourself, and it must run directly in a terminal.
+
+### The time or memory limit is not recognized
+
+Write `time` as `1000ms` or `1.5s`, and `memory` as `256m` or `1g`, see [`spec.json` fields](spec.md#limits-and-io).
+
+### A wrong solution gets full marks
+
+The data did not catch it. [Verification](checking.md#scores-of-wrong-solutions) searches for a counterexample automatically, and you add it to the data after confirming it.
+A solution that is correct but slow has no counterexample. For it, enlarge the data ranges, add worst-case data, or tighten the time limit.
+
+### A problem does not appear in the problem list
+
+The problem directory must contain `spec.json` and be at most four levels below the workbench root. Hidden directories and `node_modules` are not scanned.
+
+### A reference problem has no `data/` directory
+
+Test data of the reference problems is not distributed with the software. Run `python <skill-dir>/generator/regenerate_reference.py` to generate it on your computer. This needs g++.
+
+## Packaging
+
+### Building a contest produces no PDF, or fails at the PDF step
+
+The contest PDF needs XeLaTeX and the Fandol fonts, and this step is skipped if they are not installed. TeX Live provides both.
+If you do not need the PDF, build with the script and add `--skip-pdf`.
+
+### `[error]` appears when packaging for another judge
+
+The target judge cannot judge this problem correctly. For example, QDUOJ does not support subtasks. Choose another judge rather than removing the checker or the subtasks just to get a package.
+
+## Publishing
+
+### The login check fails
+
+- If the connection has an account, the credential must be a password. Without an account, Hydro uses a cookie and HOJ uses a token.
+- Enter the HOJ token as it is, without `Bearer` in front. Logging in elsewhere with the same account invalidates the old token.
+- Hydro limits login attempts, so wait a while after repeated failures.
+- SyncOJ uses an access token, and its address must use the admin port (8000 by default), see [Publish to SyncOJ](publishing.md#publish-to-syncoj).
+
+### Credentials are lost after reopening the standalone panel
+
+The standalone panel keeps credentials only in memory. Set an environment variable with the same name before starting the panel, and it is read automatically every time.
+
+### HOJ says you have no permission to import problems
+
+Only root can use the admin import API. Other administrators should add `--direct` to the script. The panel already works this way.
+
+### Hydro says the problem ID already exists
+
+The script does not overwrite existing problems. To change the original, see [Update a published problem](publishing.md#update-a-published-problem). To publish a separate one, change `pid` in `spec.json`.

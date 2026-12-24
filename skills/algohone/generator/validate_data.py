@@ -96,7 +96,7 @@ def read_overview(path):
     return bounds, features
 
 
-def validate(pdir, source, recorder=None):
+def validate(pdir, source, recorder=None, jobs=None):
     """校验全部输入并打印结果，返回是否全部合法。recorder 用来保存结论。"""
     files = [(folder, name) for folder in ("data", "sample") for name in input_files(pdir, folder)]
     if not any(folder == "data" for folder, _ in files):
@@ -118,7 +118,7 @@ def validate(pdir, source, recorder=None):
             error = validator.check(path, folder, "", overview)
             return error, read_overview(overview) if not error and os.path.isfile(overview) else None
 
-        with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+        with ThreadPoolExecutor(jobs or os.cpu_count() or 1) as pool:
             results = list(pool.map(run, enumerate(files)))
 
     bounds, features, legal = {}, {}, 0
@@ -154,7 +154,10 @@ def main():
     parser = argparse.ArgumentParser(description="用题目自带的校验程序检查全部输入数据")
     parser.add_argument("problem_dir")
     parser.add_argument("--validator", help="校验程序，相对题目目录，缺省为 validator.cpp")
+    parser.add_argument("--jobs", type=int, help="最多同时检查几个输入，缺省为核数")
     args = parser.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs 必须大于 0")
     pdir = os.path.normpath(args.problem_dir)
     if not os.path.isdir(pdir):
         sys.exit("[error] 题目目录不存在: %s" % pdir)
@@ -162,7 +165,7 @@ def main():
     if source is None:
         print("[note] 没有校验程序 validator.cpp，已跳过数据合法性校验；不影响打包")
         return
-    if not validate(pdir, source, None if args.validator else Recorder(pdir, "validate")):
+    if not validate(pdir, source, None if args.validator else Recorder(pdir, "validate"), args.jobs):
         sys.exit(1)
 
 

@@ -5,7 +5,7 @@ stress_test.py —— 自动对拍：用随机小数据比较两份程序，保�
 
 用法:
     python stress_test.py <题目目录> [--source std/std.cpp] [--reference brute.cpp]
-        [--generator generator/gen_small.py] [--rounds 10000] [--seed 1] [--seconds 120]
+        [--generator generator/gen_small.py] [--rounds 10000] [--seed 1] [--seconds 120] [--jobs 线程数]
 
     缺省比较标程与暴力。--source 换成错解时，用来寻找能击杀它的数据。
 
@@ -26,6 +26,7 @@ stress_test.py —— 自动对拍：用随机小数据比较两份程序，保�
 """
 
 import argparse
+import contextlib
 import hashlib
 import os
 import shutil
@@ -34,13 +35,16 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from concurrent.futures import ThreadPoolExecutor
 
+import runner
 from check_state import Recorder
-from local_judge import (DEFAULT_COMPILE, HelperBuild, compile_source, find_checker_source, load_spec,
-                         normalize_output, parse_memory_mb, parse_time_ms, read_tail, run_command)
+from local_judge import (DEFAULT_COMPILE, HelperBuild, build_program, find_checker_source, load_spec, note_slow_python,
+                         parse_memory_mb, parse_time_ms, read_tail, run_command, same_output)
 from solutions import SolutionError, find_solution
-from spec_support import DEFAULT_MEMORY, limit_errors, resolve_io, resolve_judge
+from spec_support import (DEFAULT_MEMORY, limit_errors, resolve_compile, resolve_io, resolve_judge, resolve_time_factors, scaled_time,
+                          time_factor)
 from validate_data import Validator, find_validator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,42 +87,56 @@ def memory_guard(memory_mb):
 
 
 class Program:
-    """一份 C++ 或 Python 程序。guard 见 memory_guard()。"""
+    """一份解法或生成器，编译好等待运行。"""
 
-    def __init__(self, path, tmp, role, guard):
+    def __init__(self, path, tmp, role, memory_mb, compile_flags=DEFAULT_COMPILE):
         self.path, self.name = path, os.path.splitext(os.path.basename(path))[0]
-        command = [sys.executable, path]
-        self.result = None
-        if not path.endswith(".py"):
-            exe = os.path.join(tmp, role + (".exe" if os.name == "nt" else ""))
-            command = [exe]
-            self.result = compile_source(path, exe, DEFAULT_COMPILE)
-        self.command = guard + command
+        if role == "generator" and path.endswith(".py"):
+            # 生成器可能用到只装在当前 Python 中的库，不换成 PyPy。
+            self.command, self.error = [sys.executable, path], None
+        else:
+            self.command, self.error = build_program(path, tmp, role, compile_flags, memory_mb)
+        self.guard = memory_guard(memory_mb) if getattr(self.command, "cap_address_space", True) else []
+        # 用当前 Python 运行的程序交给常驻的解释器，省去每轮启动解释器的时间。
+        self.hosts = runner.PythonHosts(path) if self.command and self.command[0] == sys.executable else None
 
     def require(self):
-        if self.result is not None and self.result.returncode != 0:
-            sys.exit("%s\n[error] 编译失败: %s" % (self.result.stderr, self.path))
+        if self.error is not None:
+            sys.exit("%s\n[error] 编译失败: %s" % (self.error.strip(), self.path))
 
     def run(self, stdin, stdout, folder, seconds, args=()):
         """返回 None 或 (结论, 说明)。"""
         log = os.path.join(folder, "stderr.txt")
-        with open(stdin, "rb") as fin, open(stdout, "wb") as fout, open(log, "wb") as ferr:
+        space = int(self.guard[-1]) * 1024 if self.guard else 0
+        outcome = self.hosts and self.hosts.run(args, seconds, space, folder, stdin, stdout, log)
+        outcome = outcome or runner.run([*self.command, *args], seconds, space, folder, stdin, stdout, log)
+        if outcome:
+            code, _, _, expired = outcome
+            if expired:
+                return "TLE", "超过 %.1f 秒" % seconds
+        else:
             try:
-                code = run_command(self.command + list(args), seconds, stdin=fin, stdout=fout, stderr=ferr, cwd=folder)
+                code = self.run_with_python(stdin, stdout, log, folder, seconds, args)
             except subprocess.TimeoutExpired:
                 return "TLE", "超过 %.1f 秒" % seconds
         return ("RE", ("退出码 %d %s" % (code, " ".join(read_tail(log).split()))).strip()) if code != 0 else None
 
+    def run_with_python(self, stdin, stdout, log, folder, seconds, args):
+        """没有加速内核时的运行方式，返回退出码。"""
+        with open(stdin, "rb") as fin, open(stdout, "wb") as fout, open(log, "wb") as ferr:
+            return run_command([*self.guard, *self.command, *args], seconds, stdin=fin, stdout=fout, stderr=ferr, cwd=folder)
+
 
 class Stress:
     def __init__(self, args, pdir, spec, tmp):
-        self.pdir, self.tmp = pdir, tmp
+        self.pdir, self.tmp, self.jobs = pdir, tmp, args.jobs or os.cpu_count() or 1
         self.compare = resolve_judge(spec)["compare"]
         mode, *names = resolve_io(spec)
         self.file_io = names if mode == "file" else None
-        # 多个程序同时运行会互相影响，时限放宽，只用来发现死循环。
-        self.seconds = parse_time_ms(spec.get("time", "1000ms")) / 1000.0 * 2 + 1
         self.build(args, spec)
+        # 多个程序同时运行会互相影响，时限在按语言放宽之后再放宽，只用来发现死循环。
+        factor = time_factor(resolve_time_factors(spec), self.source.command.language)
+        self.seconds = scaled_time(parse_time_ms(spec.get("time", "1000ms")), factor) / 1000.0 * 2 + 1
         self.lock = threading.Lock()
         self.next_seed, self.end_seed = args.seed, args.seed + args.rounds
         self.deadline = time.monotonic() + args.seconds
@@ -144,9 +162,12 @@ class Stress:
             sys.exit("[error] 特殊评测未指定 judge.checker")
         source = find_validator(self.pdir)
         self.validator = Validator(source, self.tmp) if source else None
-        guard = memory_guard(parse_memory_mb(spec.get("memory", DEFAULT_MEMORY)))
-        with ThreadPoolExecutor(len(jobs)) as pool:
-            programs = dict(zip(jobs, pool.map(lambda job: Program(job[1], self.tmp, job[0], guard), jobs.items())))
+        memory_mb = parse_memory_mb(spec.get("memory", DEFAULT_MEMORY))
+        note_slow_python([jobs["source"], jobs["reference"]])
+        flags = resolve_compile(spec).flags
+        with ThreadPoolExecutor(min(len(jobs), self.jobs)) as pool:
+            programs = dict(zip(jobs, pool.map(lambda job: Program(
+                job[1], self.tmp, job[0], memory_mb, DEFAULT_COMPILE if job[0] == "generator" else flags), jobs.items())))
         for program in programs.values():
             program.require()
         self.source, self.reference, self.generator = (programs[k] for k in ("source", "reference", "generator"))
@@ -186,11 +207,7 @@ class Stress:
             if done.returncode == 0:
                 return None
             return "WA", " ".join(done.stdout.decode("utf-8", "replace").split())[:200]
-        texts = []
-        for path in (output, answer):
-            with open(path, encoding="utf-8", errors="replace") as f:
-                texts.append(normalize_output(f.read(), self.compare))
-        return None if texts[0] == texts[1] else ("WA", "输出与参考程序不同")
+        return None if same_output(output, answer, self.compare) else ("WA", "输出与参考程序不同")
 
     def replay(self):
         """重跑已保存的反例，返回仍然有分歧的 (文件名, 结论, 说明)。"""
@@ -262,9 +279,13 @@ class Stress:
                     self.broken = self.broken or str(error)
 
     def run(self):
-        workers = os.cpu_count() or 1
-        with ThreadPoolExecutor(workers) as pool:
-            list(pool.map(self.work, range(workers)))
+        try:
+            with ThreadPoolExecutor(self.jobs) as pool:
+                list(pool.map(self.work, range(self.jobs)))
+        finally:
+            for program in (self.generator, self.reference, self.source):
+                if program.hosts:
+                    program.hosts.close()
 
     def save(self):
         (_, seed), _, files = self.best
@@ -281,6 +302,49 @@ def preview(data, limit=400):
     return "\n".join("    " + line for line in text.splitlines()) + ("\n    ..." if len(data) > limit else "")
 
 
+def unsupported(spec):
+    """不能对拍的原因；可以对拍时返回 None。"""
+    judge = resolve_judge(spec)
+    if judge["type"] in ("interactive", "grader", "answer_only") or judge["interactor"]:
+        return "不支持交互题、函数交互题与提交答案题"
+    return None
+
+
+def find_counterexample(pdir, spec, source, reference, seconds, jobs=None, rounds=10000):
+    """为一份错解寻找它与标程输出不同的数据，供一键验题调用。
+
+    返回 {"status": "found" | "none" | "skipped", "message": 说明, "file": 反例}，file 只在找到时有。
+    """
+    reason = unsupported(spec)
+    if reason is None and not any(os.path.isfile(os.path.join(pdir, "generator", name)) for name in ("gen_small.py", "gen_small.cpp")):
+        reason = "没有小数据生成器 generator/gen_small.py"
+    if reason:
+        return {"status": "skipped", "message": "没有对拍：%s" % reason}
+    pdir = os.path.abspath(pdir)
+    args = types.SimpleNamespace(source=source, reference=reference, generator=None, rounds=rounds, seed=1,
+                                 seconds=seconds, jobs=jobs)
+
+    def found(name, verdict):
+        return {"status": "found", "file": "stress/" + name, "message": "找到反例 stress/%s（%s）" % (name, verdict)}
+
+    with tempfile.TemporaryDirectory(prefix="oiwb-stress-", ignore_cleanup_errors=True) as tmp:
+        try:
+            with open(os.devnull, "w", encoding="utf-8") as quiet, contextlib.redirect_stdout(quiet):
+                stress = Stress(args, pdir, spec, tmp)
+                failed = stress.replay()
+                if failed:
+                    return found(*min(failed, key=lambda entry: os.path.getsize(os.path.join(pdir, "stress", entry[0])))[:2])
+                stress.deadline = time.monotonic() + seconds
+                stress.run()
+                if stress.best:
+                    return found(stress.save() + ".in", stress.best[1][0])
+        except (Broken, SystemExit) as error:
+            return {"status": "skipped", "message": "没有对拍：%s" % str(error).strip().split("\n")[-1].replace("[error] ", "")}
+    if stress.broken:
+        return {"status": "skipped", "message": "没有对拍：%s" % stress.broken.split("\n")[0]}
+    return {"status": "none", "message": "对拍 %d 轮没有找到反例" % stress.rounds}
+
+
 def main():
     parser = argparse.ArgumentParser(description="用随机小数据比较两份程序，保存反例")
     parser.add_argument("problem_dir")
@@ -290,7 +354,10 @@ def main():
     parser.add_argument("--rounds", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=1, help="第一轮的种子，之后逐轮加一")
     parser.add_argument("--seconds", type=float, default=120, help="最长运行时间，不含编译")
+    parser.add_argument("--jobs", type=int, help="同时运行的线程数，缺省为核心数")
     args = parser.parse_args()
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs 必须大于 0")
     if args.rounds < 1 or args.seconds <= 0:
         parser.error("--rounds 与 --seconds 必须大于 0")
     pdir = os.path.abspath(args.problem_dir)
@@ -300,9 +367,8 @@ def main():
     errors = limit_errors(spec)
     if errors:
         sys.exit("[error] %s" % "；".join(errors))
-    judge = resolve_judge(spec)
-    if judge["type"] in ("interactive", "grader", "answer_only") or judge["interactor"]:
-        sys.exit("[error] 不支持交互题、函数交互题与提交答案题")
+    if unsupported(spec):
+        sys.exit("[error] %s" % unsupported(spec))
 
     # 换用别的程序是在寻找数据，不代表标程的结论。
     recorder = None if args.source or args.reference or args.generator else Recorder(pdir, "stress")

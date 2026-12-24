@@ -12,6 +12,7 @@
   ],
   "time": "1000ms",
   "memory": "512m",
+  "answer": { "type": "big" },
   "stackLimit": 512,
   "difficulty": 2,
   "compile": {
