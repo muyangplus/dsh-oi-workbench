@@ -1,0 +1,153 @@
+/**
+ * Publish form of a problem, and the connection picker it shares with the contests.
+ *
+ * @module @muyangplus/algohone/client/publish
+ */
+import { useState } from 'react'
+import type { ReactElement } from 'react'
+
+import { OJ_LABELS } from '../api/contract.js'
+import type { OjProfile, ProblemEntry, WorkbenchAction, WorkbenchState } from '../api/contract.js'
+import { CredentialForm } from './credential.js'
+import { publicationsOn } from './flow.js'
+import { PlusIcon, UploadIcon } from './icons.js'
+import { PublishedProblem } from './published.js'
+import { formatTime } from './shared.js'
+import type { RunAction } from './shared.js'
+import { SyncojForm } from './syncoj.js'
+
+/** Connection picker shared by the publish forms. */
+export function ProfilePicker(props: {
+  readonly profiles: readonly OjProfile[]
+  readonly value: string
+  readonly disabled: boolean
+  readonly onChange: (id: string) => void
+}): ReactElement {
+  return (
+    <label className="aho-field">
+      <span>连接</span>
+      <select className="aho-select" value={props.value} disabled={props.disabled} onChange={(event) => props.onChange(event.target.value)}>
+        {props.profiles.map((entry) => (
+          <option key={entry.id} value={entry.id}>{entry.name || entry.id}（{OJ_LABELS[entry.kind]}）</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+/** Publish form: the real run unlocks only after a dry run of the same settings. */
+export function PublishForm(props: {
+  readonly state: WorkbenchState
+  readonly problem: ProblemEntry
+  readonly disabled: boolean
+  readonly run: RunAction
+  readonly onConnect: () => void
+}): ReactElement {
+  const { problem, disabled } = props
+  const { profiles, activeProfileId } = props.state.oj
+  const [profileId, setProfileId] = useState(() => publicationsOn(problem, profiles).find((entry) => entry.stale)?.profileId ?? (activeProfileId || (profiles[0]?.id ?? '')))
+  // Set to publish once more under another id.
+  const [again, setAgain] = useState(false)
+  const [pid, setPid] = useState('')
+  const [hidden, setHidden] = useState(true)
+  const [previewed, setPreviewed] = useState(false)
+  const profile = profiles.find((entry) => entry.id === profileId)
+
+  if (profile === undefined) {
+    return (
+      <div className="aho-row">
+        <span className="aho-hint">还没有可用的 OJ 连接。</span>
+        <button type="button" className="aho-btn" onClick={props.onConnect}><PlusIcon size={13} />新增连接</button>
+      </div>
+    )
+  }
+  const configured = props.state.credentials[profile.credentialEnv]?.configured === true
+  // UOJ numbers new problems itself; a given id only names one to compare.
+  const numbered = profile.kind === 'uoj'
+  const action = (dryRun: boolean): WorkbenchAction => ({
+    kind: 'publish', dir: problem.path, profileId: profile.id, pid: numbered ? '' : pid.trim(), hidden, dryRun,
+  })
+
+  const picker = <ProfilePicker profiles={profiles} value={profile.id} disabled={disabled} onChange={(id) => { setProfileId(id); setPreviewed(false) }} />
+
+  if (profile.kind === 'syncoj') {
+    return (
+      <SyncojForm key={`${profile.id} ${problem.path}`} profile={profile} source={{ dir: problem.path, name: problem.name }} configured={configured} disabled={disabled} run={props.run}>
+        {picker}
+      </SyncojForm>
+    )
+  }
+
+  const published = publicationsOn(problem, [profile])[0]
+  if (published !== undefined && !again) {
+    return (
+      <>
+        <div className="aho-fields">
+          {picker}
+          <button type="button" className="aho-btn ghost" disabled={disabled} onClick={() => setAgain(true)}>重新发布一份</button>
+        </div>
+        <p className={published.stale ? 'aho-hint aho-warn' : 'aho-hint aho-ok'}>
+          {published.pid === '' ? '已发布，编号由 OJ 分配' : `已发布，编号 ${published.pid}`}
+          {published.at === undefined ? '' : `（${formatTime(published.at)}）`}
+          {!published.stale ? '。本地没有新的改动。' : published.at === undefined ? '。上次核对时本地与线上不同，请核对后更新。' : '。之后本地有改动，请核对后更新。'}
+        </p>
+        {configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}
+        <PublishedProblem key={`${profile.id} ${problem.path}`} profile={profile} problem={problem} pid={published.pid} disabled={disabled || !configured} run={props.run} />
+      </>
+    )
+  }
+
+  return (
+    <>
+      <div className="aho-fields">
+        {picker}
+        <label className="aho-field">
+          <span>{numbered ? '已有题目的编号' : '题目编号'}</span>
+          <input
+            className="aho-input"
+            value={pid}
+            disabled={disabled}
+            onChange={(event) => { setPid(event.target.value); setPreviewed(false) }}
+            placeholder={numbered ? '只在核对时填写' : '使用 spec.json 中的 pid'}
+          />
+        </label>
+        {profile.kind === 'domjudge' ? null : (
+          <label className="aho-check">
+            <input
+              type="checkbox"
+              checked={hidden}
+              disabled={disabled}
+              onChange={(event) => { setHidden(event.target.checked); setPreviewed(false) }}
+            />
+            <span>对选手隐藏</span>
+          </label>
+        )}
+        <button
+          type="button"
+          className="aho-btn"
+          disabled={disabled}
+          onClick={() => void props.run(`publish-preview:${problem.path}`, `预演发布 ${problem.name}`, action(true)).then(setPreviewed)}
+        >
+          预演
+        </button>
+        <button
+          type="button"
+          className={previewed ? 'aho-btn primary' : 'aho-btn'}
+          disabled={disabled || !previewed || !configured}
+          onClick={() => {
+            setPreviewed(false)
+            void props.run(`publish:${problem.path}`, `发布 ${problem.name}`, action(false)).then((ok) => { if (ok) setAgain(false) })
+          }}
+        >
+          <UploadIcon size={13} />确认发布
+        </button>
+      </div>
+      <p className="aho-hint">
+        {configured ? '先预演核对标题与编号，再确认发布。预演不会发送任何内容。' : '此连接还没有凭据：可以先预演，填写下面的凭据后再发布。'}
+        {profile.kind === 'domjudge' ? '题目会进入题库，加入比赛之前参赛队看不到。' : numbered ? '新题目的编号由 UOJ 分配。' : ''}
+      </p>
+      {configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}
+      <PublishedProblem key={`${profile.id} ${problem.path} ${pid.trim()}`} profile={profile} problem={problem} pid={pid.trim()} disabled={disabled || !configured || (numbered && pid.trim() === '')} run={props.run} />
+    </>
+  )
+}

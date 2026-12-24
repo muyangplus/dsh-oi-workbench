@@ -1,0 +1,448 @@
+/**
+ * HTTP routes behind the AlgoHone panel.
+ *
+ * Every route answers JSON under the shared {@link API_PREFIX}; the panel is
+ * the only expected caller. Path arguments are validated by the service, which
+ * keeps every filesystem effect inside the workbench root.
+ *
+ * @module @muyangplus/algohone/api/routes
+ */
+import { createWriteStream, readdirSync } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { isIP } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { fileURLToPath } from 'node:url'
+import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
+import { API_PREFIX, type ActionOutcome, type AnalysisJob, type ScoreBook, type ApiEnvelope, type GitDiff, type GitState, type GitVersion, type PresetDetail, type ProblemStatement, type PublishJob, type SavedCheck, type VerifyJob, type WorkbenchAction, type WorkbenchState } from './contract.js'
+import { BadRequestError, type WorkbenchService } from './service.js'
+
+/** Largest accepted `/action` request body, in bytes. */
+const ACTION_BODY_LIMIT = 4 * 1024 * 1024
+
+/** Largest accepted problem package, in bytes. */
+const PACKAGE_LIMIT = 1024 * 1024 * 1024
+
+/** Stylesheet and fonts of the statement preview, copied here by the build. */
+const KATEX_DIR = fileURLToPath(new URL('../vendor/katex/', import.meta.url))
+
+/** Raised internally when a request body crosses {@link ACTION_BODY_LIMIT}. */
+class BodyTooLargeError extends Error {
+  constructor() {
+    super('request body too large')
+    this.name = 'BodyTooLargeError'
+  }
+}
+
+/**
+ * Write one JSON response with the cache headers the panel expects.
+ * @param res - the response being owned by this handler.
+ * @param status - HTTP status code.
+ * @param value - JSON-serializable payload.
+ */
+function writeJson(res: ServerResponse, status: number, value: unknown): void {
+  const text = JSON.stringify(value)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  res.end(text)
+}
+
+/**
+ * Send one envelope failure.
+ * @param res - the response.
+ * @param status - HTTP status code.
+ * @param error - readable, stack-free failure reason.
+ */
+function writeError(res: ServerResponse, status: number, error: string): void {
+  writeJson(res, status, { ok: false, error } satisfies ApiEnvelope<never>)
+}
+
+/**
+ * Read the complete request body, enforcing one byte limit.
+ * @param req - the incoming request.
+ * @param limit - maximum accepted body size in bytes.
+ * @returns the UTF-8 body text.
+ * @throws {BodyTooLargeError} when the limit is exceeded.
+ */
+async function readBody(req: IncomingMessage, limit: number): Promise<string> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array)
+    size += buffer.length
+    if (size > limit) throw new BodyTooLargeError()
+    chunks.push(buffer)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/**
+ * Parse and validate an action request body.
+ * @param text - raw body text.
+ * @returns the action payload.
+ * @throws {BadRequestError} when the JSON or its `kind` discriminator is invalid.
+ */
+function parseAction(text: string): WorkbenchAction {
+  let value: unknown
+  try {
+    value = text.trim() === '' ? undefined : JSON.parse(text)
+  } catch {
+    throw new BadRequestError('请求体不是合法 JSON')
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new BadRequestError('请求体必须是 JSON 对象')
+  }
+  const kind = (value as { kind?: unknown }).kind
+  if (typeof kind !== 'string' || kind === '') {
+    throw new BadRequestError('请求体缺少 kind')
+  }
+  const known = [
+    'check',
+    'build',
+    'judge',
+    'verify',
+    'retest-save',
+    'validate',
+    'stress',
+    'generate',
+    'similar',
+    'review',
+    'doctor',
+    'statement-save',
+    'preset-use',
+    'preset-copy',
+    'preset-rename',
+    'preset-delete',
+    'preset-save',
+    'topic-save',
+    'topic-merge',
+    'topic-delete',
+    'open',
+    'oj-save',
+    'oj-delete',
+    'oj-set-active',
+    'oj-test',
+    'oj-login',
+    'oj-credential-set',
+    'oj-credential-clear',
+    'publish',
+    'oj-compare',
+    'oj-update',
+    'syncoj-contests',
+    'syncoj-publish',
+    'contest-save',
+    'contest-pick',
+    'contest-delete',
+    'contest-build',
+    'contest-solutions',
+    'contest-publish',
+    'contest-analyze',
+    'scores-delete',
+    'scores-date',
+    'people-rename',
+    'people-merge',
+    'people-distinct',
+    'people-split',
+    'people-import',
+    'env-install',
+    'env-uninstall',
+    'git-init',
+    'git-save',
+    'git-restore',
+    'git-push',
+    'update-check',
+    'update-install',
+    'update-settings',
+  ]
+  if (!known.includes(kind)) throw new BadRequestError(`未知的 action kind: ${kind}`)
+  return value as WorkbenchAction
+}
+
+/**
+ * Whether a `Host` header names an IP address or localhost. A DNS rebinding
+ * page always reaches the server under its own domain name.
+ * @param host - raw `Host` header.
+ */
+export function isAddressHost(host: string | undefined): boolean {
+  const name = (host ?? '').replace(/:\d+$/, '').replace(/^\[(.*)\]$/, '$1').toLowerCase()
+  return name === 'localhost' || name.endsWith('.localhost') || isIP(name) !== 0
+}
+
+/**
+ * Guard a route on hosts that neither check `Host` nor require a login.
+ * @param route - the route to guard.
+ * @returns the same route, answering 403 to requests sent to a domain name.
+ */
+export function requireAddressHost(route: WebRoute): WebRoute {
+  return {
+    ...route,
+    handler: async (req, res): Promise<void> => {
+      if (!isAddressHost(req.headers.host)) {
+        writeError(res, 403, '请用 IP 地址或 localhost 访问；通过域名访问需要 DeepSeek Harness 0.2.3 或更高版本')
+        return
+      }
+      await route.handler(req, res)
+    },
+  }
+}
+
+/**
+ * Build the panel API routes.
+ * @param service - the workbench host service the routes drive.
+ * @returns one exact-match route per endpoint.
+ */
+export function createRoutes(service: WorkbenchService): WebRoute[] {
+  const state: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/state`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      try {
+        const value: WorkbenchState = await service.state()
+        writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<WorkbenchState>)
+      } catch (error) {
+        console.error('[algohone] state failed', error)
+        writeError(res, 500, '读取工作台状态失败')
+      }
+    },
+  }
+
+  const problems: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/problems`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      try {
+        // Legacy shape kept for older panel builds: `{ ok, root, problems }`.
+        writeJson(res, 200, { ok: true, root: service.rootDir, problems: await service.problems() })
+      } catch (error) {
+        console.error('[algohone] problems failed', error)
+        writeError(res, 500, '扫描题目目录失败')
+      }
+    },
+  }
+
+  const publish: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/publish`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      writeJson(res, 200, { ok: true, value: service.publishJob } satisfies ApiEnvelope<PublishJob | null>)
+    },
+  }
+
+  const statement: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/statement`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      try {
+        const value = await service.statement(new URL(req.url ?? '/', 'http://localhost').searchParams.get('dir'))
+        writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<ProblemStatement>)
+      } catch (error) {
+        if (error instanceof BadRequestError) {
+          writeError(res, 400, error.message)
+          return
+        }
+        console.error('[algohone] statement failed', error)
+        writeError(res, 500, '渲染题面失败')
+      }
+    },
+  }
+
+  const checks: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/checks`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      try {
+        const value = await service.savedChecks(new URL(req.url ?? '/', 'http://localhost').searchParams.get('dir'))
+        writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<readonly SavedCheck[]>)
+      } catch (error) {
+        if (error instanceof BadRequestError) {
+          writeError(res, 400, error.message)
+          return
+        }
+        console.error('[algohone] checks failed', error)
+        writeError(res, 500, '读取检查结果失败')
+      }
+    },
+  }
+
+  /** One read-only route; `read` takes the query of the request. */
+  const readRoute = <T>(name: string, failure: string, read: (query: URLSearchParams) => Promise<T>): WebRoute => ({
+    kind: 'exact',
+    path: `${API_PREFIX}/${name}`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      try {
+        const value = await read(new URL(req.url ?? '/', 'http://localhost').searchParams)
+        writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<T>)
+      } catch (error) {
+        if (error instanceof BadRequestError) {
+          writeError(res, 400, error.message)
+          return
+        }
+        console.error(`[algohone] ${name} failed`, error)
+        writeError(res, 500, failure)
+      }
+    },
+  })
+  const readRoutes = [
+    readRoute<PresetDetail>('preset', '读取模板预设失败', (query) => service.preset(query.get('id') ?? undefined)),
+    readRoute<ScoreBook>('scores', '读取成绩失败', () => service.scores()),
+    readRoute<GitState>('git', '读取 git 仓库失败', () => service.git()),
+    readRoute<readonly GitVersion[]>('git-versions', '读取 git 仓库失败', (query) => service.gitVersions(query.get('dir'))),
+    readRoute<GitDiff>('git-diff', '读取 git 仓库失败', (query) => service.gitDiff(query.get('dir'), query.get('version') ?? undefined)),
+  ]
+
+  const katex = readdirSync(KATEX_DIR).map((name): WebRoute => ({
+    kind: 'exact',
+    path: `${API_PREFIX}/katex/${name}`,
+    handler: async (_req, res): Promise<void> => {
+      const body = await readFile(join(KATEX_DIR, name))
+      res.writeHead(200, {
+        'content-type': name.endsWith('.css') ? 'text/css; charset=utf-8' : 'font/woff2',
+        'cache-control': 'private, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      res.end(body)
+    },
+  }))
+
+  const verify: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/verify`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      writeJson(res, 200, { ok: true, value: service.verifyJobs } satisfies ApiEnvelope<readonly VerifyJob[]>)
+    },
+  }
+
+  const analysis: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/analysis`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'GET') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      const value = await service.analysis(new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? '')
+      writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<AnalysisJob | null>)
+    },
+  }
+
+  const action: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/action`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'POST') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      // A cross-site page can post text/plain without a CORS preflight, but not JSON.
+      if (!/^application\/json\s*(?:;|$)/i.test(req.headers['content-type'] ?? '')) {
+        writeError(res, 415, '请求体必须是 application/json')
+        return
+      }
+      let token: WorkbenchAction
+      try {
+        token = parseAction(await readBody(req, ACTION_BODY_LIMIT))
+      } catch (error) {
+        if (error instanceof BodyTooLargeError) {
+          writeError(res, 413, `请求体超过 ${ACTION_BODY_LIMIT} 字节`)
+          return
+        }
+        if (error instanceof BadRequestError) {
+          writeError(res, 400, error.message)
+          return
+        }
+        console.error('[algohone] action body failed', error)
+        writeError(res, 400, '无法读取请求体')
+        return
+      }
+      try {
+        const value: ActionOutcome = await service.act(token)
+        writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<ActionOutcome>)
+      } catch (error) {
+        if (error instanceof BadRequestError) {
+          writeError(res, 400, error.message)
+          return
+        }
+        console.error(`[algohone] action ${token.kind} failed`, error)
+        writeError(res, 500, `执行 ${token.kind} 失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+    },
+  }
+
+  const importPackage: WebRoute = {
+    kind: 'exact',
+    path: `${API_PREFIX}/import`,
+    handler: async (req, res): Promise<void> => {
+      if (req.method !== 'POST') {
+        writeError(res, 405, 'method-not-allowed')
+        return
+      }
+      // Like the JSON of `/action`, this type cannot be sent by a cross-site page without a CORS preflight.
+      if (!/^application\/zip\s*(?:;|$)/i.test(req.headers['content-type'] ?? '')) {
+        writeError(res, 415, '请求体必须是 application/zip')
+        return
+      }
+      const folder = await mkdtemp(join(tmpdir(), 'aho-upload-'))
+      try {
+        const file = join(folder, 'package.zip')
+        let size = 0
+        await pipeline(req, async function* (source: AsyncIterable<Buffer>) {
+          for await (const chunk of source) {
+            size += chunk.length
+            if (size > PACKAGE_LIMIT) throw new BodyTooLargeError()
+            yield chunk
+          }
+        }, createWriteStream(file))
+        const value = await service.importPackage(file)
+        writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<ActionOutcome>)
+      } catch (error) {
+        if (res.headersSent || res.destroyed) return
+        if (error instanceof BodyTooLargeError) {
+          writeError(res, 413, '题目包超过 1 GB，请用命令 algohone import 导入')
+          return
+        }
+        if (error instanceof BadRequestError) {
+          writeError(res, 400, error.message)
+          return
+        }
+        console.error('[algohone] import failed', error)
+        writeError(res, 500, `导入失败：${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        await rm(folder, { recursive: true, force: true })
+      }
+    },
+  }
+
+  return [state, problems, statement, checks, publish, verify, analysis, action, importPackage, ...readRoutes, ...katex]
+}

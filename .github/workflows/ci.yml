@@ -2,39 +2,54 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  # 分支保护要求这一项通过，不要改名。
   validate:
     runs-on: ubuntu-latest
     steps:
+      # main 是已发布的内容，插件市场与扩展直接从它安装，所以只接收本仓库 dev 的 PR。
+      - name: Only dev can be merged into main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          HEAD: ${{ github.event.pull_request.head.repo.full_name }}:${{ github.head_ref }}
+          WANTED: ${{ github.repository }}:dev
+        run: |
+          if [ "$HEAD" != "$WANTED" ]; then
+            echo "::error::请把 PR 的目标分支改为 dev。Please change the base branch of this pull request to dev."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Install g++
         run: sudo apt-get update && sudo apt-get install -y g++
 
+      - run: npm install --no-package-lock --no-audit --no-fund
+
       - name: Python syntax check
-        run: python -m compileall skills
+        run: python -m compileall -q skills
 
-      - name: Code quality checks (version/spec/io/judge/user-content/package-mapping)
-        run: python tools/ci_quality.py
+      - name: All checks (see scripts/check.mjs)
+        run: npm run check -- --all
 
-      - name: Other OJ package tests (HUSTOJ/QDUOJ/Luogu/UOJ/DOMjudge/DMOJ)
-        run: python tools/test_oj_packages.py
-
-      - name: Package import tests (Hydro/HOJ/Polygon)
-        run: python tools/test_import.py
-
-      - name: Validate all reference packages (all OJ targets)
-        run: python skills/algohone/generator/build_all_reference.py
-
-      - name: Build and verify all reference packages
-        run: python skills/algohone/generator/build_all_reference.py --build --out "$RUNNER_TEMP/reference-zips"
+      - name: lib/ matches src/
+        run: |
+          git add -A lib
+          git diff --cached --stat --exit-code -- lib || { echo "::error::lib/ 与 src/ 不一致，请运行 npm run build:all 并提交 lib/"; exit 1; }
 
       - name: Local judge smoke test (demo)
         run: python skills/algohone/generator/local_judge.py skills/algohone/examples/demo --source std/std.cpp --time 1000
@@ -44,18 +59,12 @@ jobs:
           python skills/algohone/hoj-bridge/manage_hoj.py --help >/dev/null
           python skills/algohone/hoj-bridge/publish_problem.py --help >/dev/null
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
       - name: npm pack (package integrity)
         run: |
+          node tools/prepare_publish.mjs
           npm pack --dry-run 2>&1 | tee /tmp/npm-pack.txt
-          grep -q "skills/algohone/generator/build_contest.py" /tmp/npm-pack.txt
-          grep -q "skills/algohone/generator/spec_support.py" /tmp/npm-pack.txt
-          grep -q "skills/algohone/generator/oj_targets.py" /tmp/npm-pack.txt
-          grep -q "lib/cli.js" /tmp/npm-pack.txt
-          grep -q "lib/panel.js" /tmp/npm-pack.txt
-          grep -q "lib/vendor/mcp-sdk.js" /tmp/npm-pack.txt
-          grep -q ".claude-plugin/plugin.json" /tmp/npm-pack.txt
-          grep -q "gemini-extension.json" /tmp/npm-pack.txt
+          for file in skills/algohone/generator/build_contest.py skills/algohone/generator/spec_support.py \
+            skills/algohone/generator/oj_targets.py lib/cli.js lib/panel.js lib/vendor/mcp-sdk.js \
+            .claude-plugin/plugin.json gemini-extension.json; do
+            grep -qF "$file" /tmp/npm-pack.txt || { echo "::error::npm 包中缺少 $file"; exit 1; }
+          done
