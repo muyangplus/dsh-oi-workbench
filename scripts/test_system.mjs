@@ -1896,7 +1896,8 @@ test('对拍：保存并重跑反例，拒绝不合法的数据，支持文件�
   assert.ok(!illegal.out.includes('[result]'))
 
   put(join(dir, 'validator.cpp'), validator(9))
-  put(join(dir, 'spec.json'), JSON.stringify({ io: { type: 'file', input: 's.in', output: 's.out' }, judge: { spj: true, checker: 'chk.cpp' } }))
+  // 时限放宽：机器繁忙时，占满内存的程序可能先超时，看不出内存上限是否有效。
+  put(join(dir, 'spec.json'), JSON.stringify({ time: '10s', io: { type: 'file', input: 's.in', output: 's.out' }, judge: { spj: true, checker: 'chk.cpp' } }))
   put(join(dir, 'data/chk.cpp'), '#include "testlib.h"\nint main(int argc, char *argv[]) { registerTestlibCmd(argc, argv); if (abs(ouf.readInt() - ans.readInt()) > 1) quitf(_wa, "far"); quitf(_ok, "ok"); }\n')
   put(join(dir, 'std/std.cpp'), program('printf("%d\\n", a + b + 1);'))
   const near = stress()
