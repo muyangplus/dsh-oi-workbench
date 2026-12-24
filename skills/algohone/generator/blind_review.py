@@ -14,12 +14,12 @@ blind_review.py —— 盲审工具（文本表达审读）。
   `按 version-records/ROADMAP.md 分批填充`、changelog / ROADMAP / v0.x 版本号等；
 - 硬件规格泄漏：CPU 型号 / 主频（GHz/MHz）/ 内存大小 / 睿频 / 能效核 / 评测机基准等；
 - 无上下文时间/事件注解：如 “（OI 2025 后固定）”“（2025 定稿规范）”这类括号注解；
-- 时间/变化措辞：“不再”等隐含“曾经/后续”的表述，用户面向文本中应避免；
+- 时间/变化措辞：“不再”等隐含“曾经/后续”的表述，用户面向文本中应避免；题解描述算法过程，不检查这一项；
 - 括号内部表述：括号内出现“不再 / 批次 / 版本 / v0.x / 档约束 / n= / 随机 / std /
   生成器 / 对拍 / 击杀矩阵 / 打包 / 本地评测”等内部或数据构造语境时提示；
 - 解释性括号（problem 模式）：题面/题解正文中括号内包含中文解释性文字的段落应改写
   （如“（可选）”“（即……）”“（包括起点和终点）”）；数学范围括号如 `（$1\\le n\\le 10^5$）`
-  不含中文，允许保留；
+  不含中文，允许保留。题面与题解代码块中的括号与标点不检查；
 - 占位符 / 半成品残留：TODO / TBD / FIXME / XXX / 待补充 / 待完善 / 占位 / lorem 等；
 - 编码问题：非法 UTF-8、替换符 U+FFFD、NUL 字节；
 - 行尾空白、异常重复标点、以“，：、；”收尾的未完句。
@@ -93,6 +93,9 @@ TRAILING_WS = re.compile(r"[ \t]+$")
 # 以未完句标点收尾
 UNFINISHED_END = re.compile(r"[，：、；]$")
 
+# 代码块的起止行
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+
 TEXT_EXT = {".md", ".txt"}
 ROADMAP_BULLET = re.compile(r"^\s*-\s*\[[ xX]\]")
 
@@ -140,7 +143,8 @@ def should_skip(path, mode="generic"):
     return ext not in TEXT_EXT
 
 
-def line_checks(line, lineno, scope, is_roadmap_bullet):
+def line_checks(line, scope, is_roadmap_bullet, in_code=False, allow_no_more=False):
+    """in_code 为 True 时在代码块中，括号与标点是语法，不按文字检查。"""
     issues = []
     if TRAILING_WS.search(line):
         issues.append(("行尾空白", "…"))
@@ -158,15 +162,16 @@ def line_checks(line, lineno, scope, is_roadmap_bullet):
         if m:
             issues.append(("无上下文时间注解", m.group(0)))
         m = NO_MORE.search(line)
-        if m:
+        if m and not allow_no_more:
             issues.append(("时间/变化措辞", m.group(0)))
-    if scope == SCOPE_PROBLEM:
+    if scope == SCOPE_PROBLEM and not in_code:
         m = EXPLAIN_PAREN.search(line)
         if m:
             issues.append(("解释性括号", m.group(0)))
         m = PAREN_INTERNAL.search(line)
         if m:
             issues.append(("括号内部表述", m.group(0)))
+    if scope == SCOPE_PROBLEM:
         if INTERNAL_LEAK.search(line):
             issues.append(("内部术语泄漏", INTERNAL_LEAK.search(line).group(0)))
     # 路线图（标题/条目）里的 TODO 属合法语境；其余视为残留
@@ -178,7 +183,7 @@ def line_checks(line, lineno, scope, is_roadmap_bullet):
         if m:
             issues.append(("占位/残留", m.group(0)))
     m = WEIRD_PUNCT.search(line)
-    if m:
+    if m and not in_code:
         issues.append(("异常重复标点", m.group(0)))
     return issues
 
@@ -202,10 +207,19 @@ def scan_text(path, scope, do_fix):
     lines = text.splitlines()
     fixed_lines = []
     changed = False
+    # 题解里的“不再”多用来描述算法过程，例如“不再增加”，不是在说版本变化。
+    allow_no_more = scope == SCOPE_PROBLEM and "/solution/" in path.replace("\\", "/")
+    fence = None
     for idx, raw in enumerate(lines, 1):
         line = raw.rstrip("\r")
         is_roadmap = bool(ROADMAP_BULLET.match(line))
-        for kind, frag in line_checks(line, idx, scope, is_roadmap):
+        mark = FENCE.match(line)
+        in_code = fence is not None
+        if fence is None:
+            fence = mark.group(1) if mark else None
+        elif mark and mark.group(1).startswith(fence) and not line.strip().strip(fence[0]):
+            fence = None
+        for kind, frag in line_checks(line, scope, is_roadmap, in_code and scope == SCOPE_PROBLEM, allow_no_more):
             issues.append((kind, f"{path}:{idx}: {frag}  ->  {line.strip()}"))
         new = TRAILING_WS.sub("", line)
         if new != line:

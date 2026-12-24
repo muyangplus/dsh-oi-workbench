@@ -6,7 +6,7 @@ package_samples.py —— 为每道题打包“完整测试样例”zip（平铺
 规则：
   - zip 内平铺 1.in/1.out、2.in/2.out、3.in/3.out、4.in/4.out ...；
   - 样例 1、2 取题目目录 sample/1.*、sample/2.*；
-  - 样例 3 及之后为大样例。sample/3.* 存在时直接使用；否则取 data/6，没有就不加；也可以用 --big-points 指定多个；
+  - 样例 3 及之后为大样例。sample/3.* 存在时直接使用；否则取 data/6，没有或题目按题通过时不加；也可以用 --big-points 指定多个；
   - 题面“样例 N”引用使用通用 PDF 风格：
       见选手目录下的 <题目>/3.in 与 <题目>/3.out。
       该样例满足测试点 <区间> 的约束条件。（给出 --big-ranges 时才写）
@@ -103,6 +103,13 @@ def has_sample3(sections):
     return any(re.match(r"## 样例\D*([3-9]|[1-9]\d)", head) for head, _ in sections)
 
 
+def refers_to_big_sample(path):
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8") as f:
+        return re.search(r"见选手目录下的 \S+/3\.in", f.read()) is not None
+
+
 def update_md(path, ref_lines_list, replace):
     if not os.path.exists(path):
         return False
@@ -143,6 +150,10 @@ def sample_files(problem_dir, big_points):
 def default_big_points(problem_dir):
     if os.path.exists(os.path.join(problem_dir, "sample", "3.in")):
         return []
+    with open(os.path.join(problem_dir, "spec.json"), encoding="utf-8") as f:
+        if spec_support.resolve_mode(json.load(f)) == "acm":
+            print("  [note] %s 按题通过，不公开测试点，不加大样例。可用 --big-points 指定" % os.path.basename(problem_dir))
+            return []
     if all(os.path.exists(os.path.join(problem_dir, "data", "6." + ext)) for ext in ("in", "out")):
         return [6]
     print("  [note] %s 没有 data/6，不加大样例。可用 --big-points 指定" % os.path.basename(problem_dir))
@@ -150,7 +161,8 @@ def default_big_points(problem_dir):
 
 
 def write_zip(path, files):
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
+    with spec_support.replacing(path) as partial, \
+            zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         for name, source in files:
             z.write(source, name)
     print("  [ok] %s" % path)
@@ -203,6 +215,8 @@ def main():
         if args.story_dir:
             paths.append(os.path.join(args.story_dir, stem + ".md"))
         for path in paths:
+            if not any(name.startswith("3.") for name, _ in files) and refers_to_big_sample(path):
+                print("  [warn] %s 仍写着大样例 3.in，样例包中没有它，请删去这一节或用 --big-points 指定" % path)
             if update_md(path, references, replace=bool(chosen)):
                 print("  [md] 已更新样例说明: %s" % path)
 

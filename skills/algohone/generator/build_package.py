@@ -36,7 +36,7 @@ spec.json 字段:
     {"score": 20, "type": "min", "if": [], "cases": [{"input": "1.in", "output": "1.out"}]}
   ],
   "judge": {"type": "default", "mode": "traditional", "spj": false, "checker": "spj.cpp"}
-           # type: default|interactive（checker/interactor 源码放 data/ 并在 spec 指明）
+           # type: default|interactive（checker/interactor 源码放 data/ 或 checker/ 并在 spec 指明）
            # mode: traditional|subtask|acm（计分语义；subtask 时配 subtasks）
   "io": {"type": "standard" | "file", "input": "xxx.in", "output": "xxx.out"}  # 文件读写模式
 }
@@ -75,12 +75,6 @@ def load_spec(pdir):
     return spec
 
 
-def ms_to_hydro(value):
-    if isinstance(value, (int, float)):
-        return f"{int(value)}ms"
-    return value
-
-
 def build_problem_yaml(spec):
     lines = [f"title: {json.dumps(spec['title'], ensure_ascii=False)}"]
     if spec.get("pid"):
@@ -105,8 +99,8 @@ def build_config_yaml(spec, data_files, subtask_cases):
     jtype = judge["type"]
     if jtype != "default":
         lines.append(f"type: {jtype}")
-    lines.append(f"time: {ms_to_hydro(spec.get('time', '1000ms'))}")
-    lines.append(f"memory: {spec.get('memory', spec_support.DEFAULT_MEMORY)}")
+    lines.append(f"time: {spec_support.parse_time_ms(spec.get('time', '1000ms'))}ms")
+    lines.append(f"memory: {spec_support.parse_memory_mb(spec.get('memory', spec_support.DEFAULT_MEMORY))}m")
     lines.append(f"score: 100")
     if io_mode == "file":
         lines.append(f"filename: {os.path.splitext(io_in)[0]}")
@@ -154,9 +148,9 @@ def build_config_yaml(spec, data_files, subtask_cases):
     return "\n".join(lines) + "\n"
 
 
-def validate(spec, data_dir):
+def validate(spec, pdir, data_dir):
     reason = spec_support.unsupported_reason(spec)
-    issues = [reason] if reason else []
+    issues = ([reason] if reason else []) + spec_support.limit_errors(spec)
     io_mode, io_in, io_out = spec_support.resolve_io(spec)
     if io_mode == "file":
         stem = os.path.splitext(io_in)[0]
@@ -167,14 +161,14 @@ def validate(spec, data_dir):
         interactor = judge.get("interactor")
         if not interactor:
             issues.append("交互题未指定 judge.interactor")
-        elif not os.path.exists(os.path.join(data_dir, interactor)):
-            issues.append("interactor 文件不存在于 data/: %s" % interactor)
+        elif not spec_support.find_checker_source(pdir, interactor):
+            issues.append("interactor 源码不存在: %s（应放在 data/ 或 checker/）" % interactor)
     elif judge.get("spj") or judge.get("checker"):
         checker = judge.get("checker")
         if not checker:
             issues.append("judge.spj=true 但未指定 judge.checker")
-        elif not os.path.exists(os.path.join(data_dir, checker)):
-            issues.append("checker 文件不存在于 data/: %s" % checker)
+        elif not spec_support.find_checker_source(pdir, checker):
+            issues.append("checker 源码不存在: %s（应放在 data/ 或 checker/）" % checker)
     pairs = sorted(
         (f, os.path.splitext(f)[0] + ".out")
         for f in os.listdir(data_dir) if f.endswith(".in")
@@ -226,7 +220,7 @@ def main():
         sys.exit(f"缺少 data/ 目录: {data_dir}")
 
     spec = load_spec(pdir)
-    issues, pairs = validate(spec, data_dir)
+    issues, pairs = validate(spec, pdir, data_dir)
     if issues:
         for i in issues:
             print(f"[error] {i}")
@@ -240,10 +234,12 @@ def main():
         return
 
     problem_yaml = build_problem_yaml(spec)
+    judge = spec_support.resolve_judge(spec)
     config_yaml = build_config_yaml(spec, [f for f, _ in pairs],
                                      spec.get("subtasks"))
 
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
+    with spec_support.replacing(out_zip) as partial, \
+            zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
         z.writestr("problem.yaml", problem_yaml)
         # 题面
         md = os.path.join(pdir, "problem.md")
@@ -260,6 +256,15 @@ def main():
         for f in sorted(os.listdir(data_dir)):
             if f not in written and os.path.isfile(os.path.join(data_dir, f)):
                 z.write(os.path.join(data_dir, f), f"testdata/{f}")
+                written.add(f)
+        # checker/ 中的评测程序与头文件也要进 testdata/，否则 Hydro 编译时找不到。
+        judge_dir = os.path.join(pdir, "checker")
+        if os.path.isdir(judge_dir):
+            used = {judge.get("checker"), judge.get("interactor")}
+            for f in sorted(os.listdir(judge_dir)):
+                full = os.path.join(judge_dir, f)
+                if f not in written and os.path.isfile(full) and (f in used or f.endswith((".h", ".hpp"))):
+                    z.write(full, f"testdata/{f}")
         z.writestr("testdata/config.yaml", config_yaml)
         # 标程（导入为 AC 评测记录）
         std_dir = os.path.join(pdir, "std")

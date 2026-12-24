@@ -178,6 +178,9 @@ def load_problem(pdir, native=False):
         reason = spec_support.unsupported_reason(spec)
         if reason:
             raise PackageError(reason)
+    errors = spec_support.limit_errors(spec)
+    if errors:
+        raise PackageError("；".join(errors))
     groups, bundled = resolve_groups(spec, data_dir)
     if not groups:
         raise PackageError("data/ 下没有可用的测试数据")
@@ -211,8 +214,8 @@ def load_problem(pdir, native=False):
         code=str(spec.get("pid") or os.path.basename(pdir)),
         title=str(spec["title"]),
         tags=[str(tag) for tag in spec.get("tags") or []],
-        time_ms=hoj.parse_time_ms(spec["time"]),
-        memory_mb=hoj.parse_memory_mb(spec["memory"]),
+        time_ms=spec_support.parse_time_ms(spec["time"]),
+        memory_mb=spec_support.parse_memory_mb(spec["memory"]),
         markdown=markdown,
         sections=split_sections(markdown),
         samples=paired_files(os.path.join(pdir, "sample"))[:limit],
@@ -231,7 +234,7 @@ def load_problem(pdir, native=False):
         files=(io_in, io_out) if io_mode == "file" else None,
         compile_flags=(spec.get("compile") or {}).get("cpp"),
         grader=grader,
-        stack_mb=hoj.parse_memory_mb(spec["stackLimit"]) if spec.get("stackLimit") else None,
+        stack_mb=spec_support.parse_memory_mb(spec["stackLimit"]) if spec.get("stackLimit") else None,
     )
 
 

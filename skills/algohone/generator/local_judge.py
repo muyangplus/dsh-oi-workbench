@@ -32,6 +32,7 @@ IO 与评测模式从 spec.json 读取（约定见 spec_support.py / templates/p
 import argparse
 import contextlib
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -41,11 +42,16 @@ import sys
 import threading
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 DEFAULT_COMPILE = "-O2 -std=c++14 -static"
-DEFAULT_TIME_MS = 1000
+# 每个编译进程要占用数百 MB 内存，不随核数无限增加
+COMPILE_JOBS = 4
+# 预热只需要让程序启动一次。Windows 上首次启动可能被杀毒软件拖慢，多等一会儿。
+WARM_UP_MS = 3000 if os.name == "nt" else 1000
 
-from spec_support import DEFAULT_MEMORY, case_points, grader_path, resolve_io, resolve_judge, resolve_mode, subtask_type
+from spec_support import (DEFAULT_MEMORY, case_points, find_checker_source, grader_path, limit_errors, parse_memory_mb,
+                          parse_time_ms, resolve_io, resolve_judge, resolve_mode, subtask_type)
 
 
 def load_spec(pdir):
@@ -54,28 +60,6 @@ def load_spec(pdir):
         with open(path, encoding="utf-8") as f:
             return json.load(f)
     return {}
-
-
-def parse_time_ms(value):
-    if isinstance(value, (int, float)):
-        return int(value)
-    s = str(value).strip().lower()
-    if s.endswith("ms"):
-        return int(float(s[:-2]))
-    if s.endswith("s"):
-        return int(float(s[:-1]) * 1000)
-    return int(float(s))
-
-
-def parse_memory_mb(value):
-    if isinstance(value, (int, float)):
-        return int(value)
-    s = str(value).strip().lower()
-    if s.endswith("mb"):
-        return int(float(s[:-2]))
-    if s.endswith("m"):
-        return int(float(s[:-1]))
-    return int(float(s))
 
 
 def normalize_output(s, compare="both"):
@@ -198,14 +182,6 @@ class HelperBuild(threading.Thread):
         return self.exe
 
 
-def find_checker_source(pdir, name):
-    for d in ("data", "checker"):
-        p = os.path.join(pdir, d, name)
-        if os.path.isfile(p):
-            return p
-    return None
-
-
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_limited.py")
 
 
@@ -242,15 +218,48 @@ class Limits:
         return peak_mb is not None and peak_mb > self.memory_mb
 
 
+def run_command(command, timeout, **options):
+    """运行一条命令并返回退出码；超时时终止它并抛出 TimeoutExpired。
+
+    subprocess.run 带时限等待时靠轮询，间隔逐渐拉长到 50ms，短程序会白白多等几十毫秒，
+    所以这里改为一直等到程序结束，由计时器负责终止。Windows 上没有这个问题。
+    """
+    if os.name == "nt":
+        return subprocess.run(command, timeout=timeout, **options).returncode
+    expired = threading.Event()
+    with subprocess.Popen(command, **options) as process:
+        def expire():
+            expired.set()
+            process.terminate()        # run_limited.py 收到后会一并终止被测程序
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+        timer = threading.Timer(timeout, expire)
+        timer.daemon = True
+        timer.start()
+        try:
+            code = process.wait()
+        except BaseException:
+            process.terminate()
+            raise
+        finally:
+            timer.cancel()
+    if expired.is_set():
+        raise subprocess.TimeoutExpired(command, timeout)
+    return code
+
+
 def run_program(program, limits, stdin_path, stdout_path, stderr_path, workdir=None):
     """运行一次选手程序，输出写入文件；超时时抛出 TimeoutExpired。"""
     with open(stdin_path, "rb") as fin, open(stdout_path, "wb") as fout, open(stderr_path, "wb") as ferr:
         st = time.perf_counter()
         # 时限由 run_limited.py 执行，这里多留的时间只用于它异常的情况。
-        cp = subprocess.run(limits.command(program), stdin=fin, stdout=fout, stderr=ferr, cwd=workdir,
-                            timeout=limits.timeout + (10 if limits.measured else 0))
+        returncode = run_command(limits.command(program), limits.timeout + (10 if limits.measured else 0),
+                                 stdin=fin, stdout=fout, stderr=ferr, cwd=workdir)
         elapsed_ms = (time.perf_counter() - st) * 1000
-    code, elapsed_ms, peak_mb, expired = limits.result(cp.returncode, elapsed_ms)
+    code, elapsed_ms, peak_mb, expired = limits.result(returncode, elapsed_ms)
     if expired and not limits.exceeded(peak_mb):
         raise subprocess.TimeoutExpired(program, limits.timeout)
     return code, elapsed_ms, peak_mb
@@ -398,6 +407,9 @@ class Evaluator:
                  file_io=None, testlib_dir=None):
         self.pdir, self.folder, self.compile_flags = os.path.normpath(pdir), folder, compile_flags
         self.spec = spec = load_spec(self.pdir)
+        errors = limit_errors(spec)
+        if errors:
+            sys.exit("spec.json: %s" % "；".join(errors))
         self.time_ms = time_ms or parse_time_ms(spec.get("time", "1000ms"))
         self.memory_mb = memory_mb or parse_memory_mb(spec.get("memory", DEFAULT_MEMORY))
         self.data_dir = os.path.join(self.pdir, "data")
@@ -416,7 +428,7 @@ class Evaluator:
             self.file_io = (name + ".in", name + ".out")
         self.limits = Limits(self.time_ms, self.memory_mb, folder)
         self._scores = get_score_map(self.pdir, len(self.pairs))
-        self._programs = 0
+        self._programs = itertools.count(1)
         print("[mode] judge.mode=%s io=%s%s" % (
             self.mode, io_mode, " spj=%s" % self.judge["checker"] if self.judge["spj"] and self.judge["checker"] else ""))
         self._helpers = self._start_helpers(testlib_dir)
@@ -468,32 +480,37 @@ class Evaluator:
         """编译一份程序，返回 (运行命令, 错误信息)，两者恰有一个为 None。Python 程序直接解释执行。"""
         if source.endswith(".py"):
             return [sys.executable, os.path.abspath(source)], None
-        self._programs += 1
-        exe = os.path.join(self.folder, "program%d%s" % (self._programs, ".exe" if os.name == "nt" else ""))
+        exe = os.path.join(self.folder, "program%d%s" % (next(self._programs), ".exe" if os.name == "nt" else ""))
         cp = compile_source(source, exe, self.compile_flags, [os.path.dirname(self.grader)] if self.grader else None,
                             [self.grader] if self.grader else ())
         if cp.returncode != 0:
             return None, "%s\n%s" % (cp.stdout, cp.stderr)
         return [exe], None
 
+    def compile_all(self, sources):
+        """同时编译多份程序，按顺序返回各自的 compile 结果。"""
+        with ThreadPoolExecutor(min(COMPILE_JOBS, os.cpu_count() or 1)) as pool:
+            return list(pool.map(self.compile, sources))
+
     def _helper(self, label):
         return self._helpers[label].finish() if label in self._helpers else None
 
     def _warm_up(self, program):
-        """新编译 exe 首次启动会被本机杀软/装载器拖慢（首个测试点假 TLE），先跑一小段丢弃结果。"""
+        """新编译 exe 首次启动会被本机杀软/装载器拖慢（首个测试点假 TLE），先跑一小段丢弃结果。
+
+        这段输入不合题意，程序可能死循环或不断申请内存，因此与测试点一样受时间和内存限制。
+        """
+        folder = tempfile.mkdtemp(prefix="warmup-", dir=self.folder)
+        limits = Limits(WARM_UP_MS, self.memory_mb, folder)
         try:
-            if self.file_io:
-                wu = os.path.join(self.folder, "warmup")
-                os.makedirs(wu, exist_ok=True)
-                with open(os.path.join(wu, self.file_io[0]), "w", encoding="utf-8") as f:
-                    f.write("0 0\n")
-                subprocess.run(program, cwd=wu, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-            else:
-                subprocess.run(program, input=b"0 0\n", stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=5)
+            given = os.path.join(folder, self.file_io[0] if self.file_io else "warmup.in")
+            with open(given, "w", encoding="utf-8") as f:
+                f.write("0 0\n")
+            run_program(program, limits, os.devnull if self.file_io else given, os.devnull, os.devnull, folder)
         except Exception:
             pass
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def run(self, program):
         """逐点评测一份程序，依次给出 CaseResult。全部编译完成后才开始运行，避免影响计时。"""
@@ -545,12 +562,11 @@ class Evaluator:
                     return result("TLE", "checker >= %.0fms" % ck_ms)
                 msg = ((ck.stdout or "") + (ck.stderr or "")).strip().replace("\n", " ")[:120]
                 return result("AC" if ck.returncode == 0 else "WA", "%.1fms%s" % (elapsed_ms, (" " + msg) if msg else ""))
-            with open(exp_path, encoding="utf-8", errors="replace") as f:
-                expected = f.read()
-            with open(actual_path, encoding="utf-8", errors="replace") as f:
-                actual_text = f.read()
+            with open(exp_path, "rb") as expected_file, open(actual_path, "rb") as actual_file:
+                outputs = [actual_file.read(), expected_file.read()]
             compare = self.judge.get("compare") or "both"
-            same = normalize_output(actual_text, compare) == normalize_output(expected, compare)
+            # 完全相同时不必逐行整理，大输出能省去大部分比较时间。
+            same = outputs[0] == outputs[1] or len({normalize_output(text.decode("utf-8", "replace"), compare) for text in outputs}) == 1
             return result("AC" if same else "WA", "%.1fms" % elapsed_ms)
         except subprocess.TimeoutExpired:
             return result("TLE", ">= %.0fms" % (limits.timeout * 1000))

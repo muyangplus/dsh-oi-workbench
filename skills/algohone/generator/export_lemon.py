@@ -58,8 +58,9 @@ def load_problem(problem_dir):
     judge = spec_support.resolve_judge(spec)
     # LemonLime 支持函数交互题，其余 SyncOJ 专有的设置都不支持。
     reason = None if judge["type"] == "grader" else spec_support.unsupported_reason(spec)
-    if reason:
-        sys.exit("[error] %s: %s" % (stem, reason))
+    errors = ([reason] if reason else []) + spec_support.limit_errors(spec)
+    if errors:
+        sys.exit("[error] %s: %s" % (stem, "；".join(errors)))
     problem = {
         "file": stem,
         "name": spec.get("title", stem),
@@ -105,52 +106,6 @@ def checker_binary(problem):
     return stem + (".exe" if os.name == "nt" else "")
 
 
-def parse_time(t):
-    s = str(t).strip().lower()
-    if s.endswith("ms"):
-        ms = int(s[:-2])
-        return "%g 秒" % (ms // 1000) if ms % 1000 == 0 else "%d ms" % ms
-    return s
-
-
-def parse_memory(m):
-    s = str(m).strip().lower()
-    try:
-        if s.endswith("g"):
-            return "%d MiB" % (int(s[:-1]) * 1024)
-        if s.endswith("m"):
-            return "%d MiB" % int(s[:-1])
-        return s
-    except Exception:
-        return s
-
-
-def time_ms(t):
-    s = str(t).strip().lower()
-    try:
-        if s.endswith("ms"):
-            return int(s[:-2])
-        if s.endswith("s"):
-            return int(float(s[:-1]) * 1000)
-        return int(float(s) * 1000)
-    except Exception:
-        return 1000
-
-
-def memory_mb(m):
-    s = str(m).strip().lower()
-    try:
-        if s.endswith("g"):
-            return int(s[:-1]) * 1024
-        if s.endswith("m"):
-            return int(s[:-1])
-        if s.endswith("mb"):
-            return int(s[:-2])
-        return int(float(s))
-    except Exception:
-        return 256
-
-
 def build_cdf(contest_title, problems):
     """生成 LemonLime <contest>.cdf 内容（JSON 可序列化 dict）。"""
     tasks = []
@@ -165,8 +120,8 @@ def build_cdf(contest_title, problems):
                 "fullScore": group.score,
                 "inputFiles": ["%s/%s%d.in" % (p["file"], p["file"], i) for i in numbers],
                 "outputFiles": ["%s/%s%d.out" % (p["file"], p["file"], i) for i in numbers],
-                "timeLimit": time_ms(p["time"]),
-                "memoryLimit": memory_mb(p["memory"]),
+                "timeLimit": spec_support.parse_time_ms(p["time"]),
+                "memoryLimit": spec_support.parse_memory_mb(p["memory"]),
             })
         comparison_mode, special_judge = IGNORE_SPACES, ""
         if p["interactive"]:
@@ -236,7 +191,7 @@ def build_readme(contest_title, cdf_filename, args, problems):
         rows.append(
             "  %-8s  %-12s %-10s %-11s  %-6s  %-7s  %-6d  %d\n"
             % (p["file"], p["cpp"], fin, fout,
-               parse_time(p["time"]), parse_memory(p["memory"]), p["npoints"], p["score"])
+               spec_support.time_text(p["time"]), spec_support.memory_text(p["memory"]), p["npoints"], p["score"])
         )
     readme = (
         "%s —— Lemon 评测机比赛数据\n" % contest_title
@@ -357,9 +312,8 @@ def main():
     print("[ok] Lemon 数据目录: %s" % contest_dir)
     if not args.no_zip:
         zip_path = os.path.join(args.out, "%s-Lemon比赛数据.zip" % folder)
-        if os.path.exists(zip_path):
-            os.remove(zip_path)
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
+        with spec_support.replacing(zip_path) as partial, \
+                zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:
             for root, _, files in os.walk(contest_dir):
                 for f in files:
                     full = os.path.join(root, f)

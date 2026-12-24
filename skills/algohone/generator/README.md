@@ -134,7 +134,8 @@ P01-hoj.zip
 - 除 SyncOJ 外都只支持标准输入输出，`io.type=file` 的题目会报错。
 - 会改变评测结果的差异报 `[error]` 且不生成文件；其余差异以 `[note]` 列出，需要在导入后处理。
 - checker 与 interactor 必须使用 testlib；HUSTOJ、DOMjudge 与 DMOJ 的包已并入 `testlib.h`。
-- 这些包由用户在网页上导入，格式依据各 OJ 的公开文档与解析代码，尚未在真实实例上验收。
+- 这些包由用户在网页上导入，格式依据各 OJ 的公开文档与解析代码。
+  UOJ 社区版、QDUOJ、DOMjudge 与 DMOJ 在本地搭建的实例上导入并评测过，HUSTOJ 与洛谷尚未在真实实例上验收。
 - 整场构建加 `--also luogu uoj` 可同时生成这些包；`--also syncoj` 把整场比赛写进一个包。
 
 #### SyncOJ

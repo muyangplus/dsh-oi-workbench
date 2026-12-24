@@ -42,9 +42,10 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from local_judge import DEFAULT_COMPILE, Limits, compile_source, load_spec, parse_memory_mb, parse_time_ms, read_tail, run_program
+from local_judge import (DEFAULT_COMPILE, Limits, compile_source, load_spec, parse_memory_mb, parse_time_ms, read_tail,
+                         run_command, run_program)
 from solutions import SolutionError, find_solution
-from spec_support import DEFAULT_MEMORY, grader_path, resolve_io, resolve_judge
+from spec_support import DEFAULT_MEMORY, grader_path, limit_errors, resolve_io, resolve_judge
 from validate_data import Validator, find_validator, input_files
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -176,8 +177,7 @@ def generate(pdir, commands, programs, work):
         log = os.path.join(work, "generator.err")
         with open(output, "wb") as fout, open(log, "wb") as ferr:
             try:
-                code = subprocess.run(argv, cwd=work, stdin=subprocess.DEVNULL, stdout=fout, stderr=ferr,
-                                      timeout=GENERATOR_SECONDS).returncode
+                code = run_command(argv, GENERATOR_SECONDS, cwd=work, stdin=subprocess.DEVNULL, stdout=fout, stderr=ferr)
             except subprocess.TimeoutExpired:
                 raise DataError("生成器 %s 运行超过 %d 秒" % (command.source, GENERATOR_SECONDS))
         if code != 0:
@@ -317,8 +317,8 @@ def answer_name(pdir, cases, name):
     return old[0] if old else stem + ".out"
 
 
-def make_answers(pdir, spec, source, names, output, tmp):
-    """生成全部答案到 output，返回 {输入文件名: 答案文件名}。"""
+def make_answers(pdir, spec, source, names, output, std):
+    """生成全部答案到 output，返回 {输入文件名: 答案文件名}。std 是正在编译的标程，交互题没有。"""
     cases = spec_cases(spec)
     answers = {name: answer_name(pdir, cases, name) for name in names}
     if resolve_judge(spec)["interactor"]:
@@ -329,7 +329,7 @@ def make_answers(pdir, spec, source, names, output, tmp):
                 raise DataError("交互题不能用标程直接生成答案，请让生成器同时写出 %s" % answer)
             shutil.copyfile(given, os.path.join(output, answer))
         return answers
-    std = Std(pdir, spec, tmp)
+    std = std.result()
     with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
         errors = list(pool.map(lambda n: std.answer(os.path.join(source, n), os.path.join(output, answers[n])), names))
     failed = ["  %s: %s" % pair for pair in zip(names, errors) if pair[1]]
@@ -369,14 +369,19 @@ def make_data(pdir, answers_only=False, dry_run=False, backup=True):
     """重造一道题的数据。失败时抛出 DataError，data/ 保持原样。"""
     pdir = os.path.abspath(pdir)
     spec = load_spec(pdir)
+    errors = limit_errors(spec)
+    if errors:
+        raise DataError("；".join(errors))
     interactive = resolve_judge(spec)["interactor"]
     if answers_only and interactive:
         raise DataError("交互题的答案由生成器写出，不能只重算答案")
     commands = [] if answers_only else find_commands(pdir, spec)
-    with tempfile.TemporaryDirectory(prefix="oiwb-data-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="oiwb-data-", ignore_cleanup_errors=True) as tmp, \
+            ThreadPoolExecutor(1) as background:
         validator_source = find_validator(pdir)
-        # testlib 编译较慢，与生成器同时进行。
+        # 校验程序与标程的编译较慢，与生成器同时进行。
         validator = Validator(validator_source, tmp) if validator_source else None
+        std = None if interactive else background.submit(Std, pdir, spec, tmp)
         source = os.path.join(pdir, "data") if answers_only else make_inputs(pdir, commands, tmp)
         names = input_files(source, ".")
         if not names:
@@ -389,7 +394,7 @@ def make_data(pdir, answers_only=False, dry_run=False, backup=True):
             print("[note] 没有校验程序 validator.cpp，没有检查输入是否合法")
         output = os.path.join(tmp, "output")
         os.makedirs(output)
-        answers = make_answers(pdir, spec, source, names, output, tmp)
+        answers = make_answers(pdir, spec, source, names, output, std)
         if not answers_only:
             for name in names:
                 shutil.move(os.path.join(source, name), os.path.join(output, name))

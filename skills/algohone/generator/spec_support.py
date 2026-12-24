@@ -23,8 +23,11 @@ compare 是没有 checker 时的比较方式：both（默认）忽略行末空�
     "judge.type": "special"                             等效 spj=true（配合 checker）
 """
 
+import contextlib
+import math
 import os
 import re
+import tempfile
 
 # 题目包的压缩级别。测试数据上比默认的 6 级快约三倍，体积只大约 2%。
 ZIP_LEVEL = 4
@@ -33,6 +36,63 @@ ZIP_LEVEL = 4
 DEFAULT_MEMORY = "256m"
 
 COMPARE_MODES = ("both", "trailing_spaces", "trailing_newlines", "strict")
+
+
+def _number(value, units, name, example):
+    """把带单位的正数换算成数值；units 是 {单位: 倍数}，没有单位的键是空字符串。"""
+    if not isinstance(value, bool):
+        match = re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)\s*([a-z]*)", str(value).strip().lower())
+        if match and match.group(2) in units:
+            number = float(match.group(1)) * units[match.group(2)]
+            if number > 0:
+                return max(1, math.floor(number + 1e-6))
+    raise ValueError("%s无法识别: %s（例如 %s）" % (name, value, example))
+
+
+def parse_time_ms(value):
+    """spec.json 的 time 换算成毫秒：1000ms、1.5s，没有单位时按毫秒。写错时抛出 ValueError。"""
+    return _number(value, {"": 1, "ms": 1, "s": 1000}, "时间限制", "1000ms")
+
+
+def parse_memory_mb(value):
+    """spec.json 的 memory 换算成 MB：256m、256MB、1g、262144k，没有单位时按 MB。写错时抛出 ValueError。"""
+    units = {"": 1}
+    for prefix, factor in (("k", 1 / 1024), ("m", 1), ("g", 1024)):
+        units.update({prefix: factor, prefix + "b": factor, prefix + "ib": factor})
+    return _number(value, units, "内存限制", "256m")
+
+
+def time_text(value):
+    """题面与说明中的时限：1 秒、250 ms。"""
+    ms = parse_time_ms(value)
+    return "%d ms" % ms if ms % 1000 else "%d 秒" % (ms // 1000)
+
+
+def memory_text(value):
+    return "%d MiB" % parse_memory_mb(value)
+
+
+def limit_errors(spec):
+    """时间、内存与栈限制的写法错误，都能识别时为空列表。"""
+    errors = []
+    for key, default, parse in (("time", "1000ms", parse_time_ms), ("memory", DEFAULT_MEMORY, parse_memory_mb),
+                                ("stackLimit", None, parse_memory_mb)):
+        try:
+            if key in spec or default:
+                parse(spec.get(key, default))
+        except ValueError as error:
+            errors.append("%s 的%s" % (key, error))
+    return errors
+
+
+@contextlib.contextmanager
+def replacing(path):
+    """给出一个临时路径，正常结束后换成 path。中途失败或被终止时，原来的文件保持不变。"""
+    folder, name = os.path.split(os.path.abspath(path))
+    with tempfile.TemporaryDirectory(prefix=".oiwb-", dir=folder, ignore_cleanup_errors=True) as staging:
+        partial = os.path.join(staging, name)
+        yield partial
+        os.replace(partial, path)
 
 
 def resolve_io(spec):
@@ -70,6 +130,12 @@ def resolve_judge(spec):
         "grader": judge.get("grader"),
         "compare": judge.get("compare") or "both",
     }
+
+
+def find_checker_source(pdir, name):
+    """checker 或 interactor 的源码，放在 data/ 或 checker/；找不到时返回 None。"""
+    paths = [os.path.join(pdir, folder, name) for folder in ("data", "checker")]
+    return next((path for path in paths if os.path.isfile(path)), None)
 
 
 def grader_path(pdir, judge):

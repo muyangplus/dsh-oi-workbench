@@ -54,11 +54,10 @@ def case_list(names):
     return ", ".join(stems)
 
 
-def verify_one(evaluator, solution):
-    """评测一份解法，返回写入报告的字典。"""
+def verify_one(evaluator, solution, program, error):
+    """评测一份编译好的解法，返回写入报告的字典。"""
     report = {"source": solution.source, "role": solution.role, "expect": list(solution.expect),
               "declared": solution.declared, "score": None, "maxMs": None, "cases": {}, "problems": [], "warnings": []}
-    program, error = evaluator.compile(solution.path(evaluator.pdir))
     if program is None:
         print(error.strip())
         report["problems"].append("编译失败")
@@ -126,9 +125,11 @@ def main():
     reports = []
     with tempfile.TemporaryDirectory(prefix="oiwb-verify-", ignore_cleanup_errors=True) as folder:
         evaluator = Evaluator(pdir, folder)
-        for index, solution in enumerate(solutions, 1):
+        # 编译可以同时进行；评测逐份进行，避免互相影响计时。
+        programs = evaluator.compile_all([solution.path(pdir) for solution in solutions])
+        for index, (solution, program) in enumerate(zip(solutions, programs), 1):
             print("[step %d/%d] %s（%s）" % (index, len(solutions), solution.source, ROLES[solution.role]), flush=True)
-            reports.append(verify_one(evaluator, solution))
+            reports.append(verify_one(evaluator, solution, *program))
             print_solution(reports[-1])
 
     failed = [report["source"] for report in reports if report["problems"]]

@@ -12,7 +12,8 @@ ci_quality.py —— CI 代码质量检查（仅 Python 标准库，无需 g++�
   3. build_package 的 config.yaml 映射（纯函数）：file IO 输出 filename；
      spj 输出 checker/testlib；subtasks 输出 subtasks；
   4. generator 打包器 --check 一个内置参考题（build_package / build_hoj_package）；
-  5. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档。
+  5. 示例题与参考题的题面符合题面规范；
+  6. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档。
 
 退出码 0 = 全绿。
 """
@@ -193,6 +194,15 @@ def docs_check():
     assert not problems, "\n  ".join([""] + problems)
 
 
+def example_style_check():
+    """示例题与参考题是题面的范本，必须通过出题时要求的题面检查。"""
+    for problem in [SKILL / "examples" / "demo", *sorted((SKILL / "reference").glob("*/*/"))]:
+        if (problem / "problem.md").is_file():
+            r = subprocess.run([sys.executable, str(GEN / "check_statement_style.py"), str(problem)],
+                               capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            assert r.returncode == 0, r.stdout + r.stderr
+
+
 def main():
     try:  # 参考题 data 不入库：任何检查前先确保现场重造（新鲜克隆/CI 无 data）
         import regenerate_reference
@@ -207,6 +217,7 @@ def main():
         ("config-mapping", config_mapping_check),
         ("generator-check", generator_check),
         ("reference-consistency", reference_consistency_check),
+        ("example-style", example_style_check),
         ("docs", docs_check),
     ]:
         check(name, fn)

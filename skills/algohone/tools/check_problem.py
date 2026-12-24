@@ -24,6 +24,7 @@ import sys
 from consistency import check_config, check_statement, check_text_format
 from check_solution import check_solution
 from check_state import reminders  # consistency 已把 generator/ 加入模块路径
+from spec_support import find_checker_source, limit_errors
 
 
 def check_utf8_no_bom(path):
@@ -56,6 +57,7 @@ def check_problem(pdir):
             issues.append("spec.json 的最外层应为对象")
             spec = {}
         if spec:
+            issues += limit_errors(spec)
             found, notes = check_config(pdir, spec)
             issues += found
             warns += notes + check_statement(pdir, spec)
@@ -64,8 +66,8 @@ def check_problem(pdir):
         if jtype in ("interactive", "communication") or judge.get("interactor"):
             if not judge.get("interactor"):
                 issues.append("交互题未指定 judge.interactor")
-            elif not has(os.path.join("data", judge["interactor"])):
-                issues.append("缺少 interactor: data/%s" % judge["interactor"])
+            elif not find_checker_source(pdir, judge["interactor"]):
+                issues.append("缺少 interactor: %s（应放在 data/ 或 checker/）" % judge["interactor"])
             if not has("data/grader.cpp"):
                 warns.append("交互题缺少 data/grader.cpp（LemonLime NOI 风格）")
             if not has("data/interact.h"):
@@ -73,8 +75,8 @@ def check_problem(pdir):
         if judge.get("spj") or judge.get("checker"):
             if not judge.get("checker"):
                 issues.append("SPJ 未指定 judge.checker")
-            elif not has(os.path.join("data", judge["checker"])):
-                issues.append("缺少 checker: data/%s" % judge["checker"])
+            elif not find_checker_source(pdir, judge["checker"]):
+                issues.append("缺少 checker: %s（应放在 data/ 或 checker/）" % judge["checker"])
 
     warns += check_text_format(pdir)
     for f in ("1.in", "1.out", "2.in", "2.out"):

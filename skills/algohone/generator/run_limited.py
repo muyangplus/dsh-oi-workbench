@@ -11,15 +11,14 @@ run_limited.py —— 运行一个程序，限制时间并测量峰值内存（l
 
 单独用一个小进程来启动被测程序：系统统计的峰值内存包含启动它的进程在那一刻的占用，
 直接从评测脚本启动时，脚本自己读入的数据会被算进去。
+
+每个测试点都要启动它一次，所以只用启动快的模块：subprocess、threading 与 json 会让每个测试点多花十几毫秒。
 """
 
-import json
 import os
 import resource
 import signal
-import subprocess
 import sys
-import threading
 import time
 
 
@@ -31,24 +30,36 @@ def main():
     except (ValueError, OSError):
         pass
     start = time.perf_counter()
-    child = subprocess.Popen(sys.argv[4:])
-    signal.signal(signal.SIGTERM, lambda *_: child.kill() or sys.exit(1))
-    expired = threading.Event()
+    # Python 自己忽略这两个信号，被测程序应当按系统缺省处理。
+    child = os.posix_spawnp(sys.argv[4], sys.argv[4:], os.environ, setsigdef=[signal.SIGPIPE, signal.SIGXFSZ])
+    expired = []
 
-    def expire():
-        expired.set()
-        os.kill(child.pid, signal.SIGKILL)
+    def kill():
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass        # 恰好在这时结束了
 
-    timer = threading.Timer(timeout, expire)
-    timer.start()
-    _, status, usage = os.wait4(child.pid, 0)
+    def stop(*_):
+        kill()
+        sys.exit(1)
+
+    def expire(*_):
+        expired.append(True)
+        kill()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, timeout)
+    _, status, usage = os.wait4(child, 0)
     elapsed = (time.perf_counter() - start) * 1000
-    timer.cancel()
+    signal.setitimer(signal.ITIMER_REAL, 0)
     code = -os.WTERMSIG(status) if os.WIFSIGNALED(status) else os.WEXITSTATUS(status)
     # macOS 以字节计，Linux 以 KiB 计。
     peak = usage.ru_maxrss / (1024.0 * 1024 if sys.platform == "darwin" else 1024.0)
     with open(report, "w", encoding="utf-8") as f:
-        json.dump({"returncode": code, "elapsed_ms": elapsed, "peak_mb": peak, "timeout": expired.is_set()}, f)
+        f.write('{"returncode": %d, "elapsed_ms": %r, "peak_mb": %r, "timeout": %s}' % (
+            code, elapsed, peak, "true" if expired else "false"))
 
 
 if __name__ == "__main__":
