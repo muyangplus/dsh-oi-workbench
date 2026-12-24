@@ -72,7 +72,7 @@ issue 是公开的，提交后所有人都能看到。请先检查文字、截�
    python tools/test_import.py
    ```
 
-   只改文档时，运行第一条就够了。改了 `src/` 时，还要运行 `npm install --no-package-lock` 与 `npm run check`，需要 Node.js 20 或更高版本。
+   只改文档时，运行第一条就够了。改了 `src/` 时，还要运行 `npm install --no-package-lock` 与 `npm run check`，需要 Node.js 22.18 或更高版本。
 
 4. 向 `dev` 提交 PR，写明改了什么、为什么改、怎样验证的，以及没有验证的部分。
 

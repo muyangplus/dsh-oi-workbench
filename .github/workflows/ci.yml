@@ -31,9 +31,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      # 构建工具 tsdown 要求 Node.js 22.18 或更高版本。
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install g++
         run: sudo apt-get update && sudo apt-get install -y g++
@@ -68,3 +69,17 @@ jobs:
             .claude-plugin/plugin.json gemini-extension.json; do
             grep -qF "$file" /tmp/npm-pack.txt || { echo "::error::npm 包中缺少 $file"; exit 1; }
           done
+
+  # 程序本身支持 Node.js 20，用已提交的 lib/ 确认，不需要构建。
+  node20:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: sudo apt-get update && sudo apt-get install -y g++
+      - run: node --test scripts/test_system.mjs scripts/test_publish.mjs scripts/test_update.mjs scripts/test_rename.mjs scripts/test_analysis.mjs scripts/test_git.mjs

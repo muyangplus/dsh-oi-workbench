@@ -12,7 +12,7 @@
 
 ## 准备
 
-需要 Node.js >= 20、Python 3 与支持 C++14 的 g++。
+需要 Node.js >= 22.18（构建工具的要求，运行程序只需 20）、Python 3 与支持 C++14 的 g++。
 
 ```bash
 npm install --no-package-lock

@@ -72,7 +72,7 @@ The maintainer sets version numbers at release time, so please do not change the
    python tools/test_import.py
    ```
 
-   If you changed only documentation, the first command is enough. If you changed `src/`, also run `npm install --no-package-lock` and `npm run check`, which need Node.js 20 or later.
+   If you changed only documentation, the first command is enough. If you changed `src/`, also run `npm install --no-package-lock` and `npm run check`, which need Node.js 22.18 or later.
 
 4. Open a pull request against `dev`. Describe what you changed, why, how you tested it, and what you did not test.
 
