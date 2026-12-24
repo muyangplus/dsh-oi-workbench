@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-problem_diff.py —— 比较本地题目与 OJ 上的题目（纯标准库），供 hydro-bridge 与 hoj-bridge 使用。
+problem_diff.py —— 比较本地题目与 OJ 上的题目（纯标准库），供 hydro-bridge、hoj-bridge 与 oj-bridge 使用。
 
 两边先整理成 Snapshot，再由 compare 给出差异。本地没有写的设置不参与比较，更新时也保持线上原样。
 """
@@ -15,6 +15,8 @@ import sys
 import time
 import zipfile
 
+from legacy import home_dir
+
 # 每处差异最多给出这么多行说明，完整内容在 OJ 与本地都能看到
 DETAIL_LINES = 40
 LINE_CHARS = 160
@@ -22,7 +24,7 @@ LINE_CHARS = 160
 TEXT_BYTES = 256 * 1024
 CHUNK = 1 << 20
 # Snapshot.texts 中属于评测设置的名称，其余是题面
-JUDGE_TEXTS = ("checker 或交互程序",)
+JUDGE_TEXTS = ("checker 或交互程序", "评测配置")
 
 
 class Snapshot:
@@ -221,12 +223,7 @@ def summary(result):
 
 
 def default_backup_dir():
-    home = os.environ.get("OIWB_HOME")
-    if not home:
-        user = os.path.expanduser("~")
-        legacy = [os.path.join(user, name) for name in (".dsh-oi-workbench", ".oi-workbench")]
-        home = next((path for path in legacy if os.path.isdir(path)), os.path.join(user, ".algohone"))
-    return os.path.join(home, "backups")
+    return os.path.join(home_dir(), "backups")
 
 
 def write_backup(folder, name, documents, files):

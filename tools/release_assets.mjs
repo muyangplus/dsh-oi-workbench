@@ -25,7 +25,7 @@ const { name, version: base } = JSON.parse(readFileSync(join(root, 'package.json
 const [target, version = base] = process.argv.slice(2)
 if (target === undefined) throw new Error('用法：node tools/release_assets.mjs <输出目录>')
 const out = resolve(target)
-const work = mkdtempSync(join(tmpdir(), 'oiwb-release-'))
+const work = mkdtempSync(join(tmpdir(), 'aho-release-'))
 const npm = (args, options = {}) => execFileSync('npm', args, { cwd: work, encoding: 'utf8', shell: process.platform === 'win32', ...options })
 
 async function published() {

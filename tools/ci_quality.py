@@ -14,7 +14,8 @@ ci_quality.py —— CI 代码质量检查（仅 Python 标准库，无需 g++�
   4. generator 打包器 --check 一个内置参考题（build_package / build_hoj_package）；
   5. 示例题与参考题的题面符合题面规范；
   6. 文档：相对链接与标题锚点有效，docs/ 中的文档已登记，使用者文档不链接仅供开发的文档，格式与用词符合文档规范；
-  7. 参考文档：docs/reference.md 没有遗漏命令、MCP 工具、环境变量与脚本。
+  7. 参考文档：docs/reference.md 没有遗漏命令、MCP 工具、环境变量与脚本；
+  8. 名称：旧名称只出现在认出旧数据的文件、更新日志与标明的测试行中。
 
 英文文档落后于中文时只显示提醒，见 tools/docs_en.py。
 
@@ -242,7 +243,7 @@ def reference_coverage_check():
     reference = (REPO / "docs" / "reference.md").read_text(encoding="utf-8")
     cli = (REPO / "lib" / "cli.js").read_text(encoding="utf-8")
     expected = {"algohone " + name for name in re.findall(r"^  algohone (\w+)", cli, re.M)}
-    expected |= set(re.findall(r"^  (OIWB_\w+) ", cli, re.M))
+    expected |= set(re.findall(r"^  (AHO_\w+) ", cli, re.M))
     expected |= set(re.findall(r"'(algohone_\w+)'", (REPO / "lib" / "mcp.js").read_text(encoding="utf-8")))
     assert len(expected) > 20, "没有从 lib/ 中读出命令与工具，请检查这里的写法"
     for folder in ("generator", "tools", "hydro-bridge", "hoj-bridge", "syncoj-bridge", "oj-bridge"):
@@ -253,6 +254,24 @@ def reference_coverage_check():
                 expected.add(script.name)
     missing = sorted(name for name in expected if not re.search(r"(?<![\w-])%s(?!\w)" % re.escape(name), reference))
     assert not missing, "docs/reference.md 没有写到: " + "、".join(missing)
+
+
+# 认出旧版本留下的内容，旧名称集中写在这里。
+LEGACY_FILES = {"src/api/legacy.ts", "skills/algohone/generator/legacy.py"}
+
+
+def legacy_name_check():
+    """旧名称 oiwb 不再用于变量、环境变量、目录等；测试中用来构造旧数据的行要写明“旧名称”。"""
+    listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"], capture_output=True, check=True).stdout.decode("utf-8")
+    found = []
+    for name in filter(None, listed.split("\0")):
+        path = REPO / name
+        if name in LEGACY_FILES or name.startswith(("lib/", "version-records/changelog/")) or not path.is_file():
+            continue
+        for number, line in enumerate(path.read_bytes().decode("utf-8", "ignore").splitlines(), 1):
+            if "旧名称" not in line and re.search("oiwb", line, re.I):  # 旧名称
+                found.append("%s:%d" % (name, number))
+    assert not found, "仍在使用旧名称: " + "、".join(found[:20])
 
 
 def example_style_check():
@@ -291,6 +310,7 @@ def main():
         ("example-style", example_style_check),
         ("docs", docs_check),
         ("reference-coverage", reference_coverage_check),
+        ("legacy-names", legacy_name_check),
     ]:
         check(name, fn)
     english_docs_notice()

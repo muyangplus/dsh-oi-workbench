@@ -11,7 +11,7 @@
  *
  * @module @muyangplus/algohone/client/api
  */
-import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PresetDetail, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PresetDetail, ScoreBook, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Stylesheet of the formulas in a rendered statement. */
 export declare const KATEX_STYLESHEET = "/algohone/api/katex/katex.css";
 /** Readable success/failure result; never throws. */
@@ -39,6 +39,8 @@ export declare function fetchPublishJob(): Promise<ApiResult<PublishJob | null>>
 export declare function fetchVerifyJobs(): Promise<ApiResult<readonly VerifyJob[]>>;
 /** Read the running or most recent analysis of one contest plan. */
 export declare function fetchAnalysis(id: string): Promise<ApiResult<AnalysisJob | null>>;
+/** Read the saved scores of all contests and the students they belong to. */
+export declare function fetchScores(): Promise<ApiResult<ScoreBook>>;
 /** Read what changed since the last saved version of each problem. */
 export declare function fetchGit(): Promise<ApiResult<GitState>>;
 /** Read the saved versions of one problem, newest first. */

@@ -1,6 +1,6 @@
 # Contests
 
-This page explains how to organize a contest: pick problems, build the deliverables, create the contest on a judge, and analyze the results.
+This page explains how to organize a contest: pick problems, build the deliverables, create the contest on a judge, analyze the results, and find weak topics across several contests.
 For `<skill-dir>`, see [Where the skill directory is](installation.md#where-the-skill-directory-is).
 
 Each contest corresponds to a **contest plan** in the panel. It records the order of problems, the text on the paper, and the [template preset](presets.md) used.
@@ -64,7 +64,7 @@ For continuous stories, story statements, and building a contest from a descript
 When you create a contest in the Contests (比赛) tab, problems not yet published from here are listed. After a dry run, you can publish them all at once, hidden from contestants.
 If one fails, publishing stops there. Those already published are not affected, and after fixing the issue you click again to publish only the rest.
 
-Once the problems are published, create the contest on the same page or run a script. Hydro and HOJ each have a script with the same name and options:
+Once the problems are published, create the contest on the same page or run a script. The scripts have the same name and options for every judge. Those for DOMjudge, QDUOJ, and UOJ are in `oj-bridge/` and also need `--oj`:
 
 ```bash
 # Do a dry run first, then remove --dry-run
@@ -75,15 +75,25 @@ python <skill-dir>/hydro-bridge/publish_contest.py \
 ```
 
 - If any problem cannot be found on the judge, the contest is not created.
-- Rule: Hydro supports `oi`, `ioi`, `acm`, and others. HOJ supports `oi` and `acm`. In the panel, the rule of the contest's [template preset](presets.md#template-presets) is selected by default.
+- Rule: see the table below. In the panel, the rule of the contest's [template preset](presets.md#template-presets) is selected by default.
 - Description: the panel fills in the preset's contest description (比赛说明), and the dry run shows the full text. In the script, use `--content`.
-- Start time: Hydro uses the time zone set in the account, and HOJ uses the time zone of the computer running the script.
-- A new HOJ contest is hidden from contestants, and you make it visible in the admin site after checking it. A new Hydro contest appears in the contest list.
+- Start time: Hydro uses the time zone set in the account, and the other judges use the time zone of the computer running the script.
 - HOJ makes problems added to a contest visible only in contests, so problems that were public can no longer be opened from the problem set. To make them public after the contest, change them in the admin site.
 - If adding problems fails halfway, the contest already created stays on the judge and the error message contains its ID. Add the missing problems on the website instead of retrying.
 
-For DOMjudge, QDUOJ, and UOJ, the panel only publishes problems, and contests must be created in the judge's admin site.
-SyncOJ calls a contest a session (场次). Create it in its admin site first, and then [publish the problems to it](publishing.md#publish-to-syncoj).
+| Judge | Rules | After creation |
+|---|---|---|
+| Hydro | `oi`, `ioi`, `acm`, and others | Appears in the contest list |
+| HOJ | `oi`, `acm` | Hidden from contestants. Make it visible in the admin site after checking it |
+| DOMjudge | `acm` | Teams see the contest from one hour before the start, and the problems from the start. It is open to all teams, with no scoreboard freeze |
+| QDUOJ | `oi`, `acm`, the same as the rule of the problems | Hidden from contestants. Make it visible in the admin site after checking it. Problems are copied into the contest, and later updates do not change the copies |
+| UOJ Community Edition | `oi`, `ioi` | Appears in the contest list, unrated. Contestants must register, and you start the final tests in the contest's admin page after it ends |
+
+- The DOMjudge contest ID is made of the contest plan ID and the start date, so creating the same contest twice for one day stops with an error.
+- UOJ sorts problems by ID. For another order, publish the problems in contest order. Titles are limited to 50 characters.
+- The description is only written to Hydro, HOJ, and QDUOJ.
+
+SyncOJ calls a contest a session (场次). Its access tokens can only list sessions and import problems, so create the session in its admin site first, and then [publish the problems to it](publishing.md#publish-to-syncoj).
 For adding contestants, managing teams, and more options, see [Manage contests and teams](publishing.md#manage-contests-and-teams).
 
 ## Post-contest analysis
@@ -99,7 +109,8 @@ The result shows the mean, median, standard deviation, score distribution, and d
 | SyncOJ | Not supported, access tokens cannot read results | CSV exported from the results (成绩) page, score per problem only |
 | Others | Not supported | CSV or xlsx in the format below |
 
-To read results directly, the credential needs permission to view results and all submissions. Reading has been tested only with mock services, not on a real Hydro or HOJ.
+To read results directly, the credential needs permission to view results and all submissions. In ACM contests, an accepted problem counts as full score and any other as 0.
+Reading has been verified on locally hosted Hydro 5.1.5 and HOJ (April 2024 version) with test scores written into the database, not on production sites.
 
 Format of the score sheet:
 
@@ -121,4 +132,46 @@ python <skill-dir>/generator/analyze_contest.py results.json --problems apple pe
 
 - Discrimination is the correlation between the score on this problem and the total score on the others. The closer to 1, the better the problem separates contestants of different strength.
 - Contestants who submitted nothing are not counted. With fewer than 10 participants, only statistics are given, without judging difficulty.
-- Neither the fetched `results.json` nor the results saved by the panel contain contestants' names or accounts.
+- By default, neither the fetched `results.json` nor the results saved by the panel contain contestants' names or usernames. To compare several contests, see the next section.
+
+## Multi-contest analysis
+
+Put several of your own contests side by side, find the topics with low scores, and build the next contest around them.
+
+### Save individual scores
+
+Multi-contest analysis needs each student's scores. They are not saved by default, so you have to turn this on:
+
+1. In the Contests (比赛) tab, select a finished contest and check "Also save individual scores for multi-contest analysis" (同时保存每个人的成绩，用于多场分析) under Post-contest analysis (赛后分析).
+2. For a score sheet, choose which judge connection the usernames come from (用户名来自). The username column is detected automatically. If it is not found, enter its name.
+3. Click Start analysis (开始分析), and repeat for the other contests.
+
+Contests analyzed earlier have no individual scores and need to be analyzed again.
+
+### Find weak topics
+
+Switch to Multi-contest analysis (多场分析) at the top left of the Contests tab, and check the contests to include on the left.
+
+- The topic table (各知识点的得分率) shows the score rate and problem difficulty of each topic group per contest. Click a group to expand its topics. The score rate is the score divided by the full score, averaged.
+- A problem without a submission counts as 0 if the student took part in the contest. Contests a student missed entirely are not counted.
+- Groups with a total below 40% and at least 2 problems are listed as weak. Those with fewer than 3 problems are marked as having too few problems to be reliable (题少，仅供参考).
+- Click "Build a contest from the selected weak topics" (按选中的薄弱点组卷) to open a new contest with topics, difficulty, and number of problems filled in. Continue with [Pick problems by criteria](#pick-problems-by-criteria).
+- With a group expanded, the score rates of each student appear below. "Change relative to everyone" (相对全体的变化) compares the first two and the last two contests that tested the group, and shows by how many percentage points the student's gap to the average moved. It needs at least 4 such contests, all attended.
+- You can view a single student. When sharing your screen, check Hide names (隐藏姓名) to show students as 学生 1, 学生 2, and so on.
+
+Problems need topics and a difficulty in `spec.json`. Problems without topics are left out of the topic table. Score rates depend on difficulty, so read both when comparing contests.
+
+### Match usernames across judges
+
+A student may have different usernames on different judges. Click Scores and name table (成绩与对照表):
+
+- Equal usernames or names are listed as possibly the same person. You decide whether they are (是同一人) or not (不是). Nothing is merged automatically.
+- You can edit a name or replace it with a code, merge two usernames into one student, or split them.
+- You can import and export CSV. The first column is `姓名` (name), and the other columns are named after the judge connections and hold usernames. Separate several usernames in one cell with `|`.
+
+### Where the data is stored
+
+- Usernames, names, and scores are stored only in `~/.algohone/scores/` on this computer. They are not written to problem directories, so they do not end up in git or problem packages. Only the current user can read the files.
+- The tools available to agents do not provide this data.
+- Deleting a contest plan also deletes its scores. Under Scores and name table, you can delete the scores of one contest or everything.
+- Exported CSV files contain names. Keep them safe.

@@ -103,8 +103,11 @@ export interface ProblemEntry {
     /** Where it was published from this machine. */
     readonly publications: readonly ProblemPublication[];
 }
-/** Outcome of the last verification; `stale` when a file it used has changed since. */
-export type VerifiedState = 'none' | 'ok' | 'failed' | 'stale';
+/**
+ * Outcome of the last verification; `stale` when a file it used has changed since, `pending` when nothing failed
+ * but some cases must be judged again because the computer was busy.
+ */
+export type VerifiedState = 'none' | 'ok' | 'failed' | 'stale' | 'pending';
 /** One OJ connection a problem was published to. */
 export interface ProblemPublication {
     readonly profileId: string;
@@ -121,7 +124,7 @@ export interface ProblemPublication {
 export type OjKind = 'hydro' | 'hoj' | 'syncoj' | 'domjudge' | 'qduoj' | 'uoj';
 /** Display name of each OJ kind. */
 export declare const OJ_LABELS: Readonly<Record<OjKind, string>>;
-/** OJs where the workbench publishes and overwrites single problems, without comparing them, creating contests or reading scores. */
+/** OJs that share the scripts in `oj-bridge/`: they only take a user name and a password, and the workbench does not read their scores. */
 export type BasicOjKind = 'domjudge' | 'qduoj' | 'uoj';
 /** Whether an OJ is one of {@link BasicOjKind}. */
 export declare function isBasicOj(kind: OjKind): kind is BasicOjKind;
@@ -189,8 +192,16 @@ export interface VerifiedSolution {
     readonly kind?: SolutionKind | null;
     /** Why a `close` solution may still get full marks. */
     readonly keep?: string | null;
-    /** `null` when it did not compile. */
+    /** `null` when it did not compile. The lowest possible score while cases are pending or skipped. */
     readonly score: number | null;
+    /** The highest possible score. This and the next three are missing in results saved before 0.7.0. */
+    readonly scoreMax?: number | null;
+    /** Cases that may only have timed out because the computer was busy. */
+    readonly pending?: readonly string[];
+    /** Cases left out because they could not change the conclusion. */
+    readonly skipped?: readonly string[];
+    /** False while the conclusion depends on the pending cases. */
+    readonly settled?: boolean;
     /** Longest measured time; `null` when a case was stopped at the limit. */
     readonly maxMs: number | null;
     /** Time limit of its language, and how many times the limit of C++ that is. Missing in results saved before 0.6.4. */
@@ -202,6 +213,9 @@ export interface VerifiedSolution {
         readonly verdict: Verdict;
         readonly ms: number | null;
         readonly detail: string;
+        /** Judged again this many times because `firstMs` was only slightly over the limit. */
+        readonly retests?: number;
+        readonly firstMs?: number;
     }>>;
     /** Where the result differs from the expectation; empty when it matches. */
     readonly problems: readonly string[];
@@ -223,6 +237,8 @@ export interface OverscoredSolution {
 /** Output of `verify_solutions.py --json`. The optional fields are missing in results saved before 0.6.4. */
 export interface VerifyReport {
     readonly ok: boolean;
+    /** `pending` when nothing failed but some solutions must be judged again. Missing in results saved before 0.7.0. */
+    readonly status?: 'ok' | 'failed' | 'pending';
     /** Time limit of C and C++, in milliseconds. */
     readonly timeMs: number;
     /** What C++ solutions were compiled with. */
@@ -517,6 +533,59 @@ export interface AnalysisJob {
         readonly report: ContestAnalysis;
     };
 }
+/** User name of a contestant on one OJ. */
+export interface ScoreAccount {
+    /** Id of the OJ connection, or `table` for score tables that belong to none. */
+    readonly source: string;
+    readonly account: string;
+}
+/** One student: the accounts that belong together, and the name to show. */
+export interface ScorePerson {
+    readonly id: string;
+    readonly name: string;
+    readonly accounts: readonly ScoreAccount[];
+    /** Whether the user named the student or put accounts together; the others are made from one account each. */
+    readonly saved: boolean;
+}
+/** Saved scores of every contestant of one contest plan. */
+export interface ScoreContest {
+    /** Id of the contest plan. */
+    readonly id: string;
+    readonly title: string;
+    readonly source: string;
+    /** Local date, `YYYY-MM-DD`; contests are shown in this order. */
+    readonly date: string;
+    readonly problems: readonly {
+        /** {@link ProblemEntry.name} when the scores were saved. */
+        readonly name: string;
+        readonly difficulty?: number;
+        /** Knowledge points by their current names. */
+        readonly topics: readonly string[];
+    }[];
+    /** `rates` follows `problems`, each from 0 to 1; `null` has no score yet. Contestants who submitted nothing are left out. */
+    readonly rows: readonly {
+        readonly person: string;
+        readonly rates: readonly (number | null)[];
+    }[];
+}
+/** Everything the analysis of several contests needs. It names students, so it is not offered to agents. */
+export interface ScoreBook {
+    /** Oldest first. */
+    readonly contests: readonly ScoreContest[];
+    readonly people: readonly ScorePerson[];
+    readonly sources: readonly {
+        readonly id: string;
+        readonly label: string;
+    }[];
+    /** Pairs of {@link ScorePerson.id} that look like one student. */
+    readonly suggestions: readonly {
+        readonly ids: readonly [string, string];
+        readonly reason: string;
+    }[];
+    /** Group of each knowledge point. */
+    readonly groups: Readonly<Record<string, string>>;
+    readonly levels: readonly DifficultyLevel[];
+}
 /** AI coding agents the system can be connected to besides DeepSeek Harness. */
 export type AgentId = 'claude' | 'codex' | 'cursor' | 'gemini' | 'copilot' | 'opencode';
 /** Install for every project of the user, or only for the workbench root. */
@@ -544,6 +613,14 @@ export interface EnvironmentEntry {
 export interface ReleaseNote {
     readonly version: string;
     readonly text: string;
+}
+/** Judging again when a test case is only slightly over the time limit. */
+export interface RetestSettings {
+    readonly enabled: boolean;
+    /** Judged again at most this many times. */
+    readonly times: number;
+    /** Only when the time is over the limit by at most this percentage. */
+    readonly percent: number;
 }
 /** User settings of the self-update. */
 export interface UpdateSettings {
@@ -702,6 +779,8 @@ export interface WorkbenchState {
     /** Credential availability by the names the OJ profiles refer to. */
     readonly credentials: Readonly<Record<string, CredentialStatus>>;
     readonly contests: readonly ContestEntry[];
+    /** Ids of the contests with saved scores of every contestant. */
+    readonly scored: readonly string[];
     readonly presets: {
         /** Id of the preset in use. */
         readonly current: string;
@@ -710,6 +789,7 @@ export interface WorkbenchState {
     readonly host: PanelHost;
     readonly environments: readonly EnvironmentEntry[];
     readonly update: UpdateState;
+    readonly retest: RetestSettings;
 }
 /** One changed file; `path` is relative to the problem directory in {@link GitProblem}. */
 export interface GitChange {
@@ -807,6 +887,11 @@ export type WorkbenchAction = {
  | {
     readonly kind: 'verify';
     readonly dir: string;
+}
+/** For this computer, not for one problem. */
+ | {
+    readonly kind: 'retest-save';
+    readonly settings: Partial<RetestSettings>;
 }
 /** Check every input with the validator of the problem. */
  | {
@@ -941,17 +1026,15 @@ export type WorkbenchAction = {
     readonly pid?: string;
     /** Create the problem hidden/private; anything but `false` counts as true. */
     readonly hidden?: boolean;
-    /** Replace the problem with this id instead of creating one; only for {@link BasicOjKind}. Its dry run signs in to name the problem. */
-    readonly overwrite?: boolean;
     /** Only show the plan; anything but `false` counts as true. */
     readonly dryRun?: boolean;
 }
-/** Fetch a published Hydro or HOJ problem and compare it with the local one; changes nothing. */
+/** Fetch a published problem (not on SyncOJ) and compare it with the local one; changes nothing. */
  | {
     readonly kind: 'oj-compare';
     readonly dir: string;
     readonly profileId: string;
-    /** Overrides the problem id of `spec.json`. */
+    /** Overrides the problem id of `spec.json`; required for UOJ, which assigns its own. */
     readonly pid?: string;
 }
 /** Overwrite a published problem with the local one, after `oj-compare`. */
@@ -1020,7 +1103,7 @@ export type WorkbenchAction = {
     readonly start: string;
     readonly durationHours: number;
     readonly rule: ContestRule;
-    /** Problem ids on the OJ in contest order; empty uses the `pid` of each `spec.json`. */
+    /** Problem ids on the OJ in contest order; empty uses the ids they were published with, then the `pid` of each `spec.json`. */
     readonly pids?: readonly string[];
     /** Only `false` contacts the OJ. */
     readonly dryRun?: boolean;
@@ -1037,6 +1120,46 @@ export type WorkbenchAction = {
     readonly profileId?: string;
     /** Address or id of the contest on the OJ. */
     readonly contest?: string;
+    /** Also save the scores of every contestant for the analysis of several contests; absent saves no personal data. */
+    readonly keep?: {
+        /** Whose user names a score table holds: id of an OJ connection, or `table`. */
+        readonly source?: string;
+        /** Column of the user name in a score table; found by its name when absent. */
+        readonly account?: string;
+    };
+}
+/** Delete the saved scores of one contest, or without `id` all of them and every student. */
+ | {
+    readonly kind: 'scores-delete';
+    readonly id?: string;
+} | {
+    readonly kind: 'scores-date';
+    readonly id: string; /** `YYYY-MM-DD`. */
+    readonly date: string;
+} | {
+    readonly kind: 'people-rename';
+    readonly id: string;
+    readonly name: string;
+}
+/** Two entries are one student. */
+ | {
+    readonly kind: 'people-merge';
+    readonly ids: readonly [string, string];
+}
+/** Stop suggesting that two entries are one student. */
+ | {
+    readonly kind: 'people-distinct';
+    readonly ids: readonly [string, string];
+}
+/** Every account of a student becomes an entry of its own again. */
+ | {
+    readonly kind: 'people-split';
+    readonly id: string;
+}
+/** CSV with a name column and one column of user names for each source. */
+ | {
+    readonly kind: 'people-import';
+    readonly text: string;
 } | {
     readonly kind: 'env-install';
     readonly agent: AgentId;
@@ -1102,6 +1225,8 @@ export interface ActionOutcome {
     readonly review?: ReviewState;
     /** Answer of `oj-compare`. */
     readonly comparison?: OjComparison;
+    /** Answer of the `scores-` and `people-` actions. */
+    readonly scores?: ScoreBook;
     /** Answer of `git-push` without `accept`. */
     readonly push?: GitPushPlan;
 }

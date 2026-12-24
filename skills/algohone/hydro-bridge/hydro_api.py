@@ -101,7 +101,7 @@ class HydroClient:
 
     def _multipart(self, method, path, fields, file_field, file_path, filename=None):
         """multipart/form-data 上传。file_field: 表单字段名（Hydro 用 'file'）。"""
-        boundary = "----oiwb" + uuid.uuid4().hex
+        boundary = "----aho" + uuid.uuid4().hex
         parts = []
         for k, v in (fields or {}).items():
             parts.append(

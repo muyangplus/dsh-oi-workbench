@@ -1,5 +1,11 @@
 # AlgoHone
 
+[![npm](https://img.shields.io/npm/v/%40muyangplus%2Falgohone)](https://www.npmjs.com/package/@muyangplus/algohone)
+[![GitHub Release](https://img.shields.io/github/v/release/muyangplus/algohone)](https://github.com/muyangplus/algohone/releases)
+[![CI](https://github.com/muyangplus/algohone/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/muyangplus/algohone/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/muyangplus/algohone)](https://github.com/muyangplus/algohone/blob/main/LICENSE)
+[![GitHub Stars](https://img.shields.io/github/stars/muyangplus/algohone)](https://github.com/muyangplus/algohone/stargazers)
+
 [简体中文](../../README.md) | **English**
 
 AlgoHone (算砚) is a workbench for competitive programming problem setters. It helps you and an AI agent
@@ -9,8 +15,8 @@ take a problem all the way from choosing a topic to publishing it on a judge.
 - **Verify**: judge locally, stress test, validate the data, and use wrong solutions to measure how strong the data is. testlib checkers and interactive problems are supported.
 - **Import**: turn an existing Hydro, HOJ, or Polygon package into a problem directory that you can edit, judge, and package again.
 - **Package**: build packages for Hydro, HOJ, SyncOJ, HUSTOJ, QDUOJ, Luogu, UOJ, DOMjudge, and DMOJ.
-- **Publish**: publish problems to your own Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, or UOJ. Problems on Hydro and HOJ can also be compared with your local copy and updated.
-- **Run contests**: pick problems by difficulty and topic, generate the contest PDF, sample archives, and Lemon data, create the contest on Hydro or HOJ, and analyze the results afterwards.
+- **Publish**: publish problems to your own Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, or UOJ. On all of them except SyncOJ, you can also compare and update published problems and create contests.
+- **Run contests**: pick problems by difficulty and topic, generate the contest PDF, sample archives, and Lemon data, create the contest on Hydro or HOJ, and analyze one or more contests to build the next one around weak topics.
 - **Manage**: keep your problem-setting habits in template presets, and save versions of each problem with git.
 
 It works with DeepSeek Harness, Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, and OpenCode.
@@ -64,13 +70,14 @@ To learn the workflow first, follow the [tutorial](getting-started.md) with the 
 | [Authoring guide](authoring.md) | Asking an agent to set problems, the problem directory, importing problems, and a custom knowledge base |
 | [Checking and judging](checking.md) | Checks, judging, validation, stress testing, verification, problem review, and duplicate search |
 | [Template presets and topics](presets.md) | Scoring, code and statement templates, authoring requirements, topics, and difficulty |
-| [Contests](contests.md) | Picking problems, the contest PDF and packages, creating a contest, and analyzing results |
+| [Contests](contests.md) | Picking problems, the contest PDF and packages, creating a contest, analyzing results, and comparing several contests |
 | [Packaging and publishing](publishing.md) | What is supported on nine judges, and how to publish, compare, and update problems |
 | [Management panel](panel.md) | The nine tabs, the compact panels inside agents, and security limits |
 | [Command and tool reference](reference.md) | The `algohone` command, MCP tools, environment variables, data locations, and scripts |
 | [`spec.json` fields](spec.md) | All common fields of the problem configuration file |
 | [Glossary](glossary.md) | Names used throughout the documentation and the panel |
 | [FAQ](faq.md) | Common errors in installation, judging, packaging, and publishing |
+| [Feedback and contributing](contributing.md) | Reporting bugs, suggesting features, and contributing changes |
 
 The Chinese documentation is the primary version. If the two differ, follow the Chinese one.
 The following are available only in Chinese:
@@ -89,12 +96,17 @@ The following are available only in Chinese:
 
 - Publishing, comparing, updating, and creating contests on Hydro and HOJ have been verified only on locally hosted instances, not on production sites.
 - Publishing to SyncOJ from the panel uses an access token and requires a SyncOJ version later than 0.6.0. With earlier versions, import the package in its admin site.
-- Problems can be published and overwritten on DOMjudge, QDUOJ, and UOJ Community Edition from the panel, but contests cannot be created and results cannot be read. This too was verified only on locally hosted instances.
+- On DOMjudge, QDUOJ, and UOJ Community Edition, the panel can publish, compare, and update problems and create contests, but cannot read results. This too was verified only on locally hosted instances.
 - For HUSTOJ, Luogu, and DMOJ, only packages are generated and you import them yourself. HUSTOJ and Luogu packages have not been tested on a real instance.
 - Cursor, Windows, and macOS have not been tested.
 
 The versions verified for each judge are listed in [What has been verified](publishing.md#what-has-been-verified).
 Before publishing to a production site for the first time, try it with a problem hidden from contestants and check the result on the website.
+
+## Feedback and contributing
+
+To report a problem or suggest a feature, [open an issue](https://github.com/muyangplus/algohone/issues/new/choose).
+For what to include and how to contribute changes, see [Feedback and contributing](contributing.md).
 
 ## License
 

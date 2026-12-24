@@ -494,7 +494,7 @@ def main():
         os.makedirs(args.workdir, exist_ok=True)
         compile_pdf("\n\n".join(doc), os.path.abspath(args.workdir), out_path)
     else:
-        with tempfile.TemporaryDirectory(prefix="oiwb-pdf-", ignore_cleanup_errors=True) as tmp:
+        with tempfile.TemporaryDirectory(prefix="aho-pdf-", ignore_cleanup_errors=True) as tmp:
             compile_pdf("\n\n".join(doc), tmp, out_path)
     print("[ok] PDF: %s" % out_path)
 

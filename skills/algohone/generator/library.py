@@ -12,6 +12,7 @@ library.py —— 在题库中查找题目，并找出英文名相同的题目�
 import json
 import os
 
+from legacy import setting
 from spec_support import resolve_io
 
 # 从题库根目录往下最多找几层，与管理面板一致。
@@ -19,11 +20,11 @@ MAX_DEPTH = 4
 
 
 def library_root(paths, given=None):
-    """题库根目录：given、OIWB_ROOT、包含 paths 的当前目录，最后是 paths 共同的上级目录。
+    """题库根目录：given、AHO_ROOT、包含 paths 的当前目录，最后是 paths 共同的上级目录。
 
     当前目录是主目录或磁盘根目录时不用它，那里可能很大。
     """
-    given = given or os.environ.get("OIWB_ROOT")
+    given = given or setting("AHO_ROOT")
     if given:
         return os.path.abspath(given)
     here, paths = os.path.realpath(os.getcwd()), [os.path.realpath(path) for path in paths]

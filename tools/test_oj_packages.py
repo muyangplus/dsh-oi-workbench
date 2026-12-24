@@ -25,6 +25,8 @@ from pathlib import Path
 GEN = Path(__file__).resolve().parent.parent / "skills" / "algohone" / "generator"
 DEMO = GEN.parent / "examples" / "demo"
 sys.path.insert(0, str(GEN))
+# 其他检查可能同时运行，除了专门的测试，不让机器正忙影响结论。
+os.environ["AHO_IGNORE_BUSY"] = "1"
 
 import answer_bound  # noqa: E402
 import benchmark  # noqa: E402
@@ -41,6 +43,8 @@ import spec_support  # noqa: E402
 import statement_parts  # noqa: E402
 import stress_test  # noqa: E402
 import verify_oj_package  # noqa: E402
+import verify_solutions  # noqa: E402
+import solutions  # noqa: E402
 import yaml_lite  # noqa: E402
 
 STATEMENT = """# 求和
@@ -500,7 +504,7 @@ class PackageTest(unittest.TestCase):
             path.write_text(code + "\n", encoding="utf-8")
             program = stress_test.Program(str(path), str(self.root), "source", 256)
             results = []
-            for env in ({}, {"OIWB_NATIVE": "0"}):
+            for env in ({}, {"AHO_NATIVE": "0"}):
                 with unittest.mock.patch.dict(os.environ, env):
                     program.hosts = runner.PythonHosts(str(path))
                     self.assertEqual(program.hosts.pool is None, bool(env))
@@ -551,7 +555,7 @@ class PackageTest(unittest.TestCase):
 
     def run_tool(self, name, *args):
         run = subprocess.run([sys.executable, str(GEN / name), *map(str, args)], capture_output=True, text=True, encoding="utf-8",
-                             env={**os.environ, "PYTHONIOENCODING": "utf-8", "OIWB_SOLUTION_PYTHON": sys.executable})
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8", "AHO_SOLUTION_PYTHON": sys.executable})
         return run.returncode, run.stdout + run.stderr
 
     def test_std_in_every_language(self):
@@ -561,7 +565,7 @@ class PackageTest(unittest.TestCase):
                     self.skipTest("没有安装 %s" % self.TOOLS[suffix])
                 pdir = self.only_std(suffix)
                 for native in ("1", "0"):
-                    with unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+                    with unittest.mock.patch.dict(os.environ, AHO_NATIVE=native):
                         code, out = self.run_tool("local_judge.py", pdir)
                     self.assertEqual((code, "[result] 100/100" in out), (0, True), out)
                 generator = pdir / "generator"
@@ -569,7 +573,7 @@ class PackageTest(unittest.TestCase):
                 (generator / "gen_small.py").write_text("import sys\nprint(int(sys.argv[1]) % 5, 1)\n")
                 (pdir / "brute.py").write_text(self.SUMS[".py"])
                 for native in ("1", "0"):
-                    with unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+                    with unittest.mock.patch.dict(os.environ, AHO_NATIVE=native):
                         code, out = self.run_tool("stress_test.py", pdir, "--rounds", "3")
                     self.assertEqual((code, "没有找到反例" in out), (0, True), out)
                 (generator / "gen.py").write_text("import sys\nfor i in range(1, 5):\n    open('%s/%d.in' % (sys.argv[1], i), 'w').write('%d 1\\n' % i)\n")
@@ -581,7 +585,7 @@ class PackageTest(unittest.TestCase):
         greedy = "class A { static long[][] all = new long[4096][];\n" \
                  "  public static void main(String[] x) { for (int i = 0; i < 4096; i++) all[i] = new long[1 << 17]; } }\n"
         for native in ("1", "0"):
-            with unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+            with unittest.mock.patch.dict(os.environ, AHO_NATIVE=native):
                 out, report = self.verify({"wrong_mem.java": greedy, "wrong_crash.java": "class B { public static void main(String[] x) { throw new RuntimeException(); } }\n"},
                                           code=1, count=1, time="5000ms", memory="64m")
             self.assertEqual([[case["verdict"] for case in s["cases"].values()] for s in report["solutions"]], [["AC"], ["RE"], ["MLE"]], out)
@@ -625,7 +629,7 @@ class PackageTest(unittest.TestCase):
         std = {"std/std.cpp": "#include <iostream>\nint main() { int a, b; std::cin >> a >> b; std::cout << a + b; }\n"}
         for factors, verdict, limit in (({}, "AC", 1000), ({"timeFactors": {"java": 3}}, "AC", 1000), ({"timeFactors": {"python": 1}}, "TLE", 500)):
             for native in ("1", "0"):
-                with self.subTest(factors=factors, native=native), unittest.mock.patch.dict(os.environ, OIWB_NATIVE=native):
+                with self.subTest(factors=factors, native=native), unittest.mock.patch.dict(os.environ, AHO_NATIVE=native):
                     pdir = self.problem(count=1, files={**std, "brute.py": self.SLEEPY}, **{"time": "500ms", **factors})
                     self.run_tool("verify_solutions.py", pdir, "--no-stress", "--json", self.root / "report.json")
                     report = json.loads((self.root / "report.json").read_text(encoding="utf-8"))
@@ -769,21 +773,125 @@ class PackageTest(unittest.TestCase):
         self.assertIn("生成器", report["overscored"][0]["stress"]["message"])
         self.assertIn("暴力得了满分", self.verify({"brute.cpp": right})[0])
 
+    def test_verify_stops_early_and_continues_after_a_busy_run(self):
+        """一份解法在各种速度下的结论。times 是空闲时各测试点的用时，WA 与 RE 直接写结果；时限 1000ms，共 10 个测试点。"""
+        class Fake:
+            def __init__(self, times):
+                self.pairs, self.times, self.ran, self.load = [("%d.in" % i, "") for i in range(1, len(times) + 1)], times, [], 1
+                self.retest_rule = {"enabled": True, "times": 10, "percent": 10}
+
+            time_of, factor_of = lambda self, _: 1000, lambda self, _: 1
+            total = lambda self, verdicts: (10 * sum(verdict == "AC" for verdict in verdicts.values()), [])
+            measure = lambda self: self.speed
+            barely_late, retest = local_judge.Evaluator.barely_late, local_judge.Evaluator.retest
+
+            def run(self, _, names, relax, exact=True):
+                limit = 1000 * relax
+                for name in names:
+                    self.ran.append(name)
+                    time = self.times[int(name[:-3]) - 1]
+                    if isinstance(time, list):          # 依次给出每一次运行的用时，最后一个重复使用
+                        time = time.pop(0) if len(time) > 1 else time[0]
+                    verdict, ms = (time, 1) if isinstance(time, str) else ("AC", time * self.load)
+                    stop = limit * 1.5 + 500 if exact else limit + 50
+                    case = local_judge.CaseResult(name, "TLE" if ms > limit else verdict, "", None if ms > stop else ms)
+                    case.at_least_ms = min(ms, stop)
+                    yield case
+
+        idle, busy, slow = benchmark.Sample(75.0), benchmark.Sample(150.0, 2.0, "忙"), benchmark.Sample(150.0, 2.0)
+
+        def verify(role, times, first=idle, load=1, full=False, retest=True, **entry):
+            machine = Fake(times)
+            machine.retest_rule["enabled"] = retest
+            self.machine = machine
+            run = verify_solutions.Verification(machine, solutions.Solution("a.cpp", role, **entry), full)
+
+            def go(speed, load):
+                machine.speed, machine.load, machine.ran = speed, load, []
+                run.run(None, speed)
+                report = self.report = run.report
+                return ("failed" if report["problems"] else "ok" if report["settled"] else "pending", solutions.score_text(report), len(machine.ran), len(run.todo()))
+
+            return go(first, load), go
+
+        with unittest.mock.patch.dict(os.environ, {"AHO_IGNORE_BUSY": "0"}):
+            late = [10] * 5 + [9000] * 5
+            wrong = {"kind": "slow", "expect": ["TLE"]}
+            self.assertEqual(verify("wrong", late, **wrong)[0], ("ok", "不超过 70 分", 8, 0), "三个超时后得分不会超过 75")
+            self.assertEqual(verify("wrong", late, full=True, **wrong)[0], ("ok", "50 分", 10, 0))
+            self.assertEqual(verify("wrong", late, score=[40, 60], **wrong)[0], ("ok", "不超过 60 分", 9, 0), "写了预期得分时按它判断")
+            self.assertEqual(verify("wrong", ["WA"] * 10, kind="idea", expect=["WA"])[0], ("ok", "0 分", 10, 0), "没有超时就全部运行")
+            self.assertEqual(verify("brute", late)[0], ("ok", "50 分", 10, 0), "暴力要全部运行，才能发现答错")
+            self.assertEqual(verify("wrong", [10] * 8 + [9000] * 2, **wrong)[0], ("failed", "80 分", 10, 0))
+            self.assertEqual(verify("wrong", [10] * 8 + ["RE", 9000], **wrong)[0][0], "failed")
+
+            # 机器正忙：不确定的超时只在影响结论时复测，复测只运行这些测试点。
+            first, go = verify("std", [600] * 2 + [10] * 8, busy, 2)
+            self.assertEqual(first, ("pending", "80 到 100 分", 10, 2))
+            self.assertEqual(go(busy, 2), ("pending", "80 到 100 分", 2, 2))
+            self.assertEqual(go(idle, 1), ("ok", "100 分", 2, 0))
+            self.assertEqual(verify("std", [9000] + [10] * 9, busy, 2)[1](idle, 1), ("failed", "90 分", 1, 0))
+            self.assertEqual(verify("std", [400] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 1), "对错已定，只重测用时")
+            self.assertEqual(verify("std", [100] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 0), "忙时也很快，不必重测")
+            self.assertEqual(verify("brute", late, busy, 2)[0], ("ok", "50 到 100 分", 10, 0), "暴力能否超时都符合预期")
+            self.assertEqual(verify("wrong", ["WA"] * 10, busy, 2, kind="idea", expect=["WA"])[0], ("ok", "0 分", 10, 0))
+            first, go = verify("wrong", late, busy, 2, **wrong)
+            self.assertEqual((first, go(idle, 1)), (("pending", "50 到 100 分", 10, 5), ("ok", "50 到 70 分", 3, 0)))
+            # 稳定地慢：按慢的倍数放宽，不必等到空闲。
+            self.assertEqual(verify("std", [600] * 2 + [10] * 8, slow, 2)[0], ("ok", "100 分", 10, 0))
+            self.assertEqual(verify("std", [1200] + [10] * 9, slow, 2)[0], ("failed", "90 分", 10, 0))
+
+            # 超时一点点：能决定是否符合预期时才重测。
+            rest = [10] * 9
+            self.assertEqual(verify("std", [[1050, 1020, 990]] + rest)[0], ("ok", "100 分", 12, 0))
+            self.assertEqual(self.report["cases"]["1.in"]["retests"], 2)
+            self.assertIn("压线通过：1（第 2 次）", self.report["warnings"][0])
+            self.assertEqual(verify("std", [1050] + rest)[0], ("failed", "90 分", 20, 0), "重测 10 次都超时")
+            self.assertIn("重测 10 次仍然超时：1", self.report["warnings"][0])
+            self.assertEqual(verify("std", [1050, 1060] + rest)[0][2], 21, "有一个没有救回来，其他的不必再测")
+            self.assertEqual(verify("std", [1101] + rest)[0], ("failed", "90 分", 10, 0), "超得多的不重测")
+            self.assertEqual(verify("std", [[1050, 990]] + rest, retest=False)[0], ("failed", "90 分", 10, 0), "关闭开关")
+            self.assertEqual(verify("std", [[1050, 990], 9000] + rest)[0][2], 11, "另有测试点超时很多，重测也没有用")
+            self.assertEqual(verify("std", [[1050, 1040, "WA"]] + rest)[0], ("failed", "90 分", 12, 0), "重测后答错仍算答错")
+            self.assertEqual(verify("std", [[525, 495]] + rest, busy, 2)[0], ("pending", "90 到 100 分", 10, 1), "机器正忙时先待复测")
+            self.assertEqual(verify("std", [[1050, 990]] + rest, slow, 2)[0], ("ok", "100 分", 11, 0), "稳定地慢时，超过放宽后的时限才算超时")
+            self.assertEqual(verify("std", [[525 * 2, 520, 495]] + rest, busy, 1)[1](idle, 1)[0], "ok", "空闲后仍超时一点点，再重测")
+            # 太慢的错解本来就应超时，不重测，只提醒离上限太近。
+            self.assertEqual(verify("wrong", [10] * 7 + [1050] * 3, **wrong)[0], ("ok", "70 分", 10, 0))
+            self.assertIn("得分会达到 100，超过上限 75", self.report["warnings"][0])
+            self.assertEqual(verify("brute", [[1050, 990]] + rest, score=[90, 90])[0], ("ok", "90 分", 10, 0))
+            self.assertEqual(verify("brute", [[1050, 990]] + rest, score=[100, 100])[0], ("ok", "100 分", 11, 0), "预期得分取决于它时重测")
+
+    def test_retest_rule(self):
+        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"AHO_HOME": home}):
+            path = os.path.join(home, "retest.json")
+            for text, rule in (("", (True, 10, 10)), ('{"enabled": false}', (False, 10, 10)), ('{"times": 3, "percent": 5}', (True, 3, 5)),
+                               ('{"times": 0, "percent": "8"}', (True, 10, 10)), ("[]", (True, 10, 10))):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                self.assertEqual(tuple(local_judge.retest_rule().values()), rule, text)
+
     def test_verify_converts_times(self):
         _, report = self.verify({})
         factor, std = report["machine"]["factor"], report["solutions"][0]
         self.assertAlmostEqual(std["convertedMs"], std["maxMs"] * factor, delta=0.2)
-        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"OIWB_HOME": home}):
+        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"AHO_HOME": home}):
             self.script("benchmark.py", "--set-reference", 3000)
             self.assertEqual(benchmark.reference_ms(), 150)
             self.script("benchmark.py", "--reset")
             self.assertEqual(benchmark.reference_ms(), benchmark.REFERENCE_MS)
             machine = benchmark.Machine.__new__(benchmark.Machine)
-            machine.flags, machine.reasons, machine.samples = "", [], [75.0, 76.0]
+            machine.flags, machine.samples = "", [benchmark.Sample(75.0), benchmark.Sample(76.0)]
             self.assertFalse(machine.report()["busy"])
-            machine.samples = [150.0, 150.0]
-            self.assertIn("比这台电脑最快时慢 2.0 倍", machine.report()["message"])
-            self.assertAlmostEqual(machine.report()["factor"], 0.5)
+            self.assertEqual([machine._slowdown(wall, True) for wall in [40.0] + [75.0] * 9], [1] * 10, "偶尔一次特别快，不影响平时的速度")
+            self.assertEqual([machine._slowdown(wall, False) for wall in (80.0, 150.0, 300.0, 150.0)], [1, 2, 4, 2])
+            machine.samples = [benchmark.Sample(150.0, 2.0)] * 2
+            self.assertIn("本机现在比平时慢 2.0 倍", machine.report()["message"])
+            self.assertEqual((machine.report()["busy"], machine.report()["factor"]), (False, 0.5), "稳定地慢不算正忙")
+            machine.samples = [benchmark.Sample(75.0), benchmark.Sample(150.0)]
+            self.assertFalse(machine.report()["busy"], "设置了 AHO_IGNORE_BUSY")
+            with unittest.mock.patch.dict(os.environ, {"AHO_IGNORE_BUSY": ""}):
+                self.assertTrue(machine.report()["busy"], "前后速度变化很大")
             machine.samples = []
             self.assertIsNone(machine.report())
 
@@ -798,13 +906,26 @@ class PackageTest(unittest.TestCase):
                 ({"max": "10^19", "type": "__int128"}, 0, "答案可以超过 long long，但 data/ 中最大只有"),
                 ({"max": "10^10"}, 0, "答案可以超过 int"),
                 ({"max": 1}, 1, "答案超过填写的上界 1"),
+                ({"max": 5000}, 0, "请核对 answer.max"),
                 ({"max": 10 ** 18}, 1, "请写成字符串"),
                 ({"max": "1", "type": "double"}, 1, "answer.type 应为")):
             with self.subTest(answer):
                 out, report = self.verify({}, code=code, answer=answer)
                 self.assertIn(message, out)
                 self.assertEqual(report["answer"]["ok"], code == 0)
+        self.assertNotIn("请核对", self.verify({}, answer={"max": 4999})[0])
         self.assertIsNone(self.verify({}, answer={"type": "big"})[1]["answer"])
+
+    def test_check_asks_for_lemon_files_only_when_started(self):
+        pdir = self.problem(judge={"type": "interactive", "interactor": "it.cpp"}, files={"data/it.cpp": INTERACTOR})
+        check = lambda: subprocess.run([sys.executable, str(GEN.parent / "tools/check_problem.py"), str(pdir)], capture_output=True,
+                                       text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+        self.assertNotIn("grader.cpp", check())
+        self.assertNotIn("interact.h", check())
+        (pdir / "data/interact.h").write_text("int ask(int);\n")
+        self.assertIn("还缺少 data/grader.cpp", check())
+        (pdir / "data/__grader.cpp").write_text("int main() {}\n")
+        self.assertNotIn("LemonLime", check())
 
     def test_verify_interactor_survives_an_early_exit(self):
         std = "int main() { int x; cin >> x; cout << x + 1 << endl; }"

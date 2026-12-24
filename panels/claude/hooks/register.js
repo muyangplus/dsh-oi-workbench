@@ -4,7 +4,7 @@
  * 按键与命令的处理有时间上限（旧版本为 10 秒，等待命令也计入），所以启动操作后立即返回，结果靠重绘显示。
  * Claude Code 静态检查本文件：`$` 的调用要写全，传递 `$` 的函数要声明在顶层。
  */
-import { OIWB } from './cli.js'
+import { AHO } from './cli.js'
 
 const PANE = 'algohone'
 const ACTIONS = [
@@ -63,7 +63,7 @@ function fit(text, width) {
 }
 
 async function command($, args) {
-  if (OIWB !== null) return [...OIWB, ...args]
+  if (AHO !== null) return [...AHO, ...args]
   // 只在直接加载仓库时用到；2.1.310 还没有这个方法。
   const { CLAUDE_PLUGIN_ROOT: root } = await $.process.hookEnv()
   return ['node', `${root}/../../lib/cli.js`, ...args]
@@ -147,12 +147,10 @@ export function register(on) {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await $.command.register({ name: 'algohone-panel', description: '打开算砚面板', immediate: true })
-    await $.command.register({ name: 'oiwb', description: '旧命令，已改为 /algohone-panel', immediate: true })
     return started
   })
 
   on('command.run', { command: 'algohone-panel' }, openPane)
-  on('command.run', { command: 'oiwb' }, openPane) // 旧命令
 
   // Claude 每完成一轮，题目文件都可能有变化。
   on('turn.complete', async ($, e, next) => {

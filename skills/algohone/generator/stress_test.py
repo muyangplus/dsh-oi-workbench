@@ -16,9 +16,10 @@ stress_test.py —— 自动对拍：用随机小数据比较两份程序，保�
 
 反例保存在题目目录的 stress/ 中，不会进入题目包，也不会自动加入 data/：
     <程序名>-<种子>.in 输入，.ans 参考程序的输出，.out 被测程序的输出。
+这些文件写进 stress/.gitignore，不会被 git 提交；自己放进 stress/ 的数据不受影响。
 每次运行先重跑 stress/ 中已有的反例，再生成新数据。找到反例后会继续找一小会儿，保留输入最短的一个。
 
-比较标程与缺省的暴力时，结果保存在题目目录的 .oiwb/ 中，程序改动后会提示过期，见 check_state.py。
+比较标程与缺省的暴力时，结果保存在题目目录的 .aho/ 中，程序改动后会提示过期，见 check_state.py。
 
 对拍不检查内存限制，也不代替正式评测的计时。不支持交互题、函数交互题与提交答案题。
 
@@ -29,6 +30,7 @@ import argparse
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -225,6 +227,7 @@ class Stress:
             if error:
                 failed.append((name, *error))
         if names:
+            ignore_found(folder)
             print("[replay] 重跑 stress/ 中的 %d 组数据，%d 组有分歧" % (count, len(failed)))
         return failed
 
@@ -294,7 +297,33 @@ class Stress:
         for extension, content in files.items():
             with open(os.path.join(self.pdir, "stress", stem + extension), "wb") as f:
                 f.write(content)
+        ignore_found(os.path.join(self.pdir, "stress"))
         return stem
+
+
+def ignore_found(folder):
+    """让 git 忽略自动找到的反例，手工放进 stress/ 的数据不受影响。
+
+    自动保存的反例是名为 <程序名>-<种子> 的 .in、.ans 与 .out 三个文件，以前保存的也能认出来。
+    .gitignore 连同自己一起忽略；用户自己写的 .gitignore 不改动。
+    """
+    path, title = os.path.join(folder, ".gitignore"), "# 自动对拍找到的反例，由 stress_test.py 更新"
+    try:
+        names = set(os.listdir(folder))
+        old = None
+        if ".gitignore" in names:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                old = f.read()
+            if not old.startswith(title):
+                return
+        stems = sorted(name[:-3] for name in names if re.search(r"-\d+\.in$", name)
+                       and {name[:-3] + ".ans", name[:-3] + ".out"} <= names)
+        text = "\n".join([title, "/.gitignore", *("/%s.*" % re.sub(r"([\\*?\[\] ])", r"\\\1", stem) for stem in stems)]) + "\n"
+        if stems and text != old:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    except OSError as error:
+        print("[note] 没有写入 stress/.gitignore: %s" % error)
 
 
 def preview(data, limit=400):
@@ -327,7 +356,7 @@ def find_counterexample(pdir, spec, source, reference, seconds, jobs=None, round
     def found(name, verdict):
         return {"status": "found", "file": "stress/" + name, "message": "找到反例 stress/%s（%s）" % (name, verdict)}
 
-    with tempfile.TemporaryDirectory(prefix="oiwb-stress-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="aho-stress-", ignore_cleanup_errors=True) as tmp:
         try:
             with open(os.devnull, "w", encoding="utf-8") as quiet, contextlib.redirect_stdout(quiet):
                 stress = Stress(args, pdir, spec, tmp)
@@ -380,7 +409,7 @@ def main():
         if not ok:
             sys.exit(1)
 
-    with tempfile.TemporaryDirectory(prefix="oiwb-stress-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="aho-stress-", ignore_cleanup_errors=True) as tmp:
         stress = Stress(args, pdir, spec, tmp)
         title = "%s 与 %s" % (stress.source.name, stress.reference.name)
         try:

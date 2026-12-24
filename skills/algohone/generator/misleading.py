@@ -12,7 +12,7 @@ misleading.py —— 核对误导向的样例解释：引向的错解有没有�
 import os
 
 from check_state import changed_files, input_names, load_record, read_spec
-from solutions import SolutionError, load_solutions
+from solutions import SolutionError, load_solutions, score_text
 from statement_parts import list_parts, settings
 
 CAUGHT = ("WA", "TLE", "MLE")
@@ -56,6 +56,8 @@ def trap_state(pdir, spec):
     result = None if results is None else results.get(source)
     if result is None or not result["cases"]:
         return state("unverified", "还不能确认 %s 被数据卡住，请重新验题" % source)
+    if result.get("settled") is False:
+        return state("unverified", "验题时机器正忙，还不能确认 %s 被数据卡住，请在空闲后重新验题" % source)
     failed = [name for name, case in result["cases"].items() if case["verdict"] in CAUGHT]
     if not failed:
         return state("alive", "%s 没有被数据卡住，请补数据" % source)
@@ -63,7 +65,7 @@ def trap_state(pdir, spec):
         return state("alive", "%s 得了 %d 分，超过上限 %d 分，请补数据" % (source, result["score"], solution.limit))
     if result["problems"]:
         return state("alive", "%s 的验题结果不符合预期：%s" % (source, result["problems"][0]))
-    return state("caught", "%s 已被数据卡住，得 %d 分" % (source, result["score"]))
+    return state("caught", "%s 已被数据卡住（%s）" % (source, score_text(result)))
 
 
 def misleading_warnings(pdir, spec):

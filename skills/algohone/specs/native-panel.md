@@ -16,7 +16,7 @@
 | 总览 | 整体进度、各阶段完成情况、接下来要处理的题目、比赛、OJ 凭据与 agent 接入状态、工作台根目录与版本；`algohone` 技能未注册时给出提示 | 打开题目、构建整场 |
 | 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的下一步、各阶段状态与命令输出 | 预览题面、检查、复制给 agent 的提示词、构建（Hydro、HOJ 与其他七种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
 | OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、填写凭据、登录检查 |
-| 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、选择模板预设与封面文字、按条件选题、一键构建、一次发布还没有发布的题目、导出合并的题解、在 OJ 上创建比赛、赛后分析 |
+| 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、选择模板预设与封面文字、按条件选题、一键构建、一次发布还没有发布的题目、导出合并的题解、在 OJ 上创建比赛、赛后分析、多场分析 |
 | 模板 | 全部模板预设、每一项是否修改过、知识点与难度 | 使用、复制、重命名、删除预设，修改或恢复每一项；添加、改名、合并、停用知识点，调整难度等级 |
 | 版本 | 工作台所在的 git 仓库、未保存的题目、未推送的版本数 | 创建仓库、保存全部题目、核对并推送；单题的保存与退回在「题目」页 |
 | 环境 | 各 agent 的技能与 MCP 接入状态、是否可更新 | 接入、更新、卸载，范围可选当前用户或当前工作台目录；体检本机环境 |
@@ -41,7 +41,7 @@
   打包要求目录旁的题目包不早于题面、配置与数据。`algohone_status` 的进度条由它生成。
 - `verified`：最近一次验题的结论，`none`（没有记录）、`ok`、`failed` 或 `stale`（之后有改动），规则与 `check_state.py` 相同。
 - `publications`：发布到过哪些 OJ 连接，每项含 `profileId`、`base`、`pid`、`at` 与 `stale`（之后本地有改动，或上次核对时不同）。
-  记录在题目目录的 `.oiwb/published.json`，由面板的发布、更新与核对写入。连接已删除或换了地址的记录会忽略。
+  记录在题目目录的 `.aho/published.json`，由面板的发布、更新与核对写入。连接已删除或换了地址的记录会忽略。
 - 面板的进度条是前五个阶段加上验题与发布。打包不是发布的前提，不计入。
 
 ## 3. Host HTTP API
@@ -72,6 +72,7 @@
 | `host` | `dsh` / `standalone` | 面板由谁提供 |
 | `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本 |
 | `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
+| `retest` | 对象 | 超时一点点时的重测设置：`enabled`、`times`、`percent` |
 
 ### 3.2 GET /algohone/api/problems
 
@@ -97,6 +98,12 @@
 返回该比赛正在进行或最近一次的赛后分析，没有则为 `null`：`contest`、`status`（`running` / `ok` / `failed`）、`message`，
 以及最近一次成功的 `last`：来源 `source`、时间 `at` 与 `report`（总分与各题的统计、测试点与子任务通过率、结论）。
 结果保存在系统数据目录的 `analysis/` 中，不含选手信息。
+
+### 3.7 GET /algohone/api/scores
+
+返回多场分析用的数据：`contests`（每场的来源、日期、题目与每人的得分率）、`people`（学生与各来源的用户名）、`sources`、`suggestions`（可能是同一人的）。
+数据保存在系统数据目录的 `scores/` 中，目录权限为 0700，文件为 0600，另有内容为 `*` 的 `.gitignore`。
+其中有姓名与用户名，因此只供面板使用，不提供对应的 MCP 工具，运行日志与提示信息也不写出姓名与用户名。
 
 ### 3.7 POST /algohone/api/action
 
@@ -129,18 +136,23 @@
 | `oj-login` | `id` | 用凭据登录并确认权限，不改动 OJ | `publish_problem.py --check-login` |
 | `oj-credential-set` | `id`、`value` | 保存该档案引用的凭据，见 §4 | 设置同名环境变量 |
 | `oj-credential-clear` | `id` | 清除已保存的凭据 | 无 |
-| `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun`、`overwrite` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。`overwrite` 只用于 DOMjudge、QDUOJ 与 UOJ，表示覆盖编号为 `pid` 的题目。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
-| `oj-compare` | `dir`、`profileId`、`pid` | 检查题目后取回 Hydro 或 HOJ 上的同一道题并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
+| `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
+| `oj-compare` | `dir`、`profileId`、`pid` | 检查题目后取回 OJ 上的同一道题（SyncOJ 除外）并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
 | `oj-update` | `dir`、`profileId`、`pid`、`expect`、`deleteExtra` | 用本地内容更新线上题目。`expect` 是 `comparison.fingerprint`，线上或本地有变化时拒绝更新；更新前备份到 `backups/`。在后台进行，用 §3.3 查询 | `update_problem.py --problem-dir <dir> --apply --expect <确认码> [--delete-extra]` |
 | `syncoj-contests` | `id` | 列出访问令牌可用的未归档场次，结果在 `contests` | `syncoj-bridge/publish_problem.py --list-contests` |
 | `syncoj-publish` | `profileId`、`contestId`、`dir` 或 `plan`、`ident`、`overwrite`、`running`、`dryRun` | 把一道题或比赛计划中的全部题目导入 SyncOJ 场次。`dryRun` 缺省为真，会上传题目包取得预览，结果在 `preview`，不改动场次。覆盖同名题目与修改进行中的场次分别需要 `overwrite` 与 `running` | `syncoj-bridge/publish_problem.py --contest <场次> --problem-dir <题目>... [--dry-run]` |
 | `contest-save` | `contest`（`id`/`title`/`problems`，可选 `preset`/`subtitle`/`level`/`time`） | 保存比赛计划。没有给出的可选项保持不变，空字符串清除 | 写入比赛配置 |
 | `contest-pick` | `groups`（每组 `count`、`min`、`max`、`tags`，或用难度等级名称 `level` 代替范围）、`repeat`、`id`、`preset`（取难度等级的预设） | 按条件随机选题，结果在 `picked`，不保存。`repeat` 缺省为假，不选其他比赛计划中已有的题；`id` 是正在编辑的计划，它自己的题目不算用过。题目不够时 `ok` 为假，仍返回已选到的题 | 只读取题目与比赛配置 |
-| `contest-delete` | `id` | 删除比赛计划 | 写入比赛配置 |
+| `contest-delete` | `id` | 删除比赛计划，以及它的赛后分析与每个人的成绩 | 写入比赛配置 |
 | `contest-build` | `id` | 按比赛采用的预设与封面文字构建交付物 | `python generator/build_contest.py --contest <title> --problems <列表> --out dist/<id>` |
 | `contest-solutions` | `id` | 按比赛顺序合并各题题解，缺题解等提醒写在 `message` 中 | `python generator/merge_solutions.py --contest <title> --problems <列表> --out dist/<id>` |
-| `contest-publish` | `id`、`profileId`、`start`、`durationHours`、`rule`、`pids`、`dryRun` | 用已发布的题目在 OJ 上创建比赛；`pids` 缺省取各题 `spec.json` 的 `pid`，`dryRun` 缺省为真。比赛说明由预设的 `contest` 模板填写，预演时显示。实际创建在后台进行，用 §3.3 查询 | `publish_contest.py --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号> [--dry-run]` |
-| `contest-analyze` | `id`，以及 `table`（`name` 与 Base64 的 `data`）或 `profileId` 加 `contest`（比赛网址或 id） | 分析成绩表格，或从 Hydro、HOJ 读取成绩后分析，不修改 OJ；进度与结果用 §3.6 查询 | `fetch_results.py --contest <比赛> --out <文件>`，`python generator/analyze_contest.py <文件> --problems <列表>` |
+| `contest-publish` | `id`、`profileId`、`start`、`durationHours`、`rule`、`pids`、`dryRun` | 用已发布的题目在 OJ 上创建比赛；`pids` 缺省取各题发布时的编号，没有记录时取 `spec.json` 的 `pid`（UOJ 除外），`dryRun` 缺省为真。比赛说明由预设的 `contest` 模板填写，预演时显示。实际创建在后台进行，用 §3.3 查询 | `publish_contest.py --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号> [--dry-run]` |
+| `contest-analyze` | `id`，以及 `table`（`name` 与 Base64 的 `data`）或 `profileId` 加 `contest`（比赛网址或 id） | 分析成绩表格，或从 Hydro、HOJ 读取成绩后分析，不修改 OJ；进度与结果用 §3.6 查询。给出 `keep`（表格可带 `source` 与 `account`）时另外保存每个人的成绩，缺省不保存 | `fetch_results.py --contest <比赛> --out <文件>`，`python generator/analyze_contest.py <文件> --problems <列表>` |
+| `scores-delete` | `id`（可选） | 删除一场的成绩；没有 `id` 时删除全部成绩与对照表 | 无 |
+| `scores-date` | `id`、`date` | 修改一场比赛的日期 | 无 |
+| `people-rename`、`people-split` | `id`（`people-rename` 另有 `name`） | 修改姓名，或把一人的各个用户名拆开 | 无 |
+| `people-merge`、`people-distinct` | `ids` | 合并为同一人，或记下不是同一人 | 无 |
+| `people-import` | `text` | 用 CSV 更新对照表 | 无 |
 | `env-install` | `agent`、`scope=user/project` | 接入或更新一个 agent | `algohone install --agent <agent>` |
 | `env-uninstall` | `agent`、`scope` | 断开一个 agent | `algohone uninstall --agent <agent>` |
 | `git-init` | 无 | 把 root 变成 git 仓库，并写入缺少的 `.gitignore` 与 `.gitattributes` | `git init` |
@@ -150,6 +162,7 @@
 | `update-check` | 无 | 检查更新并取得更新日志 | `algohone update --check` |
 | `update-install` | 无 | 安装检查到的新版本 | `algohone update` |
 | `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `algohone config` |
+| `retest-save` | `settings`：`enabled`、`times`（1 到 100）、`percent`（1 到 50）中的若干项 | 超时一点点时是否自动重测，适用于这台电脑上的全部题目 | `algohone config retest` |
 
 响应为 `ActionOutcome`：
 
@@ -170,7 +183,7 @@
 
 ### 3.8 GET /algohone/api/checks?dir=<题目目录>
 
-返回该题保存在 `.oiwb/` 中的检查结果，没有运行过的不列出：`kind`（`verify` / `validate` / `stress`）、`ok`、`message`、
+返回该题保存在 `.aho/` 中的检查结果，没有运行过的不列出：`kind`（`verify` / `validate` / `stress`）、`ok`、`message`、
 `finishedAt`、`changed`（之后改动过的文件，不为空表示已过期），`verify` 另带 `report`。目录越界时返回 400。
 
 ### 3.9 POST /algohone/api/import
@@ -200,7 +213,7 @@
 - `credentialEnv` 是**凭据名**，与环境变量同名（例如 `HYDRO_PASSWORD`、`HOJ_TOKEN`），不是密码本身。
   填了 `user` 时凭据是密码；没填时 Hydro 为 Cookie，HOJ 为 Token。SyncOJ 只用访问令牌，`user` 总是空。DOMjudge、QDUOJ 与 UOJ 必须填 `user`，凭据是密码。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
 - 在 DSH 中，凭据由它的凭据服务保存与读取。独立面板读取环境变量，在面板里填写的值只留在进程内存中。
-  面板只能写入以 `HYDRO_`、`HOJ_`、`SYNCOJ_`、`DOMJUDGE_`、`QDUOJ_`、`UOJ_`、`OIWB_` 开头的凭据名，避免覆盖模型密钥等无关凭据。
+  面板只能写入以 `HYDRO_`、`HOJ_`、`SYNCOJ_`、`DOMJUDGE_`、`QDUOJ_`、`UOJ_`、`AHO_` 开头的凭据名，避免覆盖模型密钥等无关凭据。
 - 连接测试只对档案的 `base` 做 HTTP 可达性探测并回显状态码与耗时，**不发送凭据**；登录检查才会使用凭据。
 - 凭据只经环境变量传给发布脚本，不出现在命令行、状态与日志中。
 

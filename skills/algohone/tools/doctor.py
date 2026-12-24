@@ -111,7 +111,7 @@ def reason(output):
 def check_python():
     version = platform.python_version()
     if sys.version_info[:2] < MIN_PYTHON:
-        return "error", "%s，版本太旧" % version, "安装 Python %d.%d 或更高版本，再用环境变量 OIWB_PYTHON 指定它" % MIN_PYTHON
+        return "error", "%s，版本太旧" % version, "安装 Python %d.%d 或更高版本，再用环境变量 AHO_PYTHON 指定它" % MIN_PYTHON
     return "ok", "%s（%s）" % (version, sys.executable), ""
 
 
@@ -208,7 +208,7 @@ def examine():
 
     add("Python", check_python())
     # 旧版 Python 也要能运行到这里，所以不用 3.10 才有的 ignore_cleanup_errors。
-    tmp = tempfile.mkdtemp(prefix="oiwb-doctor-")
+    tmp = tempfile.mkdtemp(prefix="aho-doctor-")
     try:
         if add("g++", check_gxx(tmp)):
             static = add("静态编译", check_static(tmp))

@@ -6,21 +6,57 @@ qduoj_api.py —— QDUOJ（青岛大学 OnlineJudge）客户端，使用它后�
 接口来自 OnlineJudge 源码 problem/views/admin.py：先上传测试数据取得 test_case_id，再新建或修改题目。
 """
 
-import hashlib
 import io
 import json
 import zipfile
+from datetime import timezone
+from html.parser import HTMLParser
 
 from oj_session import OjError, Session
+from remote_problem import Online, Side  # 同时把 generator/ 加入模块路径
+import markdown_html
 
 PAGE = 100
-# 覆盖已有题目时保持不变的设置
+ENDED = "-1"
+BLOCKS = {"p", "ul", "ol", "table", "pre", "blockquote", "div", "h1", "h2", "h3", "h4", "h5", "h6"}
+PARTS = (("题目描述", "description"), ("输入格式", "input_description"), ("输出格式", "output_description"), ("提示", "hint"))
+# 更新已有题目时保持不变的设置
 KEPT = ("languages", "template", "io_mode", "difficulty", "visible", "share_submission")
+
+
+class Comparable(HTMLParser):
+    """把题面的 HTML 整理成便于比较的样子：每段一行，只留标签与正文。
+
+    QDUOJ 保存时会去掉段落之间的换行，改写引号与部分属性。
+    """
+
+    def __init__(self, markup):
+        super().__init__()
+        self.parts = []
+        self.feed(markup)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        link = next((value for key, value in attrs if key in ("href", "src")), None)
+        # 没有协议的链接会被加上 http://
+        self.parts.append("<%s>" % tag if link is None else "<%s %s>" % (tag, link if "://" in link or link.startswith("/") else "http://" + link))
+
+    def handle_endtag(self, tag):
+        self.parts.append("</%s>" % tag + ("\n" if tag in BLOCKS else ""))
+
+    def handle_data(self, data):
+        if data.strip("\n"):
+            self.parts.append(data)
+
+
+def comparable(markup):
+    return "".join(Comparable(markup or "").parts)
 
 
 class Qduoj:
     LABEL = "QDUOJ"
     ASSIGNS_ID = False
+    CONTEST_TEXT = True
 
     def __init__(self, base, user, password):
         self.http = Session(self.LABEL, base)
@@ -69,29 +105,76 @@ class Qduoj:
 
     def find(self, pid):
         """按编号查找不属于比赛的题目，没有时返回 None。"""
-        offset = 0
-        while True:
-            page = self.call("GET", "/admin/problem", query={"keyword": pid, "limit": PAGE, "offset": offset}) or {}
-            rows = page.get("results") or []
-            for row in rows:
-                if row.get("_id") == pid:
-                    return row
-            offset += len(rows)
-            if not rows or offset >= int(page.get("total") or 0):
-                return None
+        return next((row for row in self._pages("/admin/problem", {"keyword": pid}) if row.get("_id") == pid), None)
 
     def _require(self, pid):
         row = self.find(pid)
         if row is None:
-            raise OjError("QDUOJ 上没有编号为 %s 的题目，或者它不归这个账号管理，没有覆盖任何内容" % pid)
+            raise OjError("QDUOJ 上没有编号为 %s 的题目，或者它不归这个账号管理" % pid)
         return row
 
-    def describe(self, pid):
+    # ---------- 核对 ----------
+
+    @staticmethod
+    def _side(row, files):
+        return Side({
+            "标题": row["title"], "时限": "%s ms" % row["time_limit"], "内存限制": "%s MB" % row["memory_limit"], "赛制": row["rule_type"],
+            "标签": "、".join(sorted(tag[:32] for tag in row["tags"])), "特殊评测": "有" if row.get("spj") else "没有",
+        }, {
+            "题面": "\n\n".join("【%s】\n%s" % (name, comparable(row.get(key))) for name, key in PARTS),
+            "样例": "\n".join("输入：\n%s\n输出：\n%s" % (sample["input"], sample["output"]) for sample in row["samples"]),
+        }, files, [(None, case["score"], case["input_name"], case.get("output_name")) for case in row["test_case_score"]])
+
+    def local(self, problem, files):
+        cases = {name.rsplit("/", 1)[1]: content for name, content in files.items() if name.startswith("1/testcase/")}
+        return self._side(self._content(problem, files), cases)
+
+    def online(self, pid, local):
         row = self._require(pid)
-        return "%s %s，%s" % (pid, row.get("title"), "公开" if row.get("visible") else "隐藏")
+        reply = self.http.send("GET", "/api/admin/test_case", query={"problem_id": row["id"]}, timeout=600)
+        try:
+            with zipfile.ZipFile(io.BytesIO(reply.content)) as archive:
+                files = {name: archive.read(name) for name in archive.namelist() if name != "info"}
+        except zipfile.BadZipFile:
+            raise OjError("没有取回 %s 的测试数据，请到 QDUOJ 后台核对" % pid) from None
+        side = self._side(row, files)
+        copies = self._copies(row)
+        warnings = ["比赛 %s 中用的是这道题的副本，更新不会改动副本，需要时请在后台的比赛题目中修改" % "、".join(copies)] if copies else []
+        return Online(side.fields, side.texts, side.files, side.cases, hidden=not row["visible"], warnings=warnings,
+                      backup={"problem.json": row, "testcase.zip": reply.content})
+
+    def _pages(self, path, query):
+        offset = 0
+        while True:
+            page = self.call("GET", path, query={**query, "limit": PAGE, "offset": offset}) or {}
+            rows = page.get("results") or []
+            yield from rows
+            offset += len(rows)
+            if not rows or offset >= int(page.get("total") or 0):
+                return
+
+    def _copies(self, row):
+        """还没有结束的比赛中，哪些有这道题的副本。副本不记录来源，按标题与数据判断。"""
+        return [contest["title"] for contest in self._pages("/admin/contest", {}) if contest.get("status") != ENDED
+                and any(entry["title"] == row["title"] or entry["test_case_id"] == row["test_case_id"]
+                        for entry in self._pages("/admin/contest/problem", {"contest_id": contest["id"]}))]
+
+    # ---------- 写入 ----------
+
+    @staticmethod
+    def _content(problem, files):
+        """题目中由本地决定、不含测试数据编号的部分。"""
+        packed = json.loads(files["1/problem.json"])
+        # 题面各部分不能为空
+        texts = {key: packed[key]["value"] or "<p>见题目描述</p>" for key in ("description", "input_description", "output_description")}
+        return {
+            "title": problem.title, **texts, "hint": packed["hint"]["value"], "source": packed["source"][:256],
+            "samples": packed["samples"], "test_case_score": packed["test_case_score"],
+            "time_limit": packed["time_limit"], "memory_limit": packed["memory_limit"], "rule_type": packed["rule_type"],
+            "tags": [tag[:32] for tag in packed["tags"]],
+        }
 
     def _payload(self, problem, files, pid):
-        packed = json.loads(files["1/problem.json"])
         cases = io.BytesIO()
         with zipfile.ZipFile(cases, "w", zipfile.ZIP_DEFLATED) as archive:
             for name, content in files.items():
@@ -100,19 +183,14 @@ class Qduoj:
         uploaded = self.call("POST", "/admin/test_case", form={"spj": "false"}, files={"file": ("testcase.zip", cases.getvalue())})
         if len(uploaded["info"]) != len(problem.cases):
             raise OjError("QDUOJ 只收到 %d 组数据，应为 %d 组，题目没有改动" % (len(uploaded["info"]), len(problem.cases)))
-        # 题面各部分不能为空
-        texts = {key: packed[key]["value"] or "<p>见题目描述</p>" for key in ("description", "input_description", "output_description")}
         return {
-            "_id": pid, "title": problem.title, **texts, "hint": packed["hint"]["value"], "source": packed["source"][:256],
-            "samples": packed["samples"], "test_case_id": uploaded["id"], "test_case_score": packed["test_case_score"],
-            "time_limit": packed["time_limit"], "memory_limit": packed["memory_limit"], "rule_type": packed["rule_type"],
-            "tags": [tag[:32] for tag in packed["tags"]],
+            **self._content(problem, files), "_id": pid, "test_case_id": uploaded["id"],
             "spj": False, "spj_language": None, "spj_code": None, "spj_compile_ok": False,
         }
 
     def create(self, problem, files, content, pid, hidden):
         if self.find(pid):
-            raise OjError("编号 %s 已存在，没有发布。请换一个编号，或选择覆盖已有题目" % pid)
+            raise OjError("编号 %s 已存在，没有发布。请换一个编号，或核对线上题目后更新" % pid)
         languages = [entry["name"] for entry in (self.call("GET", "/languages") or {}).get("languages") or []]
         payload = {
             **self._payload(problem, files, pid), "languages": languages, "template": {}, "difficulty": "Mid",
@@ -131,27 +209,7 @@ class Qduoj:
         row = self._require(pid)
         kept = {key: row[key] for key in KEPT if key in row}
         self.call("PUT", "/admin/problem", body={**self._payload(problem, files, pid), **kept, "id": row["id"]})
-        return pid, []
-
-    def verify(self, problem, files, pid, hidden):
-        row, issues = self._require(pid), []
-        for key, name, wanted in (("title", "标题", problem.title), ("time_limit", "时限", problem.time_ms),
-                                  ("memory_limit", "内存", problem.memory_mb)):
-            if row.get(key) != wanted:
-                issues.append("%s是 %s，应为 %s" % (name, row.get(key), wanted))
-        if hidden is not None and row.get("visible") is hidden:
-            issues.append("可见性与选择的不同，现在是%s" % ("公开" if row.get("visible") else "隐藏"))
-        reply = self.http.send("GET", "/api/admin/test_case", query={"problem_id": row["id"]}, timeout=600)
-        try:
-            with zipfile.ZipFile(io.BytesIO(reply.content)) as archive:
-                online = {name: digest(archive.read(name)) for name in archive.namelist() if name != "info"}
-        except zipfile.BadZipFile:
-            return issues, "已核对标题、时限、内存与可见性，没有取回测试数据"
-        local = {name.rsplit("/", 1)[1]: digest(content) for name, content in files.items() if name.startswith("1/testcase/")}
-        wrong = sorted(name for name in local.keys() | online.keys() if local.get(name) != online.get(name))
-        if wrong:
-            issues.append("测试数据不同: %s" % "、".join(wrong[:10]))
-        return issues, "已核对标题、时限、内存、可见性与 %d 个数据文件" % len(local)
+        return []
 
     def link(self, pid):
         return "%s/problem/%s" % (self.http.base, pid)
@@ -160,7 +218,42 @@ class Qduoj:
     def next_step(pid, hidden):
         return "题目对选手隐藏，核对后可以在后台公开，或加入比赛" if hidden else ""
 
+    # ---------- 比赛 ----------
 
-def digest(content):
-    """QDUOJ 保存时会把 CRLF 换成 LF。"""
-    return hashlib.sha256((content if isinstance(content, bytes) else content.encode("utf-8")).replace(b"\r\n", b"\n")).hexdigest()
+    @staticmethod
+    def check_contest(plan):
+        if plan.rule not in ("oi", "acm"):
+            raise OjError("QDUOJ 只有 OI 与 ACM 赛制")
+        if len(plan.title) > 128:
+            raise OjError("QDUOJ 的比赛标题最多 128 个字符")
+
+    @staticmethod
+    def contest_notes(plan):
+        return ["比赛创建后对选手隐藏，核对后请在 QDUOJ 后台打开可见",
+                "QDUOJ 会把题目复制一份放进比赛，之后更新原题不会改动比赛中的副本"]
+
+    def contest_problems(self, plan):
+        found = [self.find(pid) for pid in plan.pids]
+        wrong = [pid for pid, row in zip(plan.pids, found) if row and row["rule_type"] != plan.rule.upper()]
+        if wrong:
+            raise OjError("QDUOJ 的题目要与比赛赛制相同，这些题目不是 %s 赛制，未创建比赛: %s" % (plan.rule.upper(), "、".join(wrong)))
+        return found
+
+    def create_contest(self, plan, found):
+        moment = lambda value: value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        contest = self.call("POST", "/admin/contest", body={
+            "title": plan.title, "description": markdown_html.to_html(plan.content), "rule_type": plan.rule.upper(),
+            "start_time": moment(plan.begin), "end_time": moment(plan.end), "password": "",
+            "visible": False, "real_time_rank": True, "allowed_ip_ranges": [],
+        })
+        cid = contest["id"]
+        url = "%s/admin/contest/%s/problems" % (self.http.base, cid)
+        for label, pid, row in zip(plan.labels, plan.pids, found):
+            try:
+                self.call("POST", "/admin/contest/add_problem_from_public", body={"contest_id": cid, "problem_id": row["id"], "display_id": label})
+            except OjError as err:
+                raise OjError("比赛已创建（id=%s），但加入题目 %s 失败，之后的题目未加入。请到 %s 补齐，不要直接重试: %s" % (cid, pid, url, err)) from None
+        added = {row["_id"]: row["title"] for row in self._pages("/admin/contest/problem", {"contest_id": cid})}
+        if added != {label: row["title"] for label, row in zip(plan.labels, found)}:
+            raise OjError("比赛已创建（id=%s），但题目与预期不一致，请到网页核对: %s" % (cid, url))
+        return cid, url, []
