@@ -67,7 +67,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 **一次出多道题**：先列出每道题的题名、难度系数与主知识点，检查难度分布和知识点是否重复，再逐题走完整流程。
 每道题一个目录，不为赶数量省略对拍、验题与数据校验；中途停下时说明哪些题还没有完成。
 检查多道题时用 `python generator/batch_check.py <题库目录>`，不要自己写循环或同时验多道题，那样用时不准。它可能运行几小时，
-放在后台运行，中断后用同一条命令继续；结束后把 `<题库目录>/.oiwb/batch.md` 中没有通过与没有做的部分转告用户。
+放在后台运行，中断后用同一条命令继续；修正后加 `--failed` 只重跑没有通过的。结果是“待复测”时机器正忙，不要改题目或时限，空闲后再运行一次；提醒“压线通过”时说明时限偏紧，和用户商量放宽时限或减小数据。结束后把 `<题库目录>/.aho/batch.md` 中没有通过与没有做的部分转告用户。
 检查提示英文名与其他题目相同时，和用户商定新名称后再改，不要自行改动已经发布过的题目。
 
 **从已有题目组卷**：先问清题数、各题难度与知识点，以及是否允许选用以前比赛出过的题；用户没有说明时不允许。
@@ -153,6 +153,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 5. **题目审查（可选）**：用户要求审查、打磨题面、评估难度或分析错解时，按 `specs/problem-review.md` 进行，用
    `algohone_review` 或 `python generator/review_problem.py <题目目录> --plan --items <各项>` 取得要求，审查后保存结果。
    用户要求盲审时选 `blind`：脚本只导出题面，必须交给没有看过这道题的独立审题者，看过标程或难度的会话不能代审。
+   一次盲审多道题用 `python generator/blind_batch.py`，见 `specs/problem-review.md` 的“批量盲审”。
    它与第 7 节检查文字的 `blind_review.py` 不同。
    只提建议，修改前先得到用户同意。用户没有要求时不做，也不要因为没有审查而停下打包或发布。
 
@@ -280,9 +281,11 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 1. 预演：`python oj-bridge/publish_problem.py --oj <domjudge|qduoj|uoj> --base <实例> --user <管理员> --problem-dir <题目目录> --hidden --dry-run`，
    把计划给用户看，确认后去掉 `--dry-run` 执行。密码由用户写入环境变量 `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD` 或 `UOJ_PASSWORD`。
-2. UOJ 的编号由它分配，发布后把输出中的编号告诉用户。DOMjudge 的题目要由用户在后台加入比赛。
-3. 编号已存在时脚本会停止。要覆盖时，先加 `--overwrite --problem-id <编号> --dry-run`，把将被覆盖的题目给用户看；
-   覆盖不备份，得到用户明确同意后才能去掉 `--dry-run`。
+2. UOJ 的编号由它分配，发布后把输出中的编号告诉用户。
+3. 编号已存在时脚本会停止。要修改已有题目时，运行 `python oj-bridge/update_problem.py --oj … --problem-dir <题目目录> [--problem-id <编号>]`，把差异与提醒给用户看，
+   得到用户明确同意后才能加 `--apply --expect <确认码>`。
+4. 创建比赛：`python oj-bridge/publish_contest.py --oj … --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号>... --dry-run`，确认后去掉 `--dry-run`。
+   DOMjudge 只有 `acm`，QDUOJ 有 `oi` 与 `acm`，UOJ 有 `oi` 与 `ioi`。
 
 用户也可以在管理面板中自行发布：「OJ」页填写凭据并检查登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
 
@@ -290,7 +293,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 出题系统的同一套操作有三个入口，题目、比赛计划与 OJ 档案共用一份数据：
 
-- **MCP 工具**：由 `algohone` MCP 服务提供。根目录取自会话所在项目；提示无法确定根目录时，请用户在项目目录中启动会话，或为服务设置环境变量 `OIWB_ROOT`。
+- **MCP 工具**：由 `algohone` MCP 服务提供。根目录取自会话所在项目；提示无法确定根目录时，请用户在项目目录中启动会话，或为服务设置环境变量 `AHO_ROOT`。
 - **管理面板**：DeepSeek Harness 的 Web GUI 侧边栏「算砚」；其他环境由用户运行 `npx @muyangplus/algohone panel`，在浏览器中打开同一个面板。
 - **脚本**：下表的等价命令。
 
@@ -310,6 +313,7 @@ DeepSeek Harness 的会话工具只有 `algohone_status`，其余操作使用脚
 | 面板动作 | MCP 工具 | 等价命令 |
 |---|---|---|
 | 检查 | `algohone_check` | `python tools/check_problem.py <题目目录>` |
+| —（批量盲审） | — | `python generator/blind_batch.py <export、save 或 summary> <题库目录>` |
 | —（批量检查） | — | `python generator/batch_check.py <题库目录>` |
 | 构建 Hydro | `algohone_build` | `python generator/build_package.py <题目目录> --out <ID>.zip` |
 | 构建 HOJ | `algohone_build` | `python generator/build_hoj_package.py <题目目录> --out <ID>-hoj.zip` |

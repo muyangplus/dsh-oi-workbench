@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 常见问题 / FAQ
+    url: https://github.com/muyangplus/algohone/blob/main/docs/faq.md
+    about: 提交前先看看这里有没有答案。Check here before opening an issue.
+  - name: 私下报告安全问题 / Report a security problem privately
+    url: https://github.com/muyangplus/algohone/security/advisories/new
+    about: 不要在 issue 中写出安全问题的细节。Do not describe security problems in an issue.
+  - name: 反馈与贡献说明 / Contributing guide
+    url: https://github.com/muyangplus/algohone/blob/main/docs/contributing.md
+    about: 怎样提交 bug 与提交改动。How to report bugs and contribute changes.

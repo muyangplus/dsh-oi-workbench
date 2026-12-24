@@ -16,7 +16,7 @@ check_problem.py —— 题目包完整性/配置检查工具。
   - 标程 std/std.*、generator、brute/wrong、validator.cpp 是否存在（部分为建议项）
   - 交互题是否有 interactor，SPJ 是否有 checker
   - Markdown 是否为 UTF-8 无 BOM
-  - 题库中有没有英文名相同的题目（只提醒）。题库取自 --root 或 OIWB_ROOT；没有给出时，题目在当前目录中就查当前目录，
+  - 题库中有没有英文名相同的题目（只提醒）。题库取自 --root 或 AHO_ROOT；没有给出时，题目在当前目录中就查当前目录，
     否则只查题目所在的目录
 """
 import argparse
@@ -82,10 +82,10 @@ def check_problem(pdir):
                 issues.append("交互题未指定 judge.interactor")
             elif not find_checker_source(pdir, judge["interactor"]):
                 issues.append("缺少 interactor: %s（应放在 data/ 或 checker/）" % judge["interactor"])
-            if not has("data/grader.cpp"):
-                warns.append("交互题缺少 data/grader.cpp（LemonLime NOI 风格）")
-            if not has("data/interact.h"):
-                warns.append("交互题缺少 data/interact.h")
+            # 标准输入输出的交互题不需要这两个文件。只有其中一个时，说明想导出到 LemonLime 但还没有写完。
+            grader, header = has("data/grader.cpp") or has("data/__grader.cpp"), has("data/interact.h")
+            if grader != header:
+                warns.append("导出到 LemonLime 还缺少 data/%s" % ("interact.h" if grader else "grader.cpp"))
         if judge.get("spj") or judge.get("checker"):
             if not judge.get("checker"):
                 issues.append("SPJ 未指定 judge.checker")

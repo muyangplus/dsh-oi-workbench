@@ -76,7 +76,7 @@ The language of model, brute-force, and wrong solutions is determined by the fil
 - The file name of a Java source does not have to match the class name.
 - `time` is the limit for C and C++. Java, Kotlin, and Python get 2 times that by default, including the startup time of the virtual machine. Change the factors with [`timeFactors`](spec.md#limits-and-io) in `spec.json`.
   Judges may use different factors, see [Language time limits and compiler options](publishing.md#language-time-limits-and-compiler-options). The memory limit is the same for all languages.
-- Regular Python is usually much slower than PyPy. If the target judge uses regular Python, or a solution needs a library that PyPy lacks, set the environment variable `OIWB_SOLUTION_PYTHON` to `python3`.
+- Regular Python is usually much slower than PyPy. If the target judge uses regular Python, or a solution needs a library that PyPy lacks, set the environment variable `AHO_SOLUTION_PYTHON` to `python3`.
 - Function-interaction problems only support C++ solutions. Checkers, interactors, and validators must be in C++, and data generators in C++ or Python.
 - Run `algohone doctor` to see which languages your computer can use.
 
@@ -113,7 +113,7 @@ python <skill-dir>/generator/stress_test.py apple --source wrong_int.cpp
 ```
 
 The first command compares the model and brute-force solutions on small random inputs, 10,000 rounds by default and at most 2 minutes. The second looks for an input on which the wrong solution fails.
-Counterexamples are saved in the problem's `stress/` and are not added to the tests automatically. After confirming one, copy the input to `generator/manual/`, name it after its test, and update `spec.json`.
+Counterexamples are saved in the problem's `stress/` and are not added to the tests automatically or committed by git. After confirming one, copy the input to `generator/manual/`, name it after its test, and update `spec.json`.
 
 ## Verify solutions
 
@@ -171,10 +171,44 @@ If catching a slightly slower solution would also hurt correct ones, you can kee
 Solutions that score too high are listed separately. Those with a wrong idea or detail are stress tested against the model solution automatically, for at most 20 seconds each. Counterexamples are saved in `stress/`, and you add them to the tests after confirming them.
 This requires a small-data generator, `generator/gen_small.py`. A solution that is too slow gives correct answers, so stress testing finds nothing. For it, enlarge the data ranges, add worst-case data, or tighten the time limit.
 
+### Stopping early
+
+Once a wrong solution has exceeded the time limit and the remaining tests cannot make its score too high, the remaining tests are skipped and the score is shown as "不超过 N 分" (at most N points).
+A brute-force solution without `score` runs on all tests but is stopped as soon as it exceeds the time limit, without measuring its actual time.
+To run everything, pass `--full` to `verify_solutions.py`.
+
+### Retesting when only slightly over the limit
+
+Times vary, and the same code is sometimes just over the limit. A test that is over the limit by at most 10% is run again, up to 10 times, and the first run within the limit counts. Tests further over the limit fail at once.
+
+- The result shows how many times a test was run again, and a reminder lists the tests that only just passed. It means the time limit is tight and the judge may report a timeout, so relax the limit or use smaller data.
+- Verification only runs a test again if passing it decides whether the solution matches the expectation, as for the model solution. A wrong solution that is too slow is supposed to time out, so it is not run again and cannot pass by luck.
+  You get a reminder if it is so close to the limit that a slightly faster judge would give it too high a score.
+- If the [computer is busy](#when-the-computer-is-busy), an uncertain timeout is marked "待复测" first. It is run again this way only if it is still slightly over the limit when the computer is idle.
+- Both verification and [local judging](#local-judging) do this. It is on by default, and you can turn it off below the button of 「一键验题」 (verify) in the panel. The setting applies to all problems on this computer.
+  Change the number of runs and the range with commands:
+
+```bash
+algohone config retest off          # turn off; on turns it on
+algohone config retest-times 5      # run again at most 5 times
+algohone config retest-percent 20   # when over the limit by at most 20%
+```
+
+### When the computer is busy
+
+When other programs use the CPU, times are too long. Verdicts and scores are still kept, and only results that may affect the conclusion are marked "待复测" (to be retested):
+
+- Tests that exceeded the time limit, unless they exceeded it by far. For example, a timeout of the model solution is retested, while a brute-force solution may time out anyway and is not.
+- Tests where the model solution took more than a third of the time limit. Only the time is measured again.
+
+Verification retests them once right away, and keeps them for later if the computer is still busy. Verify again when the computer is idle: if the problem has not changed, only these tests run. To run everything again, pass `--rerun` to `verify_solutions.py`.
+
+If the computer is slower but steady, for example to save power or because it is hot, the time limit is relaxed by the same factor and nothing needs to be retested.
+
 ### Normalized time
 
 The same code can take several times longer on one computer than on another, and it also slows down when other programs use the CPU. Verification and local judging run a small benchmark before and after,
-convert local times to times on a reference machine, and warn you if the computer is busy. The conversion is an estimate and does not change results such as AC or TLE.
+and convert local times to times on a reference machine. The conversion is an estimate and does not change results such as AC or TLE.
 
 The default reference machine is a rather slow cloud server. To convert to your own judge, submit `<skill-dir>/generator/benchmark.cpp` to it,
 in a problem with no input and a 10-second limit, and then enter the number of milliseconds it shows:
@@ -194,6 +228,7 @@ The ranges in the statement may allow answers beyond 64-bit integers while the c
 - `max` can be an expression. Derive it from the ranges in the statement, not from the current data.
 - If the model solution stores the answer in a type other than `long long`, add for example `"type": "__int128"`, or `big` for arbitrary precision.
 - If the bound exceeds the type, or an answer exceeds the bound, both checking and verification fail. If answers may exceed `int` but no test has such an answer, you are reminded to add data.
+- If the bound is at least 1000 times the largest answer in the data, you are reminded to check it: the bound may be wrong, or the data may be too weak.
 - Only final answers are checked. You need to judge for yourself whether intermediate values overflow.
 
 ## Batch checking
@@ -212,27 +247,30 @@ python <skill-dir>/generator/batch_check.py  # without the algohone command
 | `--steps <steps>` | Choose steps: `data` regenerates data, `validate` validates, `verify` verifies solutions, `stress` stress tests, `check` checks the problem. The last four run by default. `data` rewrites `data/`, so it runs only if you ask for it |
 | `--jobs <N>` | Maximum number of problems handled at once, by default the number of processor cores. Lower it if you want to keep using the computer |
 | `--rerun` | Run everything again without reusing earlier results |
+| `--failed` | Run only problems that failed or need a retest last time. Those that passed are reused, even after updating the tool |
+| `--full` | When verifying, run the remaining tests even if [the score is already decided](#stopping-early) |
 | `--rounds <rounds>`, `--seconds <seconds>` | Rounds and maximum time of stress testing per problem, same defaults as running it alone |
 | `--root <library>` | Where to look for duplicate names and save the summary |
 | `--json <file>` | Write the full results to a file |
 
 - **Timing**: solutions are always verified one problem at a time with nothing else running, so times are as reliable as when verifying a single problem. `--jobs` does not speed up verification.
-  Problems verified while the computer was busy are timed again in the next run.
+- **Retests**: tests left over because [the computer was busy](#when-the-computer-is-busy) are retested once after all problems are verified. If it is still busy, run the same command again when it is idle, and only these tests run.
 - **Interrupt and resume**: press Ctrl+C to interrupt, then run the same command again. Problems that passed and have not changed reuse their results, and those that failed run again.
   If you change a few problems and run it later, only those run again. After updating the tool, everything runs again.
-- **Results**: the summary is saved in `.oiwb/batch.md` of the library, and the full output for each problem in `.oiwb/batch-<step>.log` of the problem.
+- **Results**: the summary is saved in `.aho/batch.md` of the library, and the full output for each problem in `.aho/batch-<step>.log` of the problem.
   Times of the model solution are [normalized](#normalized-time). Wrong solutions that score too high and counterexamples are listed separately.
   Steps skipped because of a missing validator, brute-force solution, and so on are also listed and do not count as failures.
+  Problems with an earlier failed or outdated result for a check that was not run this time are listed too, and do not count as "全部通过" (all passed).
 - Stress testing takes the most time. With many problems, do a first pass with `--rounds 1000`, or run it separately at the end.
 
 ## Saved results and outdated reminders
 
-The results of verification, data validation, and stress testing are saved in `.oiwb/` in the problem directory. If you then change the model solution, data, validator, or judging configuration, the results are outdated.
+The results of verification, data validation, and stress testing are saved in `.aho/` in the problem directory. If you then change the model solution, data, validator, or judging configuration, the results are outdated.
 Checking the problem and the dry run before publishing remind you to run them again but do not block publishing. Changing only the title or tags, or regenerating identical data, does not count as a change.
 
 - Checks that have never been run cause no reminder.
 - For stress testing, only the result for the model solution and the default brute-force solution is saved, not searches for counterexamples with `--source`.
-- `.oiwb/` is not committed to git and not included in packages. You can delete it at any time.
+- `.aho/` is not committed to git and not included in packages. You can delete it at any time.
 
 ## Problem review
 
@@ -277,6 +315,32 @@ python <skill-dir>/generator/review_problem.py apple --save ../apple-blind/repor
 - Only a report for the latest export can be saved. If the statement, time limit, or judging method changes after the export, the result is marked as outdated.
 - Whether the reviewer can see other directories depends on the environment it runs in. The workbench cannot prevent it, nor confirm that the reviewer has never seen the problem.
 - Blind review is unrelated to `blind_review.py`, which checks wording and does not evaluate the problem.
+
+### Batch blind review
+
+To review a whole library, tell the agent "do a blind review of this library", or run the commands yourself:
+
+```bash
+algohone blind export                # export the statements of all problems in the current directory, 5 per group
+algohone blind save                  # save the reports returned so far and print a summary table, can be run repeatedly
+algohone blind summary               # only print the summary table
+```
+
+1. **Export**: each group is one directory for one reviewer. The text to give them is in `prompts.md` in the export directory. Paste the part for each group into a new session.
+   The order is shuffled and directories are only numbered, so no English names appear. The table that maps numbers to problems is shown only to you.
+2. **Save**: reads `report.json` from the export directory of each problem. Invalid reports are listed with the reason and do not affect other problems.
+3. **Summary**: lists the estimated and current difficulty of every problem. It also lists separately the problems whose difficulty differs by 2 or more, that the reviewer could not fully solve, whose statement needs changes, whose tags differ,
+   that are still waiting for a report, and whose result is outdated. The table is saved to `.aho/blind.md` in the library.
+
+| Option | Effect |
+|---|---|
+| `export --out <directory>` | Where to export. It must be empty and outside the library. A new temporary directory by default |
+| `export --group <N>` | Problems per reviewer, 5 by default |
+| `export --redo` | Export everything again, after which earlier reports can no longer be saved. By default, problems with a result or waiting for a report are skipped |
+| `save --from <directory>` | Search this directory for reports, when others sent them back or the export was moved. Reports are matched by their `id` |
+| `--json <file>` | Write the summary to a file, for `save` and `summary` |
+
+The summary compares only difficulty and tags. Whether an approach is correct and whether wrong solutions are caught still needs the agent to compare problem by problem.
 
 ## Duplicate search
 

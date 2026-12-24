@@ -24,7 +24,7 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
 | Problems (题目) | Search, filter, and [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
 | OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, enter credentials, and test the connection and login |
-| Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, and run the [post-contest analysis](contests.md#post-contest-analysis) |
+| Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
 | Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics and difficulty |
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
 | Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
@@ -61,10 +61,10 @@ The buttons next to the title are always available: [preview the statement](#pre
 
 - An orange dot next to a step means that it has an outdated result, see [Saved results and outdated reminders](checking.md#saved-results-and-outdated-reminders). The dry run before publishing lists these reminders too, and you can still publish.
 - Only one problem is verified at a time.
-- Publishing records are kept in `.oiwb/` in the problem directory and only apply to this computer. A problem published from the command line or the website is recorded after you compare it with the online version once.
+- Publishing records are kept in `.aho/` in the problem directory and only apply to this computer. A problem published from the command line or the website is recorded after you compare it with the online version once.
 - Packages are generated next to the problem directory, and contest deliverables in `dist/<contest-id>/` under the root.
 - Import package (导入题目包) accepts zip files up to 1 GB. Import larger ones with `algohone import`.
-- Each contest plan keeps its latest post-contest analysis, which is deleted together with the plan.
+- Each contest plan keeps its latest post-contest analysis, which is deleted together with the plan. If you turn it on, individual scores are saved too, see [Where the data is stored](contests.md#where-the-data-is-stored).
 
 ## Preview a statement
 
@@ -87,7 +87,7 @@ If the root is already in a git repository, that one is used.
 
 Test data is not saved by default, and problems with a generator can [regenerate it](checking.md#regenerate-data). Handwritten inputs go in `generator/manual/` and are saved with the problem.
 For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Once you have saved with it ticked, later versions always include the data.
-Files over 100 MB cannot be saved because GitHub does not accept them. `data-backup/`, `.oiwb/`, and build outputs are not saved.
+Files over 100 MB cannot be saved because GitHub does not accept them. `data-backup/`, `.aho/`, and build outputs are not saved.
 
 Before pushing, the remote repository is accessed once without login information to see whether it is public. If it is public or this cannot be determined, you must tick a box before pushing.
 This only shows whether it is visible without logging in, not who its members are.
@@ -99,7 +99,7 @@ The panel does not handle branches, merges, or conflicts. It stops and explains 
 1. Add a connection in the OJ tab with the type, address, user name, and password, and click Save and log in (保存并登录). If you add it while publishing a problem or contest, you return to that page after logging in.
 2. If a connection has no credential, you can also enter it where you publish.
 3. Select a problem in the Problems (题目) tab and open Publish (发布). Do a dry run, check the plan, and confirm.
-4. After publishing to Hydro or HOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
+4. After publishing to any judge except SyncOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
 5. If you change the problem later, click Compare online problem (核对线上题目) to see the differences and confirm the update, see [Update a published problem](publishing.md#update-a-published-problem).
 
 You can also provide credentials through environment variables. The credential name is in the Advanced settings (高级设置) of the connection and is filled in by default. It is the name of an environment variable, such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, not the password itself:
@@ -170,7 +170,7 @@ If you do not see a card, the tools still return text and work as usual.
 - The standalone panel only listens on your own computer and cannot be reached from others.
 - In DeepSeek Harness 0.2.2 and earlier, the panel API requires no login and only accepts access through an IP address or localhost. We recommend 0.2.3 or later.
 - The workbench never saves passwords in its own files. In DeepSeek Harness, its credential service stores them. Credentials entered in the standalone panel stay in memory, so after closing it you need to enter them again or use environment variables.
-- The panel can only write credential names that start with `HYDRO_`, `HOJ_`, `SYNCOJ_`, `DOMJUDGE_`, `QDUOJ_`, `UOJ_`, or `OIWB_`.
+- The panel can only write credential names that start with `HYDRO_`, `HOJ_`, `SYNCOJ_`, `DOMJUDGE_`, `QDUOJ_`, `UOJ_`, or `AHO_`.
 - Pushing problem versions does not read or save your git account or token, and login information is removed from the repository address shown.
 - Updating a published problem always requires comparing and then confirming, and the online content is backed up first.
-- Publishing a problem and creating a contest always require a dry run and then confirmation, one at a time. Problems and HOJ contests are hidden from contestants by default. A new Hydro contest appears in the contest list.
+- Publishing a problem and creating a contest always require a dry run and then confirmation, one at a time. Problems and HOJ contests are hidden from contestants by default. On Hydro, DOMjudge, and UOJ, contestants can see a contest right away or from a set time, see [what happens after creation](contests.md#create-the-contest).

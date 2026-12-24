@@ -12,7 +12,7 @@ fetch_results.py —— 从 Hydro 取回一场比赛的成绩与逐点结果，�
 提示:
     - 凭据用环境变量 HYDRO_PASSWORD 或 HYDRO_COOKIE 提供，不要写在命令行里。
     - 账号要能查看这场比赛的榜单与全部提交记录，创建比赛的账号即可。
-    - 只读取，不修改 OJ 上的内容。输出文件不包含选手的姓名、账号与代码。
+    - 只读取，不修改 OJ 上的内容。输出文件不包含选手的代码；加 --names 才写出用户名。
     - 每人每题一次请求，受 Hydro 的访问频率限制，约每秒 15 条。--no-cases 只读每题得分。
 """
 
@@ -97,8 +97,13 @@ def fetch(args):
         problems.append({"label": header[index]["value"], "title": pdoc.get("title") or "", "full": weights.get(str(pid)) or 100})
     warnings = []
     contestants, wanted = [], []
+    who = next((index for index, node in enumerate(header) if node.get("type") == "user"), None)
+    if args.names and who is None:
+        raise HydroError("榜单中没有用户名")
     for row in rows:
         contestant = {"scores": [], "cases": [None] * len(columns)}
+        if args.names:
+            contestant["account"] = str(row[who].get("value") or "")
         for at, (index, _) in enumerate(columns):
             rid, score = entry(row[index])
             if not rid:
@@ -131,7 +136,7 @@ def fetch(args):
     for contestant in contestants:
         contestant["cases"] = [result and {f"{subtask}-{case}": value for (subtask, case), value in result.items()}
                                for result in contestant["cases"]]
-    return {"title": tdoc.get("title") or "", "problems": problems, "contestants": contestants, "warnings": warnings}
+    return {"title": tdoc.get("title") or "", "date": tdoc.get("beginAt") or "", "problems": problems, "contestants": contestants, "warnings": warnings}
 
 
 def main():
@@ -143,6 +148,7 @@ def main():
     ap.add_argument("--domain", default="system")
     ap.add_argument("--contest", required=True, help="比赛网址或 id")
     ap.add_argument("--no-cases", action="store_true", help="只读每题得分，不读逐点结果")
+    ap.add_argument("--names", action="store_true", help="同时写出每个人的用户名")
     ap.add_argument("--out", required=True, help="输出的 JSON 文件")
     args = ap.parse_args()
     try:

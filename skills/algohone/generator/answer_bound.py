@@ -11,10 +11,12 @@ spec.json 的 answer 写明按题面范围，输出中的整数绝对值最大�
             + - * / ^ 括号与 1e9 这样的写法，除法向上取整。超过 2^53 的数要写成字符串
     type    标程保存答案的类型，见 TYPES，缺省为 long long；高精度题写 big，这时可以不写 max
 
-核对三件事：
+核对四件事：
     1. 上界不超过这个类型的范围，否则按题面造出的合法数据会让标程溢出；
     2. data/ 与 sample/ 的答案都不超过上界，否则上界推算错了；
-    3. 上界超过 int 或 long long 时，data/ 中确实有超过它的答案，否则溢出的程序不会被卡住。前两项是错误，这一项只提醒。
+    3. 上界超过 int 或 long long 时，data/ 中确实有超过它的答案，否则溢出的程序不会被卡住；
+    4. 上界不超过 data/ 中最大答案的 FAR 倍，否则可能是上界填错了，也可能是数据太弱。
+前两项是错误，后两项只提醒。
 
 只看答案中的整数，小数与单词不计。中间结果是否溢出不在核对范围内。
 由 tools/check_problem.py 与 verify_solutions.py 调用。
@@ -31,6 +33,8 @@ DEFAULT_TYPE = "long long"
 # 数据应当触发的溢出，从大到小。
 THRESHOLDS = ("long long", "int")
 MAX_DIGITS = 4000
+# 按题面推算的上界通常比实际答案大一些，相差超过这个倍数时提醒核对。
+FAR = 1000
 
 
 class BoundError(ValueError):
@@ -193,6 +197,9 @@ def check_answer(pdir, spec):
                     warns.append("按题面范围，答案可以超过 %s，但 data/ 中最大只有 %s，溢出的程序不会被卡住，建议补一组极限数据" % (
                         name, show(largest)))
                     break
+            if not _above(largest, bound // FAR):
+                warns.append("填写的答案上界 %s 是 data/ 中最大答案 %s 的 %d 倍以上，请核对 answer.max 是否算错或多写了 0；没有算错时补一组答案更大的数据，题面限制了答案时改填更小的上界" % (
+                    show(bound), show(largest), FAR))
     return errors, warns, (errors or warns or ["答案不超过 %s，%s 足够" % (show(bound), kind)])[0]
 
 

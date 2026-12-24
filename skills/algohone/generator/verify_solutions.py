@@ -5,7 +5,7 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
 
 用法:
     python generator/verify_solutions.py <题目目录> [--json <文件>]
-        [--no-stress] [--stress-seconds 20] [--jobs 线程数]
+        [--rerun] [--full] [--no-stress] [--stress-seconds 20] [--jobs 线程数]
 
 依次做这些事：
     1. 逐点评测每份解法，列出它在哪些测试点上没有通过；
@@ -16,9 +16,23 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
     5. 交互题：试一次选手程序立即退出，interactor 应正常判错；
     6. 填写了 answer 时核对答案上界，见 answer_bound.py。
 
-全部符合预期时退出码为 0，否则为 1。[warn] 是需要留意的地方，不影响退出码。
+机器正忙时（见 benchmark.py），对错与得分照常保留，只有可能受影响的结果记为“待复测”：
+    超时的测试点，除非用时远超时限；还要这些测试点会改变结论，不影响的不必重测；
+    标程用时超过时限三分之一的测试点，只重测用时。
+这时先马上复测一次，仍然忙就留到下次。题目没有改动时再次验题，只重跑待复测的测试点；要全部重做时加 --rerun。
+用时只比时限多一点（缺省 10% 以内）的测试点，如果通过与否会决定这份解法是否符合预期，就自动重测，最多 10 次，
+有一次在时限内就算通过，并提醒时限偏紧。预期就会超时的解法不重测，不会因为碰巧压线通过而误判；只提醒它离时限太近。
+仍待复测的测试点等机器空闲后再说，不在这时重测。开关、范围与次数见 local_judge.retest_rule。
+机器不忙、只是稳定地比平时慢，例如省电或降频时，时限按慢的倍数放宽。
+
+为了节省时间：
+    错解出现超时，并且剩下的测试点无论结果如何都不会让它得分过高时，不再运行剩下的，得分显示为“不超过 N 分”；
+    没有写预期得分的暴力，超过时限后马上终止，不测实际用时。
+加 --full 时全部运行，并测出实际用时。
+
+全部符合预期时退出码为 0，有不符合的为 1，没有不符合、但还有待复测的为 3。[warn] 是需要留意的地方，不影响退出码。
 --json 把完整结果写入文件，管理面板用它显示表格。
-结果同时保存在题目目录的 .oiwb/ 中，标程或数据改动后会提示过期，见 check_state.py。
+结果同时保存在题目目录的 .aho/ 中，标程或数据改动后会提示过期，见 check_state.py。
 """
 
 import argparse
@@ -29,13 +43,17 @@ import sys
 import tempfile
 
 from answer_bound import check_answer
-from check_state import Recorder
+from benchmark import busy_reason, conversion
+from check_state import Recorder, changed_files, input_names, load_record, tools_digest
 from local_judge import Evaluator, load_spec
-from solutions import KINDS, ROLES, UNLABELED_LIMIT, VERDICTS, SolutionError, load_solutions
+from solutions import KINDS, ROLES, UNLABELED_LIMIT, VERDICTS, SolutionError, load_solutions, score_text
 from stress_test import find_counterexample
 
 # 标程最慢的测试点应不超过时限的几分之一
 TIME_RATIO = 3
+# 机器正忙时，用时超过时限乘以“慢的倍数”再乘以它，才确定是真的超时。
+BUSY_MARGIN = 1.25
+PENDING_CODE = 3
 
 
 def natural_key(name):
@@ -61,84 +79,246 @@ def case_list(names):
     return ", ".join(stems)
 
 
-def verify_one(evaluator, solution, program, error):
-    """评测一份编译好的解法，返回写入报告的字典。"""
-    report = {"source": solution.source, "role": solution.role, "expect": list(solution.expect),
-              "declared": solution.declared, "kind": solution.kind, "keep": solution.keep, "score": None, "maxMs": None, "convertedMs": None,
-              "timeMs": evaluator.time_of(solution.source), "timeFactor": evaluator.factor_of(solution.source),
-              "cases": {}, "problems": [], "warnings": []}
-    if program is None:
-        print(error.strip())
-        report["problems"].append("编译失败")
-        return report
-    results = sorted(evaluator.run(program), key=lambda case: natural_key(case.name))
-    report["score"], _ = evaluator.total({case.name: case.verdict for case in results})
-    report["cases"] = {case.name: {"verdict": case.verdict, "ms": case.elapsed_ms and round(case.elapsed_ms, 1),
-                                   "detail": case.detail} for case in results}
-    timed = [case for case in results if case.elapsed_ms is not None]
-    # 有测试点超时后被终止时，最慢用时没有测到。
-    killed = any(case.verdict == "TLE" and case.elapsed_ms is None for case in results)
-    slowest = max(timed, key=lambda case: case.elapsed_ms) if timed and not killed else None
-    if slowest:
-        report["maxMs"], report["maxCase"] = round(slowest.elapsed_ms, 1), slowest.name
-    verdicts = {case.verdict for case in results}
-    report["problems"] = solution.problems(verdicts, report["score"])
+class Verification:
+    """一份解法的评测过程。report 是写入报告的字典，待复测时可以带着上次的 report 继续。
 
-    if solution.role == "wrong" and solution.kind is None and report["score"] > UNLABELED_LIMIT:
-        report["warnings"].append("得分 %d，超过 %d。请在 spec.json 的 solutions 中用 kind 写明错在哪里：只错一处少见的细节写 detail，其余都应补数据卡掉" % (
-            report["score"], UNLABELED_LIMIT))
-    if solution.role == "brute" and solution.kind is None and report["score"] == 100:
-        report["warnings"].append("暴力得了满分，没有和正解拉开差距，建议扩大数据范围或收紧时限")
-    late = [case for case in results if case.verdict == "TLE"]
-    if solution.role == "wrong" and verdicts <= {"AC", "TLE"} and late and all(case.elapsed_ms is not None for case in late):
-        report["warnings"].append("只比时限慢一点，最慢 %.0fms，换一台更快的评测机可能会通过" % max(case.elapsed_ms for case in late))
-    return report
+    report["cases"] 只含运行过的测试点。待复测的测试点列在 pending，因为得分已有定论而没有运行的列在 skipped。
+    settled 为假表示结论还取决于待复测的测试点；retime 列出只需要重测用时的测试点。
+    close 列出只比时限慢一点、仍然判为超时的测试点。
+    """
+
+    def __init__(self, evaluator, solution, full, report=None):
+        self.evaluator, self.solution, self.full = evaluator, solution, full
+        self.names = sorted((name for name, _ in evaluator.pairs), key=natural_key)
+        self.report = report or {
+            "source": solution.source, "role": solution.role, "expect": list(solution.expect),
+            "declared": solution.declared, "kind": solution.kind, "keep": solution.keep, "score": None, "scoreMax": None,
+            "maxMs": None, "convertedMs": None, "timeMs": evaluator.time_of(solution.source),
+            "timeFactor": evaluator.factor_of(solution.source), "cases": {}, "pending": [], "skipped": [], "retime": [], "close": [],
+            "settled": True, "problems": [], "warnings": []}
+
+    def fail(self, text):
+        self.report["problems"] = [text]
+
+    def todo(self):
+        """还要运行的测试点。"""
+        report = self.report
+        if report["score"] is None and report["problems"]:
+            return []
+        if not report["cases"]:
+            return self.names
+        waiting = set(report["retime"])
+        if not report["settled"]:
+            waiting |= set(report["pending"]) | set(report["skipped"])
+        return [name for name in self.names if name in waiting]
+
+    # ── 结论 ────────────────────────────────────────────────────────────
+
+    def bounds(self, pending):
+        """不确定的测试点全部取最差与最好的结果时，返回两组 (不符合预期的地方, 得分)。
+
+        没有运行的测试点只考虑得分，不猜测它们会出现哪种错误。
+        """
+        cases, ends = self.report["cases"], []
+        for best in (False, True):
+            verdicts = {name: "TLE" if name in pending and not best else
+                        "AC" if name in pending and case["verdict"] == "TLE" else case["verdict"] for name, case in cases.items()}
+            seen = set(verdicts.values())
+            if best:
+                verdicts.update({name: "AC" for name in self.names if name not in cases})
+            score, _ = self.evaluator.total(verdicts)
+            ends.append((self.solution.problems(seen, score), score))
+        return ends
+
+    def decided(self, pending):
+        """剩下的测试点与 pending 中的无论结果如何，这份错解都符合预期。"""
+        (worst, _), (best, score) = self.bounds(pending)
+        limit = self.solution.limit
+        return not worst and not best and (limit is None or score <= limit)
+
+    def conclude(self):
+        report, pending = self.report, set(self.report["pending"])
+        (worst, low), (best, high) = self.bounds(pending)
+        limit = self.solution.limit
+        sure = [text for item, text in worst.items() if item in best]
+        # 错解是否得分过高也要有定论，没有标注类别时只影响提醒。
+        report["settled"] = bool(sure) or not (worst or best or (limit is not None and low <= limit < high))
+        report["problems"], report["score"], report["scoreMax"] = sure, low, high
+        report["skipped"] = [name for name in self.names if name not in report["cases"]]
+
+    # ── 运行 ────────────────────────────────────────────────────────────
+
+    def run(self, program, before):
+        """评测 todo() 中的测试点，before 是刚测到的本机速度；返回结束时测到的本机速度。"""
+        solution, machine = self.solution, self.evaluator
+        names = self.todo()
+        relax = before.slowdown if before and not before.reason else 1
+        # 一定允许超时、也没有写预期得分的暴力，超过多少都不影响结论。
+        exact = self.full or not (solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect)
+        may_stop = not self.full and solution.role != "std" and (solution.role == "wrong" or solution.kind is not None)
+        limit = round(self.report["timeMs"] * relax)
+        results, uncertain, timed_out = {}, set(self.report["pending"]), False
+        for case in machine.run(program, names, relax, exact):
+            results[case.name] = case
+            self.record(case)
+            uncertain.discard(case.name)
+            if self.doubtful(case, [before]) or machine.barely_late(case, limit):
+                uncertain.add(case.name)
+            timed_out = timed_out or case.verdict == "TLE"
+            if may_stop and timed_out and self.decided(uncertain):
+                break
+        after = machine.measure()
+        self.settle(results, [sample for sample in (before, after) if sample])
+        late = [name for name, case in results.items() if name not in self.report["pending"] and machine.barely_late(case, limit)]
+        retested = {}
+        while late and self.improvable(late):
+            case = machine.retest(program, results[late.pop(0)], relax)
+            self.record(case)
+            retested[case.name] = case
+        if retested:
+            after, before = machine.measure(), after
+            self.settle(retested, [sample for sample in (before, after) if sample])
+        close = {name for name in self.report["close"] if name not in results} | set(late)
+        close |= {name for name, case in retested.items() if case.verdict == "TLE"}
+        self.report["close"] = [name for name in self.names if name in close and name not in self.report["pending"]]
+        self.summarize(busy_reason([sample for sample in (before, after) if sample]))
+        return after
+
+    def record(self, case):
+        entry = self.report["cases"][case.name] = {
+            "verdict": case.verdict, "ms": case.elapsed_ms and round(case.elapsed_ms, 1), "detail": case.detail}
+        if case.retests:
+            entry["retests"], entry["firstMs"] = case.retests, round(case.first_ms, 1)
+
+    def improvable(self, late):
+        """这些只慢了一点的测试点通过以后，是否会减少不符合预期的地方，并且不带来新的。"""
+        (now, _), (then, _) = self.bounds(late)
+        return bool(set(now) - set(then)) and set(then) <= set(now)
+
+    def doubtful(self, case, samples):
+        """按前后测到的本机速度，这个测试点有没有超时是否还不能确定。"""
+        samples = [sample for sample in samples if sample]
+        busy = busy_reason(samples)
+        slowest = max((sample.slowdown for sample in samples), default=1) * (BUSY_MARGIN if busy else 1)
+        fastest = min((sample.slowdown for sample in samples), default=1) if not busy else 1
+        limit = self.report["timeMs"]
+        if case.verdict == "TLE":
+            return slowest > 1 and case.at_least_ms <= limit * slowest
+        return case.elapsed_ms is not None and case.elapsed_ms > limit * fastest + 1
+
+    def settle(self, results, samples):
+        """记下新的结果，并得出结论。"""
+        report = self.report
+        factor, busy = conversion(samples), busy_reason(samples)
+        pending = [name for name in report["pending"] if name not in results]
+        for name, case in results.items():
+            entry = report["cases"][name]
+            entry["convertedMs"] = round(case.elapsed_ms * factor, 1) if factor and case.elapsed_ms is not None else None
+            if self.doubtful(case, samples):
+                pending.append(name)
+        report["pending"] = [name for name in self.names if name in pending]
+        self.conclude()
+        slow = [name for name, entry in report["cases"].items() if (entry.get("convertedMs") or 0) > report["timeMs"] / TIME_RATIO]
+        waiting = [name for name in slow if (busy if name in results else name in report["retime"])]
+        report["retime"] = [name for name in self.names if name in waiting] if report["role"] == "std" else []
+        self.summarize(busy)
+
+    def summarize(self, busy):
+        """填写最慢用时与提醒。"""
+        report, solution = self.report, self.solution
+        cases = report["cases"]
+        timed = [name for name in self.names if name in cases and cases[name]["ms"] is not None]
+        # 有测试点超时后被终止时，最慢用时没有测到。
+        killed = any(case["verdict"] == "TLE" and case["ms"] is None for case in cases.values())
+        report["maxMs"], report["convertedMs"] = None, None
+        if timed and not killed:
+            slowest = max(timed, key=lambda name: (cases[name]["convertedMs"] or 0, cases[name]["ms"]))
+            report["maxMs"], report["maxCase"], report["convertedMs"] = cases[slowest]["ms"], slowest, cases[slowest]["convertedMs"]
+        warnings = report["warnings"] = []
+        if solution.role == "wrong" and solution.kind is None and report["score"] > UNLABELED_LIMIT:
+            warnings.append("得分 %d，超过 %d。请在 spec.json 的 solutions 中用 kind 写明错在哪里：只错一处少见的细节写 detail，其余都应补数据卡掉" % (
+                report["score"], UNLABELED_LIMIT))
+        if solution.role == "brute" and solution.kind is None and report["score"] == 100:
+            warnings.append("暴力得了满分，没有和正解拉开差距，建议扩大数据范围或收紧时限")
+        late = [case for case in cases.values() if case["verdict"] == "TLE"]
+        tight = self.tight()
+        warnings += tight
+        if not tight and solution.role == "wrong" and late and not busy and not report["pending"] and all(
+                case["verdict"] == "AC" or case["verdict"] == "TLE" and case["ms"] is not None for case in cases.values()):
+            warnings.append("只比时限慢一点，最慢 %.0fms，换一台更快的评测机可能会通过" % max(case["ms"] for case in late))
+        squeezed = [name for name in self.names if name in cases and cases[name].get("retests") and cases[name]["verdict"] == "AC"]
+        if squeezed:
+            warnings.append("%d 个测试点超时一点点，重测后压线通过：%s。时限偏紧，在 OJ 上可能超时，建议放宽时限或减小数据" % (
+                len(squeezed), "、".join("%s（第 %d 次）" % (name[:-3], cases[name]["retests"]) for name in squeezed)))
+        converted = report["maxMs"] if report["convertedMs"] is None else report["convertedMs"]
+        if report["role"] == "std" and not late and not squeezed and not report["retime"] and converted is not None and converted > report["timeMs"] / TIME_RATIO:
+            text = "%.0fms" % report["maxMs"] + ("" if report["convertedMs"] is None else "，换算后约 %.0fms" % converted)
+            warnings.append("最慢的测试点用时 %s，超过时限 %dms 的三分之一，建议放宽时限或减小数据" % (text, report["timeMs"]))
+
+
+    def tight(self):
+        """只超时一点点的测试点值得提醒的地方。"""
+        report, cases = self.report, self.report["cases"]
+        tried = [name for name in report["close"] if cases[name].get("retests")]
+        if tried:
+            return ["%d 个测试点只超时一点点，重测 %d 次仍然超时：%s" % (len(tried), cases[tried[0]]["retests"], case_list(tried))]
+        limit = self.solution.limit
+        if not report["close"] or limit is None or report["pending"]:
+            return []
+        _, (_, score) = self.bounds(set(report["close"]))
+        if score <= limit or report["score"] > limit:
+            return []
+        return ["%d 个测试点只比时限慢一点：%s。评测机快一点就会通过，得分会达到 %d，超过上限 %d" % (
+            len(report["close"]), case_list(report["close"]), score, limit)]
 
 
 def print_solution(report):
-    score = "" if report["score"] is None else "%d 分" % report["score"]
-    slowest = "" if report["maxMs"] is None else "，最慢 %.0fms（%s）" % (report["maxMs"], report["maxCase"])
-    expect = "" if report["role"] == "std" and not report["declared"] else "，预期 %s" % "/".join(report["expect"])
-    limit = "" if report["timeFactor"] == 1 else "，时限 %dms（C++ 的 %g 倍）" % (report["timeMs"], report["timeFactor"])
-    print("  %s%s%s%s" % (score, slowest, limit, expect))
+    if report["score"] is not None:
+        slowest = "" if report["maxMs"] is None else "，最慢 %.0fms（%s）" % (report["maxMs"], report["maxCase"])
+        if slowest and report["convertedMs"] is not None:
+            slowest += "，换算后约 %.0fms" % report["convertedMs"]
+        expect = "" if report["role"] == "std" and not report["declared"] else "，预期 %s" % "/".join(report["expect"])
+        limit = "" if report["timeFactor"] == 1 else "，时限 %dms（C++ 的 %g 倍）" % (report["timeMs"], report["timeFactor"])
+        print("  %s%s%s%s" % (score_text(report), slowest, limit, expect))
     for verdict in VERDICTS[1:]:
-        names = [name for name, case in report["cases"].items() if case["verdict"] == verdict]
+        names = [name for name, case in report["cases"].items() if case["verdict"] == verdict and name not in report["pending"]]
         if names:
-            print("  %s %d 个：%s" % (verdict, len(names), case_list(names)))
+            print("  %s %d 个：%s" % (verdict, len(names), case_list(sorted(names, key=natural_key))))
+    if report["skipped"]:
+        print("  没有运行 %d 个，得分已有定论：%s" % (len(report["skipped"]), case_list(report["skipped"])))
+    if report["pending"]:
+        print("  机器正忙，不能确定是否超时 %d 个%s：%s" % (
+            len(report["pending"]), "，不影响结论" if report["settled"] else "", case_list(report["pending"])))
+    if report["retime"]:
+        print("  机器正忙，需要重测用时 %d 个：%s" % (len(report["retime"]), case_list(report["retime"])))
     if report["keep"]:
         print("  [keep] 允许满分，理由：%s" % report["keep"])
     for text in report["warnings"]:
         print("  [warn] %s" % text)
     for text in report["problems"]:
         print("  [FAIL] %s" % text)
-    if not report["problems"]:
+    if not report["settled"]:
+        print("  [retest] 待复测")
+    elif not report["problems"]:
         print("  [ok] 符合预期")
 
 
-def convert_times(report, machine):
-    """全部评测结束后填写换算用时，并检查标程离时限的距离。"""
-    if report["maxMs"] is None:
-        return
-    local = converted = report["maxMs"]
-    time_ms = report["timeMs"]
-    text = "%.0fms" % local
-    if machine:
-        converted = report["convertedMs"] = round(local * machine["factor"], 1)
-        text += "，换算后约 %.0fms" % converted
-    if report["role"] != "std":
-        return
-    if local > time_ms:
-        if converted <= time_ms:
-            report["warnings"].append("最慢的测试点用时 %s。本机较慢或正忙，建议空闲后重跑" % text)
-    elif converted > time_ms / TIME_RATIO:
-        report["warnings"].append("最慢的测试点用时 %s，超过时限 %dms 的三分之一，建议放宽时限或减小数据" % (text, time_ms))
+def saved_report(pdir, tools):
+    """上次验题留下待复测的测试点，之后题目与工具都没有改动时，返回当时的报告；否则返回 None。"""
+    record = load_record(pdir, "verify")
+    if record is None or not record.get("unfinished") or record.get("tools") != tools:
+        return None
+    return None if changed_files(pdir, record["snapshot"], input_names(pdir, "verify")) else record["report"]
 
 
-def find_overscored(pdir, spec, solutions, reports, args):
-    """得分过高的错解，思路或细节有错的逐份与标程对拍。"""
+def find_overscored(pdir, spec, solutions, reports, args, known):
+    """得分过高的错解，思路或细节有错的逐份与标程对拍。known 是上次的结论，这次没有重新评测的解法沿用。"""
     found, std = [], reports[0]
     for solution, report in zip(solutions, reports):
         if solution.limit is None or report["score"] is None or report["score"] <= solution.limit:
+            continue
+        if solution.source in known:
+            found.append(known[solution.source])
             continue
         if solution.kind in ("slow", "close") or "WA" not in solution.expect:
             stress = {"status": "skipped", "message": "答案正确只是较慢，对拍找不到反例，需要扩大数据范围、补最坏数据或收紧时限"
@@ -172,6 +352,8 @@ def main():
     ap = argparse.ArgumentParser(description="一键验题：运行标程、暴力与全部错解，核对预期结果")
     ap.add_argument("problem_dir")
     ap.add_argument("--json", metavar="文件", help="把完整结果写入 JSON 文件")
+    ap.add_argument("--rerun", action="store_true", help="全部重做，不沿用上次机器正忙时留下的结果")
+    ap.add_argument("--full", action="store_true", help="得分已有定论时也运行剩下的测试点，并测出超时的实际用时")
     ap.add_argument("--no-stress", action="store_true", help="错解得分过高时不自动对拍")
     ap.add_argument("--stress-seconds", type=float, default=20, help="每份得分过高的错解最多对拍多少秒，缺省 20")
     ap.add_argument("--jobs", type=int, help="编译与对拍的线程数，缺省按核心数；评测总是逐份进行")
@@ -194,35 +376,58 @@ def main():
     if undeclared:
         warnings.append("没有写明预期结果，只确认了不能通过：%s" % "、".join(undeclared))
 
-    recorder = Recorder(pdir, "verify")
-    reports = []
-    with tempfile.TemporaryDirectory(prefix="oiwb-verify-", ignore_cleanup_errors=True) as folder:
+    recorder, tools = Recorder(pdir, "verify"), tools_digest()
+    saved = None if args.rerun or args.full else saved_report(pdir, tools)
+    kept = {report["source"]: report for report in saved["solutions"]} if saved else {}
+    with tempfile.TemporaryDirectory(prefix="aho-verify-", ignore_cleanup_errors=True) as folder:
         evaluator = Evaluator(pdir, folder, timing=True)
+        runs = [Verification(evaluator, solution, args.full, kept.get(solution.source)) for solution in solutions]
+        chosen = [run for run in runs if run.todo()]
+        if saved:
+            print("[retest] 题目没有改动，沿用上次的结果，只复测 %d 份解法的 %d 个测试点；全部重做时加 --rerun" % (
+                len(chosen), sum(len(run.todo()) for run in chosen)))
         # 编译可以同时进行；评测逐份进行，避免互相影响计时。
-        programs = evaluator.compile_all([solution.path(pdir) for solution in solutions], args.jobs)
-        evaluator.measure()
-        for index, (solution, program) in enumerate(zip(solutions, programs), 1):
-            print("[step %d/%d] %s（%s）" % (index, len(solutions), solution.source, ROLES[solution.role]), flush=True)
-            reports.append(verify_one(evaluator, solution, *program))
-            print_solution(reports[-1])
-        evaluator.measure()
+        compiled = evaluator.compile_all([run.solution.path(pdir) for run in chosen], args.jobs)
+        programs = {}
+        speed = evaluator.measure()
+
+        def judge(run, label):
+            nonlocal speed
+            print("[step %d/%d] %s%s（%s）" % (runs.index(run) + 1, len(runs), label, run.solution.source, ROLES[run.solution.role]), flush=True)
+            speed = run.run(programs[run], speed)
+            print_solution(run.report)
+
+        for run, (program, error) in zip(chosen, compiled):
+            if program is None:
+                print("[step %d/%d] %s（%s）" % (runs.index(run) + 1, len(runs), run.solution.source, ROLES[run.solution.role]), flush=True)
+                print(error.strip())
+                run.fail("编译失败")
+                print_solution(run.report)
+                continue
+            programs[run] = program
+            if not saved or not (speed and speed.reason):
+                judge(run, "复测 " if saved else "")
+        if any(run.todo() for run in programs):
+            speed = evaluator.measure()
+        for run in programs:        # 刚才只忙了一会儿时，马上就能复测
+            if run.todo() and not (speed and speed.reason):
+                judge(run, "复测 ")
         early = evaluator.early_exit_problems()
     machine = evaluator.machine.report()
+    reports = [run.report for run in runs]
+    waiting = {run.solution.source: len(run.todo()) for run in runs if run.todo()}
+    undecided = [report["source"] for report in reports if not report["settled"]]
 
     print()
-    if machine:
-        if machine["busy"]:
-            warnings.append(machine["message"])
-        else:
-            print("[speed] %s" % machine["message"])
-    for report in reports:
-        known = len(report["warnings"])
-        convert_times(report, machine)
-        if report["convertedMs"] is not None:
-            print("  %s 最慢 %.0fms，换算后约 %.0fms" % (report["source"], report["maxMs"], report["convertedMs"]))
-        for text in report["warnings"][known:]:
-            print("  [warn] %s" % text)
-    overscored = find_overscored(pdir, spec, solutions, reports, args)
+    if waiting:
+        warnings.append("%s待复测 %s。空闲后再次验题，只会重跑这些" % (
+            "" if machine is None else "%s。" % machine["message"], "、".join("%s 的 %d 个测试点" % entry for entry in waiting.items())))
+    elif machine:
+        print("[speed] %s%s" % (machine["message"], "。结论不受影响" if machine["busy"] else ""))
+    known = {entry["source"]: entry for entry in saved["overscored"]} if saved else {}
+    for run in chosen:
+        known.pop(run.solution.source, None)
+    overscored = find_overscored(pdir, spec, solutions, reports, args, known)
     print_overscored(overscored)
 
     problems = ["%s：选手程序立即退出时，interactor %s" % entry for entry in early]
@@ -245,8 +450,14 @@ def main():
         message += "；interactor 不能处理选手提前退出"
     if errors:
         message += "；答案上界没有通过核对"
-    ok = not failed and not problems
-    result = {"ok": ok, "message": message, "timeMs": evaluator.time_ms, "compile": evaluator.compile_flags,
+    status = "failed" if failed or problems else "pending" if undecided else "ok"
+    if undecided:
+        text = "%d 份要等机器空闲后复测：%s" % (len(undecided), "、".join(undecided))
+        message = "%s；%s" % (message, text) if status == "failed" else "%d 份解法中有 %s，其余符合预期" % (len(reports), text)
+    elif waiting and status == "ok":
+        message += "，标程用时要等机器空闲后重测"
+    ok = status == "ok"
+    result = {"ok": ok, "status": status, "unfinished": bool(waiting), "message": message, "timeMs": evaluator.time_ms, "compile": evaluator.compile_flags,
               "timeFactors": evaluator.factors, "warnings": warnings, "problems": problems,
               "machine": machine, "overscored": overscored, "interactor": interactor,
               "answer": {"ok": not errors, "message": conclusion} if conclusion else None,
@@ -255,10 +466,10 @@ def main():
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False)
-    recorder.save(ok, message, result)
+    recorder.save(ok, message, result, status=status, unfinished=bool(waiting), tools=tools)
     print("[result] %s" % message)
     if not ok:
-        sys.exit(1)
+        sys.exit(PENDING_CODE if status == "pending" else 1)
 
 
 if __name__ == "__main__":

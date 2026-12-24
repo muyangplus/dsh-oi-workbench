@@ -9,7 +9,7 @@ languages.py —— 解法可以使用的编程语言：怎样编译、怎样运
     Python   优先用 pypy3，没有安装时用当前的 Python，后者通常慢得多
     Kotlin   kotlinc，运行参数与 Java 相同
 
-环境变量 OIWB_SOLUTION_PYTHON 指定运行 Python 解法的解释器，例如 python3；它不影响生成器与工作台自己的脚本。
+环境变量 AHO_SOLUTION_PYTHON 指定运行 Python 解法的解释器，例如 python3；它不影响生成器与工作台自己的脚本。
 
 C++ 的编译在 local_judge.py 中。checker、interactor、校验程序与函数交互题的 grader 只能用 C++，
 数据生成器用 C++ 或 Python，它们不经过这里。
@@ -25,6 +25,8 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+
+from legacy import setting
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,7 @@ def language_of(source):
 
 def solution_python():
     """返回 (解释器, 是否退回了普通 Python)。"""
-    chosen = os.environ.get("OIWB_SOLUTION_PYTHON")
+    chosen = setting("AHO_SOLUTION_PYTHON")
     if chosen:
         return chosen, False
     pypy = shutil.which("pypy3")

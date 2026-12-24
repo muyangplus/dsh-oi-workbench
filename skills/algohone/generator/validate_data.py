@@ -16,7 +16,7 @@ validate_data.py —— 数据合法性校验。
       为空时按总体范围检查。validator.testset() 为 data、sample 或 stress（对拍数据）。
     - 上下界按变量名统计，变量名不能含数字；确实取不到的界在名字前（下界）或后（上界）加 ~。
 
-结果保存在题目目录的 .oiwb/ 中，数据改动后会提示过期，见 check_state.py。用 --validator 指定别的程序时不保存。
+结果保存在题目目录的 .aho/ 中，数据改动后会提示过期，见 check_state.py。用 --validator 指定别的程序时不保存。
 
 退出码: 0 全部合法或没有校验程序，1 有不合法的数据或无法校验；无法校验时输出中没有 [result]。
 """
@@ -101,7 +101,7 @@ def validate(pdir, source, recorder=None, jobs=None):
     files = [(folder, name) for folder in ("data", "sample") for name in input_files(pdir, folder)]
     if not any(folder == "data" for folder, _ in files):
         sys.exit("[error] data/ 下没有 .in 文件")
-    with tempfile.TemporaryDirectory(prefix="oiwb-validate-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="aho-validate-", ignore_cleanup_errors=True) as tmp:
         validator = Validator(source, tmp)
         validator.finish()
 

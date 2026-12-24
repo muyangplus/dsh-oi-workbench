@@ -200,6 +200,8 @@ python generator/blind_review.py <路径>...
   checker、interactor、校验程序与生成器总是用这一组
 - 时限：C 与 C++ 用 `time`，其他语言乘以 `timeFactors` 中的倍数，缺省都是 2；写了 `--time` 时各语言都用它。
   倍数在 Python 中计算，两种评测实现收到的时限相同
+- 重测：超过时限不到 10% 的测试点最多重测 10 次，有一次在时限内就按那一次的结果，并提醒压线通过。
+  开关、次数与范围保存在数据目录的 `retest.json`，用 `algohone config retest`、`retest-times` 与 `retest-percent` 修改
 - 支持 stdio 与 `spec.json` 中的 `fileIO`
 - 输出比较：OI 全文比较（过滤行末空格及文末换行）
 - 逐点输出 AC/WA/TLE/MLE/RE 与得分
@@ -210,7 +212,7 @@ python generator/blind_review.py <路径>...
   自动加 `-I generator/testlib`；内置 testlib.h v0.9.41（MIT，见 `testlib/README.md`）
 - Windows 本地时间仅参考；正式时限以目标 OJ 的评测机为准
 - 启动程序与比较大输出由 C++ 加速内核 `native_core.cpp` 完成，首次使用时自动编译并缓存。
-  Windows 上、编译失败或设置 `OIWB_NATIVE=0` 时改用 Python 实现，结论相同，每个测试点约多 20 毫秒
+  Windows 上、编译失败或设置 `AHO_NATIVE=0` 时改用 Python 实现，结论相同，每个测试点约多 20 毫秒
 
 ## 导入题目包（import_package.py）
 
@@ -281,6 +283,7 @@ python generator/stress_test.py examples/demo --source wrong_int.cpp   # 寻找�
 - 小数据由 `generator/gen_small.py`（或 `gen_small.cpp`）生成：第一个参数是种子，向标准输出写一组输入。
 - 有 `validator.cpp` 时每组数据先经过校验，不合法就停止并指出种子。
 - 反例保存为 `stress/<程序名>-<种子>.in`、`.ans`（参考程序的输出）与 `.out`（被测程序的输出），保留找到的最短一组。
+  它们写进 `stress/.gitignore`，不会被 git 提交；自己放进 `stress/` 的数据和自己写的 `.gitignore` 不受影响。
   不会自动加入 `data/`，也不进入题目包。下次运行先重跑已保存的反例。
 - `--rounds`、`--seed`、`--seconds`（缺省最多运行 120 秒）、`--reference`、`--generator` 见 `--help`。
 - 退出码：0 没有反例，1 找到反例或无法对拍；无法对拍时输出 `[error]`，没有 `[result]`。
@@ -292,15 +295,19 @@ python generator/stress_test.py examples/demo --source wrong_int.cpp   # 寻找�
 ```bash
 python generator/batch_check.py <题库目录>                                 # 校验、验题、对拍、检查题目
 python generator/batch_check.py <题库目录> --steps data,validate,verify    # 重造数据后再校验与验题
+python generator/batch_check.py <题库目录> --failed                        # 只重跑上次没有通过或待复测的
 python generator/batch_check.py <题目目录> <题目目录> --steps stress --rounds 1000 --jobs 2
 ```
 
 - 步骤总是按 `data`、`validate`、`verify`、`stress`、`check` 的次序，一步做完全部题目再做下一步。`data` 会改写 `data/`，不在缺省的步骤中。
 - `--jobs` 是最多同时处理的题数。验题要测用时，总是逐题进行，期间不运行别的检查。
 - 每做完一题就保存。中断后再运行同一条命令，已经通过、之后没有改动的跳过，没有通过的重做；`--rerun` 全部重做。
-- 汇总表写入 `<题库目录>/.oiwb/batch.md`，各步的完整输出写入 `<题目目录>/.oiwb/batch-<步骤>.log`，`--json` 给出供程序读取的结果。
+- `--failed` 只重跑上次没有通过、无法运行或待复测的，上次通过的一律沿用，更新工具后也不重做；之后改动过的在表中注明，不算“全部通过”。
+- 机器正忙时留下的“待复测”在全部题目验完后复测一次，仍然忙就留到下次，再次运行只重跑这些测试点。
+- 这次没有做的检查，以前的结果没有通过或已过期时，这道题单独列出，不算“全部通过”，不影响退出码。
+- 汇总表写入 `<题库目录>/.aho/batch.md`，各步的完整输出写入 `<题目目录>/.aho/batch-<步骤>.log`，`--json` 给出供程序读取的结果。
 - 缺少校验程序、生成器、暴力解法或小数据生成器的步骤记为“缺少”，不算失败。
-- 退出码：0 没有失败，1 有题目没有通过或无法运行，130 中断。
+- 退出码：0 没有失败，1 有题目没有通过、待复测或无法运行，130 中断。
 - 它逐题调用各个脚本，依赖它们的退出码、`[result]`、`[warn]`、`[error]` 与 `verify_solutions.py --json`，修改这些输出时要一并核对。
 
 ## 一键验题（verify_solutions.py）
@@ -308,6 +315,7 @@ python generator/batch_check.py <题目目录> <题目目录> --steps stress --r
 ```bash
 python generator/verify_solutions.py examples/demo
 python generator/verify_solutions.py examples/demo --no-stress          # 错解得分过高时不自动对拍
+python generator/verify_solutions.py examples/demo --full               # 不提前停止，测出超时的实际用时
 python generator/verify_solutions.py examples/demo --stress-seconds 60  # 每份错解最多对拍 60 秒，缺省 20
 ```
 
@@ -316,6 +324,11 @@ python generator/verify_solutions.py examples/demo --stress-seconds 60  # 每份
 - 交互题会试一次选手程序立即退出，interactor 崩溃、5 秒内没有结束、判为通过或报告 `_fail` 时算失败。
 - 填写了 `answer` 时核对[答案上界](#答案上界answer_boundpy)，没有通过时算失败。
 - `--jobs` 限制编译与对拍的线程数。评测总是逐份进行，不受影响。
+- 错解出现超时，并且剩下的测试点不会让它得分过高时，跳过剩下的，因此看不到它们可能出现的其他结果。
+  没有写预期得分的暴力运行全部测试点，但超过时限后马上终止。`--full` 关闭这两项。
+- 超时一点点的测试点，通过与否会决定这份解法是否符合预期时才重测，因此太慢的错解不会靠重测通过。
+- 机器正忙时，可能影响结论的超时记为“待复测”。题目没有改动时再次运行，只重跑这些测试点；`--rerun` 全部重做。
+- 退出码：0 全部符合预期，1 有不符合的，3 没有不符合的，但还有待复测的。
 
 ## 用时换算（benchmark.py）
 
@@ -325,10 +338,12 @@ python generator/benchmark.py --set-reference 1450   # 换成自己的 OJ
 python generator/benchmark.py --reset
 ```
 
-- 一键验题与本地评测在前后各跑一小段基准程序，把本机用时换算成参考机器上的用时。缺省的参考机器是一台较慢的云服务器。
+- 本地评测在前后、一键验题在每份解法前后各跑一小段基准程序，把本机用时换算成参考机器上的用时。缺省的参考机器是一台较慢的云服务器。
 - 要按自己的 OJ 换算，把 `benchmark.cpp` 当作普通程序提交，时限设为 10 秒，再把显示的毫秒数填给 `--set-reference`。
 - 换算是估计值，只用于显示与“标程不超过时限三分之一”的提醒，不改变 AC、TLE 等结论。
-- 分不到完整的核心、其他程序占用一半以上的核心、比以前最快时慢很多，或评测期间速度变化很大时，提醒机器正忙。
+- 分不到完整的核心、其他程序占用一半以上的核心，或评测期间速度变化很大时，提醒机器正忙。
+- 速度稳定、只是比平时慢很多时，一键验题按慢的倍数放宽时限。
+- 设置环境变量 `AHO_IGNORE_BUSY=1` 时不判断机器是否正忙或变慢，超时总是按本机用时。
 
 ## 答案上界（answer_bound.py）
 
@@ -342,11 +357,12 @@ python generator/benchmark.py --reset
 - `type` 是标程保存答案的类型：`int`、`unsigned int`、`long long`（缺省）、`unsigned long long`、`__int128` 或 `big`。`big` 表示高精度，可以不写 `max`。
 - 上界超出类型范围，或 `data/`、`sample/` 中有答案超过上界时，检查失败。
 - 上界超过 `int` 或 `long long`，数据中却没有这么大的答案时，提醒补极限数据。
+- 上界是 `data/` 中最大答案的 1000 倍以上时，提醒核对上界是否填错，或补答案更大的数据。
 - 只核对最终答案，不核对中间结果。
 
 ## 检查结果（check_state.py）
 
-`verify_solutions.py`、`validate_data.py` 与 `stress_test.py` 结束时，把结论与输入文件的指纹写入题目目录的 `.oiwb/`。
+`verify_solutions.py`、`validate_data.py` 与 `stress_test.py` 结束时，把结论与输入文件的指纹写入题目目录的 `.aho/`。
 `tools/check_problem.py` 据此提醒已过期或没有通过的结果，也可以单独查看：
 
 ```bash
@@ -369,11 +385,20 @@ python generator/review_problem.py <题目目录> --plan --items blind [--out <�
 ```
 
 - 各项都可以单独选：`statement`、`difficulty`、`mistakes`、`idea`、`scores`、`limits`、`blind`。不写 `--items` 时为前三项。
-- 结果按项合并到 `.oiwb/review.json`，每一项各自判断是否过期，不影响 `tools/check_problem.py` 的结果。
+- 结果按项合并到 `.aho/review.json`，每一项各自判断是否过期，不影响 `tools/check_problem.py` 的结果。
 - 错解是否被数据卡住取自最近一次验题。思路与实现类的错解要 WA，复杂度类要 TLE 或 MLE，否则显示为没有按预期的方式出错。
 - 报告有误时列出全部问题，不保存，退出码为 1。
+- 多道题的盲审用 `blind_batch.py`，规则与单题相同：
+
+```bash
+python generator/blind_batch.py export <题库目录> --out <目录> --group 5   # 分组导出题面，各组要说的话在 prompts.md
+python generator/blind_batch.py save <题库目录>                            # 保存交回的报告并汇总，--from 指明在哪里查找报告
+python generator/blind_batch.py summary <题库目录> --json blind.json       # 只汇总，另存一份供程序读取
+```
+
+- 汇总表写入 `<题库目录>/.aho/blind.md`。`export` 跳过已有结果的与正在等报告的题目，`--redo` 全部重新导出。
 - 要求中不列出现有难度，保存以后才显示对照。
-- 盲审由 `statement_pack.py` 导出题面，不含难度、标签、标程、题解与测试数据。最近一次导出记录在 `.oiwb/blind.json`，
+- 盲审由 `statement_pack.py` 导出题面，不含难度、标签、标程、题解与测试数据。最近一次导出记录在 `.aho/blind.json`，
   报告中的 `id` 要与它相同；是否过期与导出时的题面比较。选了 `blind` 时其余的项要等盲审保存以后再取得要求。
 
 ## 完整样例、整卷 PDF 与 Lemon
@@ -433,6 +458,8 @@ python generator/analyze_contest.py results.json --problems <题目目录>... --
 - 读取 `.csv`、`.xlsx` 成绩表，或两个 bridge 的 `fetch_results.py` 取回的 `.json`。成绩表的格式：每行一名选手，每题一列得分，
   逐点结果用 `<题目列名>#<序号>` 列。
 - `--problems` 按比赛顺序给出题目目录，用来显示测试点名称并统计子任务；`--columns` 指定得分列，`--full` 指定每题满分，缺省为 100。
+- `--scores 文件` 另外写出每个人的用户名与各题得分率，供面板的多场分析使用，`--account` 指定用户名所在的列；`fetch_results.py` 取成绩时要加 `--names`。
+  这些文件含有个人信息，不要放进题目目录或提交到 git。
 - 以 `[note]` 列出偏难（平均低于满分的 20%）、偏易（高于 85%）、区分度低于 0.2 的题目，无人通过、通过率低于 5% 或人人通过的测试点，
   以及通过者完全相同的相邻子任务。参赛不足 10 人时不下结论。
 

@@ -168,8 +168,8 @@ npx @muyangplus/algohone config update-mirror gh-proxy.com
 
 ## 从 dsh-oi-workbench 迁移
 
-0.4.1 及更早的版本名为 `dsh-oi-workbench`，没有自动更新，需要手动迁移一次。命令、技能、MCP 服务与工具都改用新名，
-旧命令 `oiwb` 仍可使用，环境变量仍是 `OIWB_*`。按原来的安装方式选择一种：
+0.4.1 及更早的版本名为 `dsh-oi-workbench`，没有自动更新，需要手动迁移一次。命令、技能、MCP 服务、工具与环境变量都改用新名，
+以前的题目、设置、检查结果与环境变量不用改，仍然有效。按原来的安装方式选择一种：
 
 **`algohone install`**：运行一次更新，技能、程序副本、内置面板与 MCP 配置会一起换成新名和新版本。项目级接入加 `--project <目录>`。
 

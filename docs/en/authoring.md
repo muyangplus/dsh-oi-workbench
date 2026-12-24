@@ -50,7 +50,7 @@ apple/
 ├── generator/           # gen.py makes the data, gen_small.py is for stress testing, manual/ holds handwritten inputs
 ├── similar.txt          # abstract description used for duplicate search
 ├── stress/              # counterexamples found by stress testing, generated
-├── .oiwb/               # latest check results and publishing records, generated
+├── .aho/               # latest check results and publishing records, generated
 ├── data-backup/         # old files replaced when regenerating data, generated
 ├── additional_file/     # attachments, such as a large-sample archive
 └── VERIFICATION.md      # verification notes

@@ -103,7 +103,7 @@ def main():
 
     # 3) 选手程序提前退出
     if interactive:
-        with tempfile.TemporaryDirectory(prefix="oiwb-spj-", ignore_cleanup_errors=True) as folder:
+        with tempfile.TemporaryDirectory(prefix="aho-spj-", ignore_cleanup_errors=True) as folder:
             problems = Evaluator(pdir, folder).early_exit_problems()
         if problems:
             for name, problem in problems:

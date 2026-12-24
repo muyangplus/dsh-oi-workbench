@@ -31,7 +31,7 @@ limits 时限与数据范围、blind 盲审。不写 --items 时为前三项。
 盲审的报告由看不到标程与难度的审题者填写，格式写在导出目录的 README.md 中。其中的 id 对应最近一次导出，
 没有导出过或 id 不符时不能保存；结果是否过期与导出时的题面比较。
 
-结果保存在题目目录的 .oiwb/review.json，按项合并：没有审查的项保留上次的结果。之后改动过相关文件会标为过期。
+结果保存在题目目录的 .aho/review.json，按项合并：没有审查的项保留上次的结果。之后改动过相关文件会标为过期。
 每种错解是否被数据卡住，从最近一次验题的结果中读取，见 verify_solutions.py。
 
 退出码: 0 成功，1 报告有误或无法读取题目。审查出问题不影响退出码。
@@ -44,7 +44,7 @@ import re
 import sys
 import uuid
 
-from check_state import FOLDER, FORMAT, changed_files, load_record, match_files, now, read_spec, take_snapshot, write_record
+from check_state import FORMAT, changed_files, load_record, match_files, now, read_spec, state_path, take_snapshot, write_record
 from misleading import enabled, trap_state, verified_solutions
 from presets import Preset, SKILL, fold
 from solutions import SUFFIXES
@@ -211,7 +211,7 @@ def _names(pdir, key):
 def load_items(pdir):
     """已保存的各项；没有、损坏或格式不同时为空。"""
     try:
-        with open(os.path.join(pdir, FOLDER, RECORD + ".json"), encoding="utf-8") as f:
+        with open(state_path(pdir, RECORD + ".json"), encoding="utf-8") as f:
             record = json.load(f)
         if record["format"] != FORMAT:
             return {}
@@ -253,7 +253,7 @@ def mistake_status(mistake, results):
     if not mistake["source"]:
         return "missing", []
     result = results.get(mistake["source"])
-    if result is None or not result["cases"]:
+    if result is None or not result["cases"] or result.get("settled") is False:
         return "unknown", []
     failed = {name: case["verdict"] for name, case in result["cases"].items() if case["verdict"] != "AC"}
     if not failed:
@@ -382,12 +382,27 @@ def blind_guide(token, limits):
     ])
 
 
-def print_blind(pdir, folder, rest):
-    """导出题面，并说明怎样交给审题者。"""
+def export_blind(pdir, folder):
+    """导出题面并记下这次导出，返回 export_pack 的结果。之前的导出从此作废。"""
     token = uuid.uuid4().hex[:12]
     snapshot = take_snapshot(pdir, _names(pdir, BLIND), ITEMS[BLIND][4])
     pack = export_pack(pdir, folder, lambda limits: blind_guide(token, limits))
-    write_record(pdir, BLIND, {"format": FORMAT, "id": token, "message": "已导出题面", "finishedAt": now(), "snapshot": snapshot})
+    write_record(pdir, BLIND, {"format": FORMAT, "id": token, "folder": pack["folder"], "message": "已导出题面", "finishedAt": now(), "snapshot": snapshot})
+    return pack
+
+
+def reviewer_prompt(folder, several=False):
+    """交给审题者的话。several 为 True 时，folder 中每个子目录是一道题。"""
+    task = ("其中每个子目录是一道题，彼此无关。逐题从 README.md 开始，按其中的要求审题，把结果写到同一子目录的 report.json。"
+            "各题的 README.md 只有评测设置与报告的 id 不同。做完一题就写好报告，再看下一题，每题都要认真想，不要赶进度。"
+            if several else "从 README.md 开始，按其中的要求审题，把结果写到 %s。" % os.path.join(folder, "report.json"))
+    return ("> 你是独立的审题者。只阅读 %s 目录中的文件。%s不要打开其他目录，不要联网搜索%s。"
+            % (folder, task, "这些题" if several else "这道题"))
+
+
+def print_blind(pdir, folder, rest):
+    """导出题面，并说明怎样交给审题者。"""
+    pack = export_blind(pdir, folder)
     folder = pack["folder"]
     print("# 盲审：%s\n\n%s" % (os.path.basename(os.path.abspath(pdir)), sections()["盲审"]))
     print("\n## 这次导出\n\n- 题面目录：%s" % folder)
@@ -396,8 +411,7 @@ def print_blind(pdir, folder, rest):
     if rest:
         print("- 其余的项（%s）等盲审结果保存以后，再用 --items %s 取得要求" % ("、".join(ITEMS[key][0] for key in rest), ",".join(rest)))
     print("\n交给审题者的话，原样使用，不要补充对题目的看法：\n")
-    print("> 你是独立的审题者。只阅读 %s 目录中的文件，从 README.md 开始，按其中的要求审题，把结果写到 %s。"
-          "不要打开其他目录，不要联网搜索这道题。" % (folder, os.path.join(folder, "report.json")))
+    print(reviewer_prompt(folder))
 
 
 def print_state(state):

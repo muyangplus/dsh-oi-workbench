@@ -22,7 +22,7 @@ see the [comparison table in the generator notes](../../skills/algohone/generato
 |---|---|
 | Hydro 5.1.5 and 4.19.1, HOJ | Publishing, comparing, updating, and creating contests on locally hosted instances, not on production sites |
 | SyncOJ | Packages on a 0.6.0 test instance |
-| DOMjudge 9.0.3, QDUOJ, UOJ Community Edition | Publishing and overwriting on locally hosted instances. QDUOJ and UOJ were images from 2021 and 2019. Not verified on production sites |
+| DOMjudge 9.0.3, QDUOJ, UOJ Community Edition | Publishing, comparing, updating, and creating contests on locally hosted instances. QDUOJ and UOJ were images from 2021 and 2019. Not verified on production sites |
 | DMOJ judge 4.1.0 | Packages judged on a locally hosted instance |
 | HUSTOJ, Luogu | Not verified on a real instance |
 
@@ -151,7 +151,7 @@ You need an account that can manage problems. Only passwords are supported as cr
 
 | Judge | Account | After publishing |
 |---|---|---|
-| DOMjudge | Has the admin role | The problem is in the problem list and invisible to teams. Add it to a contest in the admin site |
+| DOMjudge | Has the admin role | The problem is in the problem list, invisible to teams until it is added to a contest |
 | QDUOJ | An administrator who can manage problems, without two-factor authentication | Hidden by default |
 | UOJ Community Edition | Super administrator | Hidden by default, with an ID assigned by UOJ |
 
@@ -160,8 +160,7 @@ In the panel:
 1. Add a connection in the OJ tab with the address of the home page, user name, and password;
 2. In the Problems (题目) tab, open Publish (发布), select the connection, click Dry run (预演), and confirm.
 
-Once a problem has been published, the form switches to overwriting. The dry run logs in and shows the problem to be overwritten, and nothing changes until you confirm.
-Overwriting keeps the ID and visibility and does not back up the online content. Existing submissions are not rejudged automatically.
+To change a published problem, see [Update a published problem](#update-a-published-problem). To create a contest, see [Contests](contests.md#create-the-contest).
 
 You can also run the script:
 
@@ -173,12 +172,12 @@ python <skill-dir>/oj-bridge/publish_problem.py --oj domjudge \
 
 - QDUOJ does not support problems with a checker or subtasks, or interactive problems, and packaging them fails with an error. DOMjudge has no partial scores.
 - For support of scores, formulas, and attachments, see the [generator notes](../../skills/algohone/generator/README.md#其他-ojbuild_oj_packagepy) (Chinese).
-- Creating contests and reading results on these judges is not supported. Use the judge's website.
+- Reading results from these judges is not supported. Export them on the judge's website.
 - For version differences and what to do after a failure, see the [integration notes](../../skills/algohone/oj-bridge/README.md) (Chinese).
 
 ## Check after publishing
 
-After publishing to Hydro or HOJ, the workbench fetches the problem and compares the statement, time limit, memory limit, scores, and all test data with your local copy, and shows the visibility.
+After publishing to any judge except SyncOJ, the workbench fetches the problem and compares the statement, time limit, memory limit, scores, and all test data with your local copy, and shows the visibility.
 Differences are listed but never fixed automatically. If the comparison does not finish, the problem is still published, and you can click Compare online problem (核对线上题目) later.
 
 The automatic comparison does not replace checking by hand. On the judge's website, confirm that:
@@ -190,13 +189,14 @@ The automatic comparison does not replace checking by hand. On the judge's websi
 
 ## Update a published problem
 
-After changing the statement, settings, or data, you can update the original problem on Hydro and HOJ directly. In the panel, under Publish to OJ (发布到 OJ):
+After changing the statement, settings, or data, you can update the original problem directly on any judge except SyncOJ. In the panel, under Publish to OJ (发布到 OJ):
 
-1. Enter the problem ID, or leave it empty to use `pid` from `spec.json`;
+1. Problems published from here use the ID they were given. For others, enter the problem ID, or leave it empty to use `pid` from `spec.json`. UOJ always needs an ID;
 2. Click Compare online problem (核对线上题目). The workbench fetches the online content and lists the differences without changing anything online;
 3. Review the differences and click Confirm update (确认更新). The problem is compared once more afterwards.
 
-You can also run a script. The scripts for the two judges have the same name, and the ID option is `--pid` for Hydro and `--problem-id` for HOJ:
+You can also run a script. The scripts have the same name for every judge, and the ID option is `--pid` for Hydro and `--problem-id` for the others.
+The scripts for DOMjudge, QDUOJ, and UOJ are in `oj-bridge/` and also need `--oj`:
 
 ```bash
 # List the differences and print a confirmation code
@@ -211,8 +211,11 @@ python <skill-dir>/hydro-bridge/update_problem.py --problem-dir apple \
 - The confirmation code stands for the differences you saw. If the online or local content changes afterwards, the update stops and you need to compare again.
 - The ID, visibility, submissions, and content set only on the website, such as allowed languages and statements in other languages, stay the same.
 - Settings missing locally, such as tags or difficulty, are not compared and not cleared.
-- Extra test data online is kept on Hydro by default, and you can tick a box to delete it (`--delete-extra` in the script). HOJ replaces the whole data set, so it is always deleted.
-- Before updating, the online content to be changed is backed up to `~/.algohone/backups`, which is never cleaned automatically.
+- Extra test data online is kept on Hydro by default, and you can tick a box to delete it (`--delete-extra` in the script). The other judges replace the whole data set, so it is always deleted.
+- Before updating, the online content to be changed is backed up to `~/.algohone/backups`, which is never cleaned automatically. UOJ offers no data download, so its backups contain no test data.
+- If a DOMjudge problem is already in a contest, an update affects the contest immediately. QDUOJ contests use a copy of the problem, which an update does not change. The comparison warns about both.
+- The UOJ website only shows the beginning of each data file. When publishing or updating, the workbench writes a digest of the data, `algohone_sha256`, to `problem.conf` to detect changes in larger files.
+  Problems never published or updated by version 0.7.0 or later have no digest, and the comparison tells you how many files were compared only at the beginning.
 - Existing submissions are not rejudged automatically. Rejudge them on the judge if needed.
 - If the problem is being used in a contest, you get a warning, because the update affects the contest immediately.
 

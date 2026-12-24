@@ -5,9 +5,9 @@ batch_check.py —— 批量检查：对整个题库依次做校验、验题、�
 
 用法:
     python batch_check.py [<题库目录或题目目录> ...] [--steps validate,verify,stress,check]
-        [--jobs N] [--rerun] [--rounds 10000] [--seconds 120] [--root <题库目录>] [--json <文件>]
+        [--jobs N] [--rerun | --failed] [--full] [--rounds 10000] [--seconds 120] [--root <题库目录>] [--json <文件>]
 
-    没有写目录时检查 OIWB_ROOT 或当前目录中的全部题目，查找范围与管理面板相同。
+    没有写目录时检查 AHO_ROOT 或当前目录中的全部题目，查找范围与管理面板相同。
 
 步骤，总是按下面的次序进行，一步做完全部题目再做下一步：
     data      重造数据（make_data.py）。会改写 data/，旧文件照常备份，因此要在 --steps 中写明才做
@@ -24,18 +24,24 @@ batch_check.py —— 批量检查：对整个题库依次做校验、验题、�
 中断与续跑:
     每做完一题就保存。按 Ctrl+C 中断后，再运行同一条命令，已经通过、之后又没有改动的会跳过，
     没有通过的重做。全部重做时加 --rerun。换了工具版本，或改了 --rounds 与 --seconds，也会重做。
+    --failed 只重跑上次没有通过、无法运行或待复测的题目。上次通过的直接沿用，换了工具版本或改动过也不重做，
+    改动过的会在表中注明；从来没有做过的不补做。
+
+机器正忙:
+    验题时的对错与得分照常保留，只有结论取决于用时的测试点记为“待复测”，见 verify_solutions.py。
+    全部题目验完后再复测一次，仍然忙就留到下次：再次运行同一条命令，只重跑这些测试点。
 
 结果:
-    <题库>/.oiwb/batch.md               最近一次的汇总表
-    <题目>/.oiwb/batch-<步骤>.log        这一步的完整输出
+    <题库>/.aho/batch.md               最近一次的汇总表
+    <题目>/.aho/batch-<步骤>.log        这一步的完整输出
     没有通过、得分过高的错解与各项提醒列在汇总表下面。
     缺少校验程序、生成器、暴力解法等而没有做的，记为“缺少”，不算失败，但会在汇总中列出。
+    这次没有做的步骤，以前的结果没有通过或已过期时，这道题不算“全部通过”，单独列出，不影响退出码。
 
-退出码: 0 没有失败，1 有题目没有通过或无法运行，130 中断。
+退出码: 0 没有失败，1 有题目没有通过、待复测或无法运行，130 中断。
 """
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -49,14 +55,16 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from check_state import (FOLDER, JUDGE_KEYS, KINDS, changed_files, input_names, load_record, match_files, now,
-                         state_folder, take_snapshot, write_record)
+from check_state import (FOLDER, JUDGE_KEYS, KINDS, changed_files, check_states, input_names, load_record, match_files,
+                         now, state_folder, state_path, take_snapshot, tools_digest, write_record)
+from legacy import setting
 from library import find_problems, library_root
 from local_judge import CACHE_VARIABLE
 from make_data import MANUAL, DataError, find_commands
 from solutions import SolutionError, find_solution
 from spec_support import resolve_judge
 from validate_data import find_validator, input_files
+from verify_solutions import PENDING_CODE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEPS = {
@@ -69,21 +77,10 @@ STEPS = {
 DEFAULT_STEPS = "validate,verify,stress,check"
 # 重造数据时，spec.json 中影响结果的字段。
 DATA_KEYS = JUDGE_KEYS + ("generator",)
-PASS, FAIL, ERROR, MISSING = "通过", "未通过", "无法运行", "缺少"
+PASS, FAIL, ERROR, PENDING, MISSING = "通过", "未通过", "无法运行", "待复测", "缺少"
 # 每道题的校验程序、checker 与 interactor。
 HELPERS_PER_PROBLEM = 3
 MAX_CACHE = 400
-
-
-def tools_digest():
-    """脚本的指纹。更新工具后，以前的结果不再沿用。"""
-    digest = hashlib.sha256()
-    for folder in (HERE, os.path.join(HERE, "..", "tools")):
-        for name in sorted(os.listdir(folder)):
-            if name.endswith((".py", ".cpp")) and name != os.path.basename(__file__):
-                with open(os.path.join(folder, name), "rb") as f:
-                    digest.update(name.encode("utf-8") + b"\0" + f.read())
-    return digest.hexdigest()
 
 
 def read_json(path):
@@ -152,19 +149,23 @@ class Runner:
         if step == "stress":
             seconds = self.args.seconds * max(1, (os.cpu_count() or 1) / jobs)
             return ["--rounds", str(self.args.rounds)], ["--seconds", "%g" % seconds, "--jobs", str(jobs)]
+        if step == "verify" and self.args.full:
+            return ["--full"], ["--jobs", str(jobs)]
         return [], ["--jobs", str(jobs)]
 
     def identity(self, step):
-        limits = [self.args.rounds, self.args.seconds] if step == "stress" else []
+        limits = [self.args.rounds, self.args.seconds] if step == "stress" else ["full"] if step == "verify" and self.args.full else []
         return [self.tools, *limits]
 
     # ── 沿用以前的结果 ──────────────────────────────────────────────────
 
     def reuse(self, pdir, step):
         """之前批量检查时通过、之后没有改动的结果；没有时返回 None。"""
-        entry = read_json(os.path.join(pdir, FOLDER, "batch.json")).get(step)
+        entry = read_json(state_path(pdir, "batch.json")).get(step)
         try:
-            if self.args.rerun or entry["identity"] != self.identity(step) or entry["result"]["status"] != PASS:
+            if self.args.rerun or entry["result"]["status"] != PASS or entry["result"].get("unfinished"):
+                return None
+            if entry["identity"] != self.identity(step) and not self.args.failed:
                 return None
             if step == "data":
                 snapshot, names = entry["snapshot"], data_files(pdir)
@@ -174,9 +175,16 @@ class Runner:
                 if record is None or record["finishedAt"] != entry["finishedAt"]:
                     return None
                 snapshot, names = record["snapshot"], input_names(pdir, step)
-            return None if changed_files(pdir, snapshot, names) else {**entry["result"], "reused": True}
+            changed = changed_files(pdir, snapshot, names)
+            if changed and not self.args.failed:
+                return None
+            return {**entry["result"], "reused": True, "changed": changed}
         except (KeyError, TypeError, ValueError):
             return None
+
+    def tried(self, pdir, step):
+        """以前批量检查时做过这一步，不论结果。检查题目不保存结果，总是重做。"""
+        return step == "check" or step in read_json(state_path(pdir, "batch.json"))
 
     def keep(self, pdir, step, result, started):
         """保存一题一步的结果，供下次沿用。"""
@@ -185,10 +193,11 @@ class Runner:
             entry["snapshot"] = take_snapshot(pdir, data_files(pdir), DATA_KEYS)
         else:
             record = load_record(pdir, step)
-            if record is None or record["finishedAt"] < started:
+            if record is not None and record["finishedAt"] >= started:
+                entry["finishedAt"] = record["finishedAt"]
+            elif result["status"] == PASS:
                 return
-            entry["finishedAt"] = record["finishedAt"]
-        saved = read_json(os.path.join(pdir, FOLDER, "batch.json"))
+        saved = read_json(state_path(pdir, "batch.json"))
         try:
             write_record(pdir, "batch", {**saved, step: entry})
         except OSError as error:
@@ -235,20 +244,22 @@ class Runner:
             while not force and time.monotonic() < deadline and any(p.poll() is None for p in running):
                 time.sleep(0.05)
 
-    def run(self, pdir, step, jobs):
-        """做一题的一步，返回 {status, message, warnings, seconds, reused?, std?}。"""
+    def run(self, pdir, step, jobs, retest=False):
+        """做一题的一步，返回 {status, message, warnings, seconds, reused?, std?}。retest 表示只复测刚才待复测的测试点。"""
         reason = missing_reason(pdir, step)
         if reason:
             return {"status": MISSING, "message": reason, "warnings": [], "seconds": 0}
         reused = self.reuse(pdir, step)
         if reused:
             return reused
+        if self.args.failed and not self.tried(pdir, step):
+            return None
         fixed, other = self.options(step, jobs)
         folder = tempfile.mkdtemp(prefix="batch-", dir=self.tmp)
         log, report = os.path.join(folder, "output.log"), os.path.join(folder, "report.json")
         command = [sys.executable, os.path.join(HERE, STEPS[step][1]), pdir, *fixed, *other]
         if step == "verify":
-            command += ["--json", report]
+            command += ["--json", report] + (["--rerun"] if self.args.rerun and not retest else [])
         began, started = time.monotonic(), now()
         try:
             code = self.execute(command, log)
@@ -256,8 +267,7 @@ class Runner:
                 result = conclude(step, code, f.read(), read_json(report))
             result["seconds"] = round(time.monotonic() - began, 1)
             self.save_log(pdir, step, log)
-            # 机器正忙时用时不准，下次重测。
-            if step != "check" and not result.get("busy"):
+            if step != "check":
                 self.keep(pdir, step, result, started)
             return result
         finally:
@@ -289,7 +299,9 @@ def conclude(step, code, output, report):
             result["std"] = {"maxMs": slowest["maxMs"], "convertedMs": slowest.get("convertedMs"), "timeMs": slowest["timeMs"]}
         result["overscored"] = [{"source": one["source"], "score": one["score"], "limit": one["limit"], "message": one["stress"]["message"]}
                                 for one in report.get("overscored") or []]
-        result["busy"] = bool((report.get("machine") or {}).get("busy"))
+        result["unfinished"] = bool(report.get("unfinished"))
+        if code == PENDING_CODE:
+            result["status"] = PENDING
         result["message"] = "；".join(details) if code != 0 and details else report.get("message") or "".join(results[-1:])
     elif step == "check":
         result["message"] = "；".join(errors)
@@ -321,7 +333,8 @@ def cell(result):
     if result is None:
         return "未做"
     count = len(result["warnings"])
-    return result["status"] + ("，%d 条提醒" % count if count else "")
+    changed = "，之后有改动" if result.get("changed") else ""
+    return result["status"] + changed + ("，%d 条提醒" % count if count else "")
 
 
 def time_cell(std):
@@ -333,8 +346,17 @@ def time_cell(std):
     return "%.0f / %d ms" % (std["convertedMs"], std["timeMs"])
 
 
-def summarize(steps, names, results):
-    """返回 (汇总的各行, 结论)。results 是 {(题目, 步骤): 结果}。"""
+def older_problems(pdir, steps):
+    """这次没有做的检查中，以前的结果没有通过、待复测或已过期的，返回说明。"""
+    found = []
+    for state in check_states(pdir):
+        if state["kind"] not in steps and (state["changed"] or not state["ok"]):
+            found.append("%s%s" % (state["label"], "结果已过期" if state["changed"] else "待复测" if state["pending"] else "没有通过"))
+    return found
+
+
+def summarize(steps, names, results, older):
+    """返回 (汇总的各行, 结论)。results 是 {(题目, 步骤): 结果}，older 是 {题目: older_problems 的结果}。"""
     timed = "verify" in steps
     header = ["题目"] + [STEPS[step][0] for step in steps] + (["标程换算用时 / 时限"] if timed else [])
     rows = [header]
@@ -351,6 +373,9 @@ def summarize(steps, names, results):
     found = [(name, step, results[name, step]) for name in names for step in steps if (name, step) in results]
     section("没有通过：", ["%s，%s%s：%s" % (name, STEPS[step][0], one["status"], one["message"])
                        for name, step, one in found if one["status"] in (FAIL, ERROR)])
+    section("机器正忙，待复测，空闲后再次运行只重跑这些测试点：", ["%s：%s" % (name, one["message"])
+                                                  for name, _, one in found if one["status"] == PENDING or one.get("unfinished")])
+    section("这次没有做，但以前的结果需要处理：", ["%s：最近一次%s" % (name, "、".join(older[name])) for name in names if older.get(name)])
     section("得分过高的解法：", ["%s，%s：%d 分，上限 %d 分。%s" % (name, bad["source"], bad["score"], bad["limit"], bad["message"])
                           for name, _, one in found for bad in one.get("overscored", [])])
     missing = {}
@@ -362,23 +387,49 @@ def summarize(steps, names, results):
     warned = {}
     for name, step, one in found:
         for text in one["warnings"]:
-            if step == "check" and any(text.startswith("最近一次%s没有通过" % KINDS[kind]) for kind in steps if kind in KINDS):
+            if step == "check" and any(text.startswith(("最近一次%s" % label, "%s结果已过期" % label)) for label in KINDS.values()):
                 continue        # 上面已经列出
+            if step == "verify" and one.get("unfinished") and "空闲后再次验题" in text:
+                continue
             warned.setdefault("%s：%s" % (STEPS[step][0], text), []).append(name)
     section("提醒：", ["%s（%s）" % (text, "、".join(dict.fromkeys(who))) for text, who in warned.items()])
 
     failed = [name for name in names if any((results.get((name, step)) or {}).get("status") in (FAIL, ERROR) for step in steps)]
     undone = [name for name in names if any((name, step) not in results for step in steps)]
-    partial = [name for name in names if name not in failed and name not in undone
-               and any(results[name, step]["status"] == MISSING for step in steps)]
-    parts = ["%d 题全部通过" % (len(names) - len(set(failed) | set(undone)) - len(partial)), "%d 题没有通过" % len(failed)]
+    pending = [name for name in names if name not in failed and any((results.get((name, step)) or {}).get("status") == PENDING for step in steps)]
+    undone = [name for name in undone if name not in failed and name not in pending]
+    taken = set(failed) | set(pending) | set(undone)
+    partial = [name for name in names if name not in taken and any(results[name, step]["status"] == MISSING for step in steps)]
+    taken |= set(partial)
+    # 每题只算在一类中，因此“全部通过”的题没有任何需要处理的结果。
+    stale = [name for name in names if name not in taken and (older.get(name) or any(results[name, step].get("changed") for step in steps))]
+    parts = ["%d 题全部通过" % (len(names) - len(taken) - len(stale)), "%d 题没有通过" % len(failed)]
+    parts += ["%d 题待复测" % len(pending)] if pending else []
+    parts += ["%d 题这次通过，但有以前的结果没有通过或已过期" % len(stale)] if stale else []
     parts += ["%d 题缺少文件，有的步骤没有做" % len(partial)] if partial else []
-    parts += ["%d 题没有做完" % len([name for name in undone if name not in failed])] if undone else []
+    parts += ["%d 题没有做完" % len(undone)] if undone else []
     return lines, "共 %d 题：%s" % (len(names), "，".join(parts))
 
 
 def duration(seconds):
     return "%d 秒" % seconds if seconds < 90 else "%d 分钟" % round(seconds / 60)
+
+
+def retest(runner, problems, jobs, results):
+    """全部题目验完后，复测机器正忙时留下的测试点。仍然忙时不再继续，留到下次。"""
+    waiting = [pdir for pdir in problems if (results.get((runner.name(pdir), "verify")) or {}).get("unfinished")]
+    if waiting:
+        print("复测 %d 题中受机器正忙影响的测试点" % len(waiting), flush=True)
+    for index, pdir in enumerate(waiting, 1):
+        name = runner.name(pdir)
+        before = results[name, "verify"]
+        result = runner.run(pdir, "verify", jobs, retest=True)
+        result["seconds"] = round(result["seconds"] + before["seconds"], 1)
+        results[name, "verify"] = result
+        print("[复测 %d/%d] %s  %s" % (index, len(waiting), name, cell(result)), flush=True)
+        if result.get("unfinished"):
+            print("机器仍然忙，其余的留到下次。空闲后再次运行同一条命令，只会重跑这些测试点", flush=True)
+            break
 
 
 def run_step(runner, step, problems, jobs, results):
@@ -403,16 +454,21 @@ def run_step(runner, step, problems, jobs, results):
         try:
             for index, future in enumerate(as_completed(futures), 1):
                 result, name = future.result(), futures[future]
+                if result is None:
+                    print("[%s %d/%d] %s  以前没有做过，跳过" % (label, index, total, name), flush=True)
+                    continue
                 results[name, step] = result
                 fresh = not result.get("reused") and result["status"] != MISSING
                 spent, worked = spent + result["seconds"] * fresh, worked + fresh
                 left = spent / worked * (total - index) / workers if worked else 0
                 print("[%s %d/%d] %s  %s%s%s" % (
                     label, index, total, name, cell(result),
-                    "，没有改动，沿用上次结果" if result.get("reused") else "，%.1f 秒" % result["seconds"] if fresh else "，" + result["message"],
+                    "，沿用上次结果" if result.get("changed") else "，没有改动，沿用上次结果" if result.get("reused") else "，%.1f 秒" % result["seconds"] if fresh else "，" + result["message"],
                     "（最多还需约 %s）" % duration(left) if left >= 60 else ""), flush=True)
-                if result["status"] in (FAIL, ERROR):
+                if result["status"] in (FAIL, ERROR, PENDING):
                     print("    %s" % result["message"], flush=True)
+            if step == "verify":
+                pool.submit(retest, runner, problems, jobs, results).result()
         except BaseException:
             runner.stop()
             raise
@@ -421,11 +477,14 @@ def run_step(runner, step, problems, jobs, results):
 
 def parse_args():
     parser = argparse.ArgumentParser(description="批量检查整个题库，可以中断后继续，最后给出汇总表")
-    parser.add_argument("paths", nargs="*", metavar="目录", help="题库目录或题目目录，缺省为 OIWB_ROOT 或当前目录")
+    parser.add_argument("paths", nargs="*", metavar="目录", help="题库目录或题目目录，缺省为 AHO_ROOT 或当前目录")
     parser.add_argument("--steps", default=DEFAULT_STEPS, metavar="步骤",
                         help="要做的步骤，用逗号分隔，可选 %s，缺省 %s。data 会改写 data/" % ("、".join(STEPS), DEFAULT_STEPS))
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1, metavar="N", help="最多同时处理几题，缺省为核数；验题总是逐题进行")
-    parser.add_argument("--rerun", action="store_true", help="全部重做，不沿用以前的结果")
+    again = parser.add_mutually_exclusive_group()
+    again.add_argument("--rerun", action="store_true", help="全部重做，不沿用以前的结果")
+    again.add_argument("--failed", action="store_true", help="只重跑上次没有通过或待复测的题目，其余沿用上次结果")
+    parser.add_argument("--full", action="store_true", help="验题时，得分已有定论也运行剩下的测试点")
     parser.add_argument("--rounds", type=int, default=10000, help="每题对拍的轮数，缺省 10000")
     parser.add_argument("--seconds", type=float, default=120, help="每题对拍最长多少秒，按占满全部核心计算，缺省 120")
     parser.add_argument("--root", metavar="题库目录", help="在这个目录中查找重名的题目，并保存汇总表")
@@ -438,7 +497,7 @@ def parse_args():
     args.steps = [step for step in STEPS if step in given]
     if args.jobs < 1 or args.rounds < 1 or args.seconds <= 0:
         parser.error("--jobs、--rounds 与 --seconds 必须大于 0")
-    args.paths = args.paths or [args.root or os.environ.get("OIWB_ROOT") or os.getcwd()]
+    args.paths = args.paths or [args.root or setting("AHO_ROOT") or os.getcwd()]
     for path in args.paths + ([args.root] if args.root else []):
         if not os.path.isdir(path):
             sys.exit("[error] 目录不存在: %s" % path)
@@ -467,7 +526,7 @@ def main():
         signal.signal(number, interrupt)
 
     results, interrupted = {}, False
-    with tempfile.TemporaryDirectory(prefix="oiwb-batch-", ignore_cleanup_errors=True) as tmp:
+    with tempfile.TemporaryDirectory(prefix="aho-batch-", ignore_cleanup_errors=True) as tmp:
         runner = Runner(args, root, problems, tmp)
         names = [runner.name(pdir) for pdir in problems]
         print("题库 %s，%d 题" % (root, len(problems)), flush=True)
@@ -477,7 +536,7 @@ def main():
         except (KeyboardInterrupt, Interrupted):
             interrupted = True
 
-    lines, message = summarize(args.steps, names, results)
+    lines, message = summarize(args.steps, names, results, {runner.name(pdir): older_problems(pdir, args.steps) for pdir in problems})
     print("\n" + "\n".join(lines))
     finished = now()
     try:

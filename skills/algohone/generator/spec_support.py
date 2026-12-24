@@ -194,7 +194,7 @@ def limit_errors(spec):
 def replacing(path):
     """给出一个临时路径，正常结束后换成 path。中途失败或被终止时，原来的文件保持不变。"""
     folder, name = os.path.split(os.path.abspath(path))
-    with tempfile.TemporaryDirectory(prefix=".oiwb-", dir=folder, ignore_cleanup_errors=True) as staging:
+    with tempfile.TemporaryDirectory(prefix=".aho-", dir=folder, ignore_cleanup_errors=True) as staging:
         partial = os.path.join(staging, name)
         yield partial
         os.replace(partial, path)

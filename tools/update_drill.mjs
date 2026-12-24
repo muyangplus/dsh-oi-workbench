@@ -28,7 +28,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const { name, version: candidate } = manifest
 const count = Number(process.argv[2] ?? 2)
-const work = realpathSync(mkdtempSync(join(tmpdir(), 'oiwb-drill-')))
+const work = realpathSync(mkdtempSync(join(tmpdir(), 'aho-drill-')))
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const npm = (args, options = {}) => execFileSync('npm', args, { encoding: 'utf8', shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'ignore'], ...options })
 
@@ -73,7 +73,7 @@ function sandbox() {
   const home = mkdtempSync(join(work, 'home-'))
   const env = { ...process.env, HOME: home, USERPROFILE: home }
   // CI 环境变量会关闭后台更新；其余几项会改变数据目录或 npm 的行为。
-  for (const key of Object.keys(env)) if (/^(?:CI|OIWB_.*|npm_config_(?:registry|cache)|npm_package_.*)$/i.test(key)) delete env[key]
+  for (const key of Object.keys(env)) if (/^(?:CI|(?:AHO|OIWB)_.*|npm_config_(?:registry|cache)|npm_package_.*)$/i.test(key)) delete env[key] // 含旧名称
   // npx 按版本号缓存程序；与别处共用缓存时，会取到同一版本号的旧内容。
   env.npm_config_cache = join(home, '.npm')
   const app = join(home, '.algohone/app')
@@ -98,8 +98,9 @@ function sandbox() {
       child.once('close', (code) => (code === 0 ? done(child.output) : reject(new Error(`algohone ${args.join(' ')} 退出码 ${code}`))))
     }),
     versions: () => [app, join(home, '.agents/skills/algohone')].map((dir) => {
-      const file = join(dir, '.oiwb-install.json')
-      return existsSync(file) ? json(file).version : undefined
+      // 0.6.4 及更早的版本写的是旧名称的标记。
+      const file = ['.aho-install.json', '.oiwb-install.json'].map((name) => join(dir, name)).find((path) => existsSync(path)) // 含旧名称
+      return file === undefined ? undefined : json(file).version
     }),
   }
 }
@@ -120,7 +121,7 @@ async function updateTo(box, version) {
   }
   assert.deepEqual(box.versions(), [version, version], '程序副本与技能没有都更新')
   assert.match(readFileSync(join(box.home, '.codex/config.toml'), 'utf8'), /^tool_timeout_sec = /m, 'Codex 的工具时限没有补上')
-  assert.equal(json(join(box.home, '.config/opencode/plugins/algohone/.oiwb-install.json')).version, version, 'OpenCode 内置面板没有装上')
+  assert.equal(json(join(box.home, '.config/opencode/plugins/algohone/.aho-install.json')).version, version, 'OpenCode 内置面板没有装上')
 
   const list = await box.run('list')
   assert.ok(list.includes(`已安装 v${version}`) && !list.includes('可更新'), list)
@@ -166,7 +167,7 @@ try {
     const install = from === undefined
       ? [process.execPath, [join(root, 'lib/cli.js')]]
       : ['npm', ['exec', '--yes', `--package=${name}@${from}`, '--', 'algohone']]
-    execFileSync(install[0], [...install[1], 'install', '-a', 'codex,cursor,opencode'], { cwd: box.home, env: { ...box.env, OIWB_NO_UPDATE: '1' }, shell: process.platform === 'win32' && from !== undefined, stdio: ['ignore', 'ignore', 'inherit'] })
+    execFileSync(install[0], [...install[1], 'install', '-a', 'codex,cursor,opencode'], { cwd: box.home, env: { ...box.env, AHO_NO_UPDATE: '1', OIWB_NO_UPDATE: '1' } /* 含旧名称 */, shell: process.platform === 'win32' && from !== undefined, stdio: ['ignore', 'ignore', 'inherit'] })
     assert.equal(box.versions()[0], from ?? candidate)
     await box.run('config', 'update-source', base)
     if (from !== undefined) {

@@ -168,8 +168,8 @@ see the [authoring guide](authoring.md#custom-knowledge-base-and-reference-probl
 
 ## Migrate from dsh-oi-workbench
 
-Version 0.4.1 and earlier were named `dsh-oi-workbench` and had no automatic updates, so you need to migrate manually once. The command, skill, MCP server, and tools all use the new name.
-The old command `oiwb` still works, and environment variables are still named `OIWB_*`. Follow the part that matches how you installed it:
+Version 0.4.1 and earlier were named `dsh-oi-workbench` and had no automatic updates, so you need to migrate manually once. The command, skill, MCP server, tools, and environment variables all use the new name.
+Your existing problems, settings, check results, and environment variables keep working unchanged. Follow the part that matches how you installed it:
 
 **`algohone install`**: run an update once. The skill, program copy, built-in panel, and MCP configuration all switch to the new name and version. For a project-level connection, add `--project <directory>`.
 
