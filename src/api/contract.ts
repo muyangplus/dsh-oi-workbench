@@ -1,0 +1,1156 @@
+/**
+ * Shared wire contract between the AlgoHone host API and the Web panel.
+ *
+ * This module is imported by BOTH halves, so it must stay dependency-free:
+ * no Node built-ins, no Cordis, no React. The client bundle inlines the
+ * constants and erases the types; the host imports the types only.
+ *
+ * @module @muyangplus/algohone/api/contract
+ */
+
+/** Prefix of every host HTTP route this plugin owns. */
+export const API_PREFIX = '/algohone/api'
+
+/** Plugin package name, echoed by `/state`. */
+export const PLUGIN_NAME = '@muyangplus/algohone'
+
+/** Online judges a problem package can be built for, in display order. */
+export const PACKAGE_LABELS = {
+  hydro: 'Hydro',
+  hoj: 'HOJ',
+  syncoj: 'SyncOJ',
+  hustoj: 'HUSTOJ',
+  qduoj: 'QDUOJ',
+  luogu: '洛谷',
+  uoj: 'UOJ',
+  domjudge: 'DOMjudge',
+  dmoj: 'DMOJ',
+} as const
+
+/** One online judge with its own package format. */
+export type PackageKind = keyof typeof PACKAGE_LABELS
+
+/** Build target for one problem package; `both` is Hydro plus HOJ. */
+export type BuildTarget = PackageKind | 'both'
+
+/** Read-only facts about one discovered problem directory. */
+export interface ProblemBadges {
+  /** `problem.md` exists. */
+  readonly hasProblemMd: boolean
+  /** `solution/solution.md` exists. */
+  readonly hasSolution: boolean
+  /** `std/std.cpp` or `std/std.*` in another supported language exists. */
+  readonly hasStd: boolean
+  /** `spec.json` exists (every discovered problem has it). */
+  readonly hasSpec: boolean
+  /** Number of declared test cases (`spec.cases` length, or 0). */
+  readonly caseCount: number
+  /** `data/` holds at least one `.in` file. */
+  readonly hasData: boolean
+  /** Difficulty from 1 to 10 in `spec.json`; absent when it is not set. */
+  readonly difficulty?: number
+  /** Knowledge points in `spec.json`. */
+  readonly tags: readonly string[]
+  /** Whether a solution can earn part of the score; `false` for problems that must be passed as a whole. */
+  readonly partial: boolean
+}
+
+/** One rendered `problem.md`. */
+export interface ProblemStatement {
+  /** Safe to insert as is: raw HTML of the source is escaped. */
+  readonly html: string
+  /** Formulas or images that could not be shown. */
+  readonly warnings: readonly string[]
+  /** What the statement consists of; the fixed parts are left out. Empty when it could not be analysed. */
+  readonly parts: readonly StatementPart[]
+  /** The sample explanation follows a wrong solution on purpose. */
+  readonly misleading: boolean
+  /** The wrong solution it leads to, and whether the data catches it. */
+  readonly trap: { readonly source: string; readonly status: 'unset' | 'unknown' | 'unverified' | 'alive' | 'caught'; readonly message: string } | null
+}
+
+/** Parts of a statement that can be left out, in order. The generator has the same list in `statement_parts.py`. */
+export const STATEMENT_PARTS = {
+  background: '题目背景', explanation: '样例解释', bigSamples: '大样例', table: '测试点表格', limits: '时间与空间限制', notes: '说明与提示',
+} as const
+export type StatementPartKey = keyof typeof STATEMENT_PARTS
+
+/** One part of a statement as the panel lists it. */
+export interface StatementPart {
+  /** A {@link StatementPartKey}, or the heading of a section the author added. */
+  readonly key: string
+  readonly label: string
+  /** `problem.md` has it. */
+  readonly present: boolean
+  /** Contestants see it. */
+  readonly shown: boolean
+}
+
+/** One step of the authoring workflow, judged by the files present. */
+export interface ProblemStage {
+  readonly label: string
+  readonly done: boolean
+}
+
+/** One problem directory discovered under the workbench root. */
+export interface ProblemEntry {
+  /** Slash-separated path relative to the workbench root. */
+  readonly name: string
+  /** Absolute directory path. */
+  readonly path: string
+  readonly badges: ProblemBadges
+  /** Authoring stages in workflow order. */
+  readonly stages: readonly ProblemStage[]
+  readonly verified: VerifiedState
+  /** Where it was published from this machine. */
+  readonly publications: readonly ProblemPublication[]
+}
+
+/**
+ * Outcome of the last verification; `stale` when a file it used has changed since, `pending` when nothing failed
+ * but some cases must be judged again because the computer was busy.
+ */
+export type VerifiedState = 'none' | 'ok' | 'failed' | 'stale' | 'pending'
+
+/** One OJ connection a problem was published to. */
+export interface ProblemPublication {
+  readonly profileId: string
+  /** Address of the connection at that time; a record of another address no longer applies. */
+  readonly base: string
+  /** Problem id on the OJ; empty when the OJ assigned it. */
+  readonly pid: string
+  /** ISO time of the last publication, update or matching comparison; absent when the OJ is only known to differ. */
+  readonly at?: string
+  /** The local problem changed since, or differed at the last comparison. */
+  readonly stale: boolean
+}
+
+/** Online-judge kind the profile addresses. */
+export type OjKind = 'hydro' | 'hoj' | 'syncoj' | 'domjudge' | 'qduoj' | 'uoj'
+
+/** Display name of each OJ kind. */
+export const OJ_LABELS: Readonly<Record<OjKind, string>> = {
+  hydro: 'Hydro',
+  hoj: 'HOJ',
+  syncoj: 'SyncOJ',
+  domjudge: 'DOMjudge',
+  qduoj: 'QDUOJ',
+  uoj: 'UOJ',
+}
+
+/** OJs that share the scripts in `oj-bridge/`: they only take a user name and a password, and the workbench does not read their scores. */
+export type BasicOjKind = 'domjudge' | 'qduoj' | 'uoj'
+
+/** Whether an OJ is one of {@link BasicOjKind}. */
+export function isBasicOj(kind: OjKind): kind is BasicOjKind {
+  return kind === 'domjudge' || kind === 'qduoj' || kind === 'uoj'
+}
+
+/**
+ * One stored OJ connection profile. Secrets never live here: only the NAME of
+ * the environment variable that carries the password/token.
+ */
+export interface OjProfile {
+  /** Stable local id (`hydro-main`, `hoj-test`, ...). */
+  readonly id: string
+  readonly kind: OjKind
+  /** Display name shown by the panel. */
+  readonly name: string
+  /** Instance base URL, for example `https://hydro.example.com`. */
+  readonly base: string
+  /** Login user name, always empty for SyncOJ and required by {@link BasicOjKind}; otherwise empty means the credential is a Hydro cookie, or a HOJ token instead of a password. */
+  readonly user: string
+  /** Credential name (an environment variable name) holding the password, cookie or token. */
+  readonly credentialEnv: string
+}
+
+/** Persisted OJ configuration. */
+export interface OjConfig {
+  readonly profiles: readonly OjProfile[]
+  /** `id` of the profile the panel treats as default, or empty. */
+  readonly activeProfileId: string
+}
+
+/** Whether a named credential is available; never carries the value. */
+export interface CredentialStatus {
+  readonly configured: boolean
+  /** Layer supplying the value: `env`, `memory`, or one named by the DSH credential service. */
+  readonly source?: string
+}
+
+/** One publication to an OJ: a problem, or a contest made of published problems. */
+export interface PublishJob {
+  /** Problem path relative to the root, or the title of the contest. */
+  readonly problem: string
+  /** Id of the contest plan; absent when a problem is published. */
+  readonly contest?: string
+  /** Whether it overwrites a problem that is already published. */
+  readonly update?: boolean
+  /** Display name of the OJ connection. */
+  readonly target: string
+  readonly status: 'running' | 'ok' | 'failed'
+  readonly step: number
+  readonly steps: number
+  /** Current step while running, final result afterwards. */
+  readonly message: string
+  readonly command?: CommandResult
+}
+
+/** Result of one program on one test case. */
+export type Verdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE'
+
+/** What a solution is for: the model solution, a brute force, or a deliberate mistake. */
+export type SolutionRole = 'std' | 'brute' | 'wrong'
+
+/** What is wrong with a solution, see `KINDS` in `generator/solutions.py`. */
+export type SolutionKind = 'detail' | 'idea' | 'slow' | 'close'
+
+/** One solution in a {@link VerifyReport}. */
+export interface VerifiedSolution {
+  /** Path relative to the problem directory. */
+  readonly source: string
+  readonly role: SolutionRole
+  readonly expect: readonly Verdict[]
+  /** Whether `expect` was written in `spec.json` rather than derived from the role. */
+  readonly declared: boolean
+  /** What is wrong with it, which caps its score; `null` when not labelled. Missing in results saved before 0.6.4. */
+  readonly kind?: SolutionKind | null
+  /** Why a `close` solution may still get full marks. */
+  readonly keep?: string | null
+  /** `null` when it did not compile. The lowest possible score while cases are pending or skipped. */
+  readonly score: number | null
+  /** The highest possible score. This and the next three are missing in results saved before 0.7.0. */
+  readonly scoreMax?: number | null
+  /** Cases that may only have timed out because the computer was busy. */
+  readonly pending?: readonly string[]
+  /** Cases left out because they could not change the conclusion. */
+  readonly skipped?: readonly string[]
+  /** False while the conclusion depends on the pending cases. */
+  readonly settled?: boolean
+  /** Longest measured time; `null` when a case was stopped at the limit. */
+  readonly maxMs: number | null
+  /** Time limit of its language, and how many times the limit of C++ that is. Missing in results saved before 0.6.4. */
+  readonly timeMs?: number
+  readonly timeFactor?: number
+  /** `maxMs` converted to the reference machine. */
+  readonly convertedMs?: number | null
+  readonly cases: Readonly<Record<string, {
+    readonly verdict: Verdict
+    readonly ms: number | null
+    readonly detail: string
+    /** Judged again this many times because `firstMs` was only slightly over the limit. */
+    readonly retests?: number
+    readonly firstMs?: number
+  }>>
+  /** Where the result differs from the expectation; empty when it matches. */
+  readonly problems: readonly string[]
+  readonly warnings: readonly string[]
+}
+
+/** A solution that scores more than its kind or its declared score allows. */
+export interface OverscoredSolution {
+  readonly source: string
+  readonly kind: SolutionKind | null
+  readonly score: number
+  readonly limit: number
+  /** Result of the automatic search for a counterexample; `file` is relative to the problem directory. */
+  readonly stress: { readonly status: 'found' | 'none' | 'skipped'; readonly message: string; readonly file?: string }
+}
+
+/** Output of `verify_solutions.py --json`. The optional fields are missing in results saved before 0.6.4. */
+export interface VerifyReport {
+  readonly ok: boolean
+  /** `pending` when nothing failed but some solutions must be judged again. Missing in results saved before 0.7.0. */
+  readonly status?: 'ok' | 'failed' | 'pending'
+  /** Time limit of C and C++, in milliseconds. */
+  readonly timeMs: number
+  /** What C++ solutions were compiled with. */
+  readonly compile?: string
+  readonly warnings: readonly string[]
+  /** Failures that do not belong to one solution: the interactor or the answer bound. */
+  readonly problems?: readonly string[]
+  /** Speed of this computer; `null` when it could not be measured. */
+  readonly machine?: { readonly factor: number; readonly busy: boolean; readonly message: string } | null
+  readonly overscored?: readonly OverscoredSolution[]
+  /** Input file names in display order. */
+  readonly cases: readonly string[]
+  readonly solutions: readonly VerifiedSolution[]
+}
+
+/** Checks whose results are kept in the problem directory. */
+export type CheckKind = 'verify' | 'validate' | 'stress'
+
+/** Last saved result of one check, whichever entry it was run from. */
+export interface SavedCheck {
+  readonly kind: CheckKind
+  /** Whether the check passed. */
+  readonly ok: boolean
+  readonly message: string
+  /** ISO time. */
+  readonly finishedAt: string
+  /** Files changed since then; the result is out of date unless this is empty. */
+  readonly changed: readonly string[]
+  /** Only for `verify`. */
+  readonly report?: VerifyReport
+}
+
+/** Output of `find_similar.py --json`: whether the search text gives away the unpublished statement. */
+export interface SimilarReport {
+  /** Nothing was found; the user still has to read the text before publishing it. */
+  readonly ok: boolean
+  /** Content of `similar.txt`; empty when it is missing. */
+  readonly text: string
+  readonly errors: readonly string[]
+  readonly warnings: readonly string[]
+  /** Search sites the user can paste the text into. The system never sends it. */
+  readonly sites: readonly { readonly name: string; readonly url: string; readonly note: string }[]
+}
+
+/** Parts of a problem review; each one is optional. The host lists them with their labels. */
+export type ReviewKey = 'statement' | 'difficulty' | 'mistakes' | 'idea' | 'scores' | 'limits' | 'blind'
+
+/** One opinion of a review. Nothing is changed until the user agrees. */
+export interface ReviewFinding {
+  /** `must` misleads contestants or misjudges programs; `should` is an improvement. */
+  readonly level: 'must' | 'should'
+  readonly where: string
+  readonly issue: string
+  /** Text that can be adopted as it is; may be empty. */
+  readonly suggestion: string
+}
+
+/** A mistake contestants are likely to make, and what the last verification says about it. */
+export interface ReviewMistake {
+  readonly layer: string
+  readonly idea: string
+  /** Program relative to the problem directory; empty when nobody wrote it yet. */
+  readonly source: string
+  /**
+   * `weak`: fails, but not in the way its layer should; `unknown`: no valid verification; `missing`: no program.
+   * Absent for `blind`, whose reviewer knows nothing about the programs.
+   */
+  readonly status?: 'killed' | 'alive' | 'weak' | 'unknown' | 'missing'
+  /** Input files it fails on. */
+  readonly cases?: readonly string[]
+}
+
+/** Last result of one part of a review. */
+export interface ReviewResult {
+  readonly summary: string
+  readonly findings: readonly ReviewFinding[]
+  /** For `difficulty` and `blind`: the estimate, and what `spec.json` says now. */
+  readonly difficulty?: number
+  readonly level?: string | null
+  readonly current?: number | null
+  readonly currentLevel?: string | null
+  readonly reasons?: readonly string[]
+  readonly expected?: string
+  /** For `mistakes` and `blind`. */
+  readonly mistakes?: readonly ReviewMistake[]
+  /** Only for `blind`: what a reviewer came up with who saw nothing but the statement. */
+  readonly solved?: boolean
+  readonly solution?: string
+  readonly complexity?: string
+  readonly tags?: readonly string[]
+  /** Tags of `spec.json` the reviewer did not name, and the other way round. */
+  readonly tagsMissed?: readonly string[]
+  readonly tagsAdded?: readonly string[]
+}
+
+/** One part of a review; without `result` it was never reviewed. */
+export interface ReviewItem {
+  readonly key: ReviewKey
+  readonly label: string
+  readonly hint: string
+  /** Selected unless the user chooses otherwise. */
+  readonly default: boolean
+  /** ISO time. */
+  readonly finishedAt?: string
+  /** Files changed since then. */
+  readonly changed?: readonly string[]
+  readonly result?: ReviewResult
+}
+
+/** Output of `review_problem.py --json`. */
+export interface ReviewState {
+  readonly items: readonly ReviewItem[]
+}
+
+/** The running or most recent verification of one problem. */
+export interface VerifyJob {
+  /** Problem path relative to the root. */
+  readonly problem: string
+  readonly status: 'running' | 'ok' | 'failed'
+  readonly step: number
+  /** Number of solutions; 0 until the first one starts. */
+  readonly steps: number
+  /** Current solution while running, final result afterwards. */
+  readonly message: string
+  /** ISO time; absent while running. */
+  readonly finishedAt?: string
+  /** Absent while running, and when the run ended before every solution was judged. */
+  readonly report?: VerifyReport
+}
+
+/** Contest rules offered per OJ. */
+export type ContestRule = 'oi' | 'ioi' | 'acm'
+
+/** Rules each kind of OJ can create a contest with. */
+export const CONTEST_RULES: Readonly<Record<OjKind, readonly ContestRule[]>> = { hydro: ['oi', 'ioi', 'acm'], hoj: ['oi', 'acm'], syncoj: [], domjudge: ['acm'], qduoj: ['oi', 'acm'], uoj: ['oi', 'ioi'] }
+
+/** One contest on a SyncOJ server. */
+export interface SyncojContest {
+  readonly id: number
+  readonly name: string
+  /** SyncOJ status, such as `draft` or `running`. */
+  readonly status: string
+}
+
+/** What SyncOJ would import into a contest. */
+export interface SyncojPreview {
+  readonly contest: SyncojContest
+  /** Running, frozen, or between its start and end time. */
+  readonly inProgress: boolean
+  readonly problems: readonly {
+    readonly key: string
+    readonly ident: string
+    readonly title: string
+    /** Whether the contest already has a problem with this ident. */
+    readonly exists: boolean
+    readonly kind: string
+    readonly timeMs: number | null
+    readonly memoryMb: number | null
+    readonly cases: number
+    readonly score: number
+    readonly warnings: readonly string[]
+  }[]
+  readonly notes: readonly string[]
+  /** What the local check of the problems suggests to look at first. */
+  readonly reminders: readonly string[]
+}
+
+/** One difference between a published problem and the local one, described as what an update would do. */
+export interface OjChange {
+  /** Group shown by the panel: settings, statement, judging, or a kind of file. */
+  readonly area: string
+  readonly name: string
+  readonly kind: 'changed' | 'added' | 'removed'
+  /** Short value on the OJ; empty when there is none. */
+  readonly remote: string
+  readonly local: string
+  /** Lines of a diff, already shortened. */
+  readonly detail: readonly string[]
+}
+
+/** A published Hydro or HOJ problem compared with the local one. */
+export interface OjComparison {
+  readonly pid: string
+  readonly url: string
+  readonly same: boolean
+  /** Confirms an update of exactly this state; any later change on either side makes it invalid. */
+  readonly fingerprint: string
+  readonly changes: readonly OjChange[]
+  /** Test data files that only the OJ has. */
+  readonly extras: readonly string[]
+  /** Whether an update always deletes {@link extras}. */
+  readonly extrasRemoved: boolean
+  /** Settings that are shown but never changed, such as the visibility. */
+  readonly facts: readonly { readonly label: string; readonly value: string }[]
+  readonly warnings: readonly string[]
+  /** Number of local files compared. */
+  readonly checked: number
+}
+
+/** One saved contest plan (a manifest draft the panel can rebuild). */
+export interface ContestEntry {
+  readonly id: string
+  readonly title: string
+  /** Problem directory paths, relative to the root. */
+  readonly problems: readonly string[]
+  /** Id of the template preset; absent when it follows the one in use. */
+  readonly preset?: string
+  /** Lines of the paper's cover; absent when they come from the preset. */
+  readonly subtitle?: string
+  readonly level?: string
+  readonly time?: string
+  /** ISO timestamp of the last save. */
+  readonly updatedAt: string
+}
+
+/** Conditions for some of the problems of a contest. */
+export interface PickGroup {
+  readonly count: number
+  /** Lowest and highest difficulty, both inclusive. */
+  readonly min?: number
+  readonly max?: number
+  /** Name of a difficulty level of the preset, instead of `min` and `max`. */
+  readonly level?: string
+  /** The problem needs at least one of these; empty accepts all. */
+  readonly tags?: readonly string[]
+}
+
+/** Problems picked for one {@link PickGroup}. */
+export interface PickedGroup {
+  /** {@link ProblemEntry.name}, easiest first. */
+  readonly problems: readonly string[]
+  /** How many problems could not be found. */
+  readonly missing: number
+  /** Problems that nearly qualified, by what kept them out; only counted when some are missing. */
+  readonly skipped: { readonly used: number; readonly unfinished: number; readonly unrated: number; readonly taken: number }
+}
+
+/** Score statistics of one problem, or of the whole contest. */
+export interface ScoreStats {
+  readonly full: number
+  /** Contestants with a known score. The fields below are `null` when it is 0. */
+  readonly count: number
+  readonly mean: number | null
+  readonly median: number | null
+  readonly stdev: number | null
+  readonly max: number | null
+  /** Contestants with zero, in each tenth of the full score, and with the full score. */
+  readonly histogram: readonly number[]
+}
+
+/** How many contestants passed one test case or subtask. */
+export interface PassRate {
+  readonly passed: number
+  /** Contestants it was judged for; judges skip cases of a subtask that already failed. */
+  readonly ran: number
+  /** `null` when nobody ran it. */
+  readonly rate: number | null
+}
+
+/** Output of `analyze_contest.py --json`. It never names a contestant. */
+export interface ContestAnalysis {
+  readonly title: string
+  /** Contestants who submitted anything. */
+  readonly contestants: number
+  readonly absent: number
+  readonly total: ScoreStats
+  readonly problems: readonly (ScoreStats & {
+    readonly label: string
+    readonly title: string
+    readonly submitted: number
+    /** Correlation with the total of the other problems; `null` when it cannot be computed. */
+    readonly discrimination: number | null
+    readonly cases: readonly (PassRate & { readonly name: string })[]
+    readonly groups: readonly (PassRate & { readonly label: string; readonly score: number | null; readonly cases: readonly string[] })[]
+    readonly findings: readonly string[]
+  })[]
+  readonly warnings: readonly string[]
+}
+
+/** The running or most recent analysis of one contest plan. */
+export interface AnalysisJob {
+  /** Id of the contest plan. */
+  readonly contest: string
+  readonly status: 'running' | 'ok' | 'failed'
+  /** Current step while running, final result afterwards. */
+  readonly message: string
+  /** The last successful analysis; a later run that fails keeps it. */
+  readonly last?: {
+    /** Name of the score table, or of the OJ connection. */
+    readonly source: string
+    /** ISO time. */
+    readonly at: string
+    readonly report: ContestAnalysis
+  }
+}
+
+/** User name of a contestant on one OJ. */
+export interface ScoreAccount {
+  /** Id of the OJ connection, or `table` for score tables that belong to none. */
+  readonly source: string
+  readonly account: string
+}
+
+/** One student: the accounts that belong together, and the name to show. */
+export interface ScorePerson {
+  readonly id: string
+  readonly name: string
+  readonly accounts: readonly ScoreAccount[]
+  /** Whether the user named the student or put accounts together; the others are made from one account each. */
+  readonly saved: boolean
+}
+
+/** Saved scores of every contestant of one contest plan. */
+export interface ScoreContest {
+  /** Id of the contest plan. */
+  readonly id: string
+  readonly title: string
+  readonly source: string
+  /** Local date, `YYYY-MM-DD`; contests are shown in this order. */
+  readonly date: string
+  readonly problems: readonly {
+    /** {@link ProblemEntry.name} when the scores were saved. */
+    readonly name: string
+    readonly difficulty?: number
+    /** Knowledge points by their current names. */
+    readonly topics: readonly string[]
+  }[]
+  /** `rates` follows `problems`, each from 0 to 1; `null` has no score yet. Contestants who submitted nothing are left out. */
+  readonly rows: readonly { readonly person: string; readonly rates: readonly (number | null)[] }[]
+}
+
+/** Everything the analysis of several contests needs. It names students, so it is not offered to agents. */
+export interface ScoreBook {
+  /** Oldest first. */
+  readonly contests: readonly ScoreContest[]
+  readonly people: readonly ScorePerson[]
+  readonly sources: readonly { readonly id: string; readonly label: string }[]
+  /** Pairs of {@link ScorePerson.id} that look like one student. */
+  readonly suggestions: readonly { readonly ids: readonly [string, string]; readonly reason: string }[]
+  /** Group of each knowledge point. */
+  readonly groups: Readonly<Record<string, string>>
+  readonly levels: readonly DifficultyLevel[]
+}
+
+/** AI coding agents the system can be connected to besides DeepSeek Harness. */
+export type AgentId = 'claude' | 'codex' | 'cursor' | 'gemini' | 'copilot' | 'opencode'
+
+/** Install for every project of the user, or only for the workbench root. */
+export type EnvironmentScope = 'user' | 'project'
+
+/** One installed half (skill directory or MCP entry) of an agent environment. */
+export interface EnvironmentPart {
+  /** `foreign`: same name but not written by this system; `unreadable`: config cannot be parsed safely. */
+  readonly state: 'absent' | 'current' | 'outdated' | 'foreign' | 'unreadable'
+  readonly path: string
+  readonly version?: string
+}
+
+/** Connection status of one agent in one scope. */
+export interface EnvironmentEntry {
+  readonly agent: AgentId
+  readonly label: string
+  readonly scope: EnvironmentScope
+  readonly skill: EnvironmentPart
+  readonly mcp: EnvironmentPart
+  /** Panel inside the agent's own interface; absent for agents that have none. */
+  readonly panel?: EnvironmentPart
+  /** Version installed through the agent's own plugin or extension mechanism. */
+  readonly native?: string
+}
+
+/** Release notes of one version, in Markdown; `text` is empty when that release carries none. */
+export interface ReleaseNote {
+  readonly version: string
+  readonly text: string
+}
+
+/** Judging again when a test case is only slightly over the time limit. */
+export interface RetestSettings {
+  readonly enabled: boolean
+  /** Judged again at most this many times. */
+  readonly times: number
+  /** Only when the time is over the limit by at most this percentage. */
+  readonly percent: number
+}
+
+/** User settings of the self-update. */
+export interface UpdateSettings {
+  /** Look for new versions once a day. */
+  readonly check: boolean
+  /** Install a new version once it is found; has no effect without `check`. */
+  readonly auto: boolean
+  /** `beta` also offers test releases; `stable` offers releases only. */
+  readonly channel: 'stable' | 'beta'
+  /** `auto`, `npm-config`, `npm`, `npmmirror`, `github`, or the URL of an npm registry. */
+  readonly source: string
+  /** How to reach GitHub when `source` is `github`: `auto`, `direct`, a named mirror, or a mirror URL. */
+  readonly mirror: string
+  /** Proxy URL; empty follows the npm configuration and the environment. */
+  readonly proxy: string
+}
+
+/** Self-update facts shown by the panel and the command line. */
+export interface UpdateState {
+  readonly settings: UpdateSettings
+  /** Version this process started with. */
+  readonly running: string
+  /** The files on disk are newer than the running process. */
+  readonly restart: boolean
+  /** What this process is doing right now. */
+  readonly active?: 'check' | 'install'
+  /** ISO timestamp of the last attempt, successful or not. */
+  readonly checkedAt?: string
+  readonly latest?: string
+  /** Display name of the source that answered the last successful check. */
+  readonly via?: string
+  /** `latest` carries a valid signature of the npm registry. */
+  readonly verified?: boolean
+  readonly error?: string
+  /** Something installed is older than `latest`. */
+  readonly available: boolean
+  /** At least one outdated part can be installed from here. */
+  readonly installable: boolean
+  /** Commands for the outdated parts the user has to update. */
+  readonly manual: readonly string[]
+  /** Notes of the versions between the installed one and `latest`, newest first. */
+  readonly notes: readonly ReleaseNote[]
+  /** The most recent update installed from here. */
+  readonly last?: { readonly from: string; readonly to: string; readonly at: string; readonly notes: readonly ReleaseNote[] }
+}
+
+/** What serves the panel: the DSH Web GUI, or the system's own local server. */
+export type PanelHost = 'dsh' | 'standalone'
+
+/** Texts of a preset: C++ solutions, editorials, statements, instructions for the agent, and the contest description on the OJ. */
+export type TemplateKind = 'code' | 'editorial' | 'statement' | 'requirements' | 'misleading' | 'contest'
+
+/** Display names of the texts. */
+export const TEMPLATE_LABELS: Readonly<Record<TemplateKind, string>> = {
+  code: '代码模板', editorial: '题解模板', statement: '题面模板', requirements: '出题要求', misleading: '误导向提示词', contest: '比赛说明',
+}
+
+/** One text that new work starts from. */
+export interface UserTemplate {
+  /** Absolute path of the file in effect, or where it would be saved. */
+  readonly path: string
+  /** Empty when no template is set. */
+  readonly text: string
+  /** Built-in text to start editing from. */
+  readonly example: string
+}
+
+/** Defaults of new problems and contests. */
+export interface PresetRules {
+  /** Score per test case, per subtask, or only for passing everything. */
+  readonly scoring: 'points' | 'subtasks' | 'all'
+  /** Rule preselected when a contest is published. */
+  readonly contest: ContestRule
+  readonly io: 'file' | 'standard'
+  /** What C++ solutions are compiled with. */
+  readonly cppStandard: CppStandard
+  readonly optimize: OptimizeLevel
+  /** How many times the limit of C++ solutions in other languages get. */
+  readonly timeFactors: Readonly<Record<RelaxedLanguage, number>>
+}
+
+export const CPP_STANDARDS = ['c++14', 'c++17', 'c++20', 'c++23', 'c++26'] as const
+export type CppStandard = typeof CPP_STANDARDS[number]
+export const OPTIMIZE_LEVELS = ['O0', 'O1', 'O2', 'O3'] as const
+export type OptimizeLevel = typeof OPTIMIZE_LEVELS[number]
+export const RELAXED_LANGUAGES = { java: 'Java', kotlin: 'Kotlin', python: 'Python' } as const
+export type RelaxedLanguage = keyof typeof RELAXED_LANGUAGES
+export const MAX_TIME_FACTOR = 10
+
+/** What the statements of new problems consist of. */
+export interface PresetParts {
+  readonly hide: readonly StatementPartKey[]
+  /** Sample explanations follow a natural wrong solution, as the `misleading` text says. */
+  readonly misleading: boolean
+}
+
+/** First page of the paper. */
+export interface PresetCover {
+  readonly subtitle: string
+  readonly level: string
+  readonly notes: readonly string[]
+}
+
+/** Name of a range of difficulties, both ends inclusive. Problems store the number. */
+export interface DifficultyLevel {
+  readonly name: string
+  readonly min: number
+  readonly max: number
+}
+
+/** One item of a preset that can be changed on its own. */
+export type PresetItem = 'rules' | 'parts' | 'cover' | 'levels' | TemplateKind
+
+/** A named set of defaults and templates. */
+export interface Preset {
+  readonly id: string
+  readonly name: string
+  /** One line for lists. */
+  readonly summary: string
+  /** Read-only. */
+  readonly builtin: boolean
+  /** Built-in preset that unchanged items follow. */
+  readonly base: string
+  readonly baseName: string
+  readonly changed: readonly (Exclude<PresetItem, 'levels'> | 'knowledge')[]
+  readonly rules: PresetRules
+  readonly parts: PresetParts
+  readonly cover: PresetCover
+  /** From the easiest. */
+  readonly levels: readonly DifficultyLevel[]
+}
+
+/** A knowledge point as one preset sees it. */
+export interface Topic {
+  /** Stays the same when it is renamed. */
+  readonly id: string
+  readonly name: string
+  readonly aliases: readonly string[]
+  readonly group: string
+  readonly difficulty: number
+  /** Whether new problems of this preset may use it. */
+  readonly included: boolean
+  /** Added by the user. */
+  readonly custom: boolean
+}
+
+/** A preset with everything in it. */
+export interface PresetDetail extends Preset {
+  readonly texts: Readonly<Record<TemplateKind, UserTemplate>>
+  readonly topics: readonly Topic[]
+}
+
+/** Full snapshot the panel renders. */
+export interface WorkbenchState {
+  readonly root: string
+  /** Plugin package version. */
+  readonly version: string
+  /** Skill id this plugin serves. */
+  readonly skill: string
+  /** Whether the `algohone` skill catalog entry is live. */
+  readonly skillRegistered: boolean
+  readonly problems: readonly ProblemEntry[]
+  readonly oj: OjConfig
+  /** Credential availability by the names the OJ profiles refer to. */
+  readonly credentials: Readonly<Record<string, CredentialStatus>>
+  readonly contests: readonly ContestEntry[]
+  /** Ids of the contests with saved scores of every contestant. */
+  readonly scored: readonly string[]
+  readonly presets: {
+    /** Id of the preset in use. */
+    readonly current: string
+    readonly list: readonly Preset[]
+  }
+  readonly host: PanelHost
+  readonly environments: readonly EnvironmentEntry[]
+  readonly update: UpdateState
+  readonly retest: RetestSettings
+}
+
+/** One changed file; `path` is relative to the problem directory in {@link GitProblem}. */
+export interface GitChange {
+  readonly path: string
+  readonly state: 'new' | 'modified' | 'deleted'
+}
+
+/** Version facts of one problem. */
+export interface GitProblem {
+  /** {@link ProblemEntry.name}. */
+  readonly name: string
+  /** Some file of it has been saved before. */
+  readonly saved: boolean
+  /** Number of files that differ from the last version. */
+  readonly changed: number
+  /** The first of those files. */
+  readonly files: readonly GitChange[]
+  /** `saved`: test data is part of the versions; `unsaved`: it exists but is left out. */
+  readonly data: 'saved' | 'unsaved' | 'none'
+  /** The test data can be regenerated. */
+  readonly generator: boolean
+}
+
+/** The git repository around the workbench root. */
+export interface GitState {
+  /** `none`: the root is not in a repository yet; `unavailable`: see `reason`. */
+  readonly status: 'ready' | 'none' | 'unavailable'
+  readonly reason?: string
+  /** Top directory of the repository, which may lie above the workbench root. */
+  readonly top?: string
+  readonly branch?: string
+  /** Why nothing can be saved right now, for example an unfinished merge. */
+  readonly blocked?: string
+  /** Where the branch is pushed; the address carries no credentials. */
+  readonly remote?: { readonly name: string; readonly url: string }
+  /** Versions the remote did not have at the last contact. */
+  readonly outgoing?: number
+  readonly problems: readonly GitProblem[]
+}
+
+/** One saved version of a problem. */
+export interface GitVersion {
+  readonly id: string
+  readonly short: string
+  readonly author: string
+  /** ISO timestamp. */
+  readonly at: string
+  readonly message: string
+}
+
+/** Text of the changes in one version. */
+export interface GitDiff {
+  readonly text: string
+  readonly truncated: boolean
+}
+
+/** Who can read a remote repository; `local` is a directory on this machine. */
+export type GitVisibility = 'public' | 'unknown' | 'private' | 'local'
+
+/** What a push would do, shown before it is confirmed. */
+export interface GitPushPlan {
+  readonly remote: string
+  /** Addresses pushed to, without credentials. */
+  readonly urls: readonly string[]
+  readonly branch: string
+  /** Branch on the remote. */
+  readonly target: string
+  /** The most exposed one of `urls`. */
+  readonly visibility: GitVisibility
+  readonly versions: number
+  readonly files: number
+}
+
+/** Result of one spawned Python tool run. */
+export interface CommandResult {
+  readonly ok: boolean
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+  readonly durationMs: number
+  /** argv the host executed, for the panel log. */
+  readonly argv: readonly string[]
+}
+
+/** One action the panel may ask the host to perform. */
+export type WorkbenchAction =
+  | { readonly kind: 'check'; readonly dir: string }
+  | { readonly kind: 'build'; readonly dir: string; readonly target: BuildTarget }
+  | { readonly kind: 'judge'; readonly dir: string; /** Omitted: the reference solution. */ readonly source?: string; /** Omitted: the limit in `spec.json`. */ readonly timeLimitMs?: number }
+  /** Run every solution and compare the results with the expectations; progress is at `GET /verify`. */
+  | { readonly kind: 'verify'; readonly dir: string }
+  /** For this computer, not for one problem. */
+  | { readonly kind: 'retest-save'; readonly settings: Partial<RetestSettings> }
+  /** Check every input with the validator of the problem. */
+  | { readonly kind: 'validate'; readonly dir: string }
+  | {
+    /** Compare two programs on random small inputs and keep a counterexample. */
+    readonly kind: 'stress'
+    readonly dir: string
+    /** Program under test; omitted: the reference solution. */
+    readonly source?: string
+    readonly rounds?: number
+  }
+  /** Regenerate every input with the generators and every answer with the reference solution. */
+  | {
+    readonly kind: 'generate'
+    readonly dir: string
+    /** Keep the inputs and only recompute the answers. */
+    readonly answersOnly?: boolean
+  }
+  /** Check the text of a duplicate search, saving `text` to `similar.txt` first when given. Nothing is sent. */
+  | { readonly kind: 'similar'; readonly dir: string; readonly text?: string }
+  /**
+   * Optional review by an agent. With `report` the result is saved, with `items` the instructions are returned,
+   * with neither the last result is read. The problem itself never changes.
+   */
+  | { readonly kind: 'review'; readonly dir: string; readonly items?: readonly ReviewKey[]; readonly report?: unknown }
+  /** Try every program the workflow needs and name the fix of each broken one. */
+  | { readonly kind: 'doctor' }
+  /** Choose what the statement of a problem shows. Written to `spec.json`; `problem.md` stays as it is. */
+  | { readonly kind: 'statement-save'; readonly dir: string; readonly hide: readonly string[]; readonly misleading: boolean }
+  /** Make new problems and contests follow a preset. Existing ones never change. */
+  | { readonly kind: 'preset-use'; readonly id: string }
+  | { readonly kind: 'preset-copy'; readonly id: string; readonly name: string }
+  | { readonly kind: 'preset-rename'; readonly id: string; readonly name: string }
+  | { readonly kind: 'preset-delete'; readonly id: string }
+  /** Change one item of a preset; `null` or blank text makes it follow the built-in preset again. */
+  | {
+    readonly kind: 'preset-save'
+    readonly id: string
+    readonly item: PresetItem
+    readonly value: string | PresetRules | PresetParts | PresetCover | readonly DifficultyLevel[] | null
+  }
+  /** Add a topic, or change one. Names and aliases apply to all presets, the rest to this one. */
+  | {
+    readonly kind: 'topic-save'
+    readonly preset: string
+    /** Id of the topic to change; omitted to add one. */
+    readonly topic?: string
+    readonly name: string
+    readonly aliases: readonly string[]
+    readonly difficulty: number
+    readonly included?: boolean
+    /** Problems whose tags are changed to the new name. */
+    readonly retag?: readonly string[]
+  }
+  /** Make topics aliases of another one. */
+  | { readonly kind: 'topic-merge'; readonly from: readonly string[]; readonly into: string; readonly retag?: readonly string[] }
+  /** Remove a topic the user added; the tags of problems stay. */
+  | { readonly kind: 'topic-delete'; readonly topic: string }
+  | { readonly kind: 'open'; readonly dir: string }
+  /** Turn a Hydro, HOJ or Polygon package into problem directories. The panel uploads the file to `POST /import` instead. */
+  | { readonly kind: 'import'; /** Zip on this machine, absolute or relative to the root. */ readonly file: string }
+  | { readonly kind: 'oj-save'; readonly profile: OjProfile }
+  | { readonly kind: 'oj-delete'; readonly id: string }
+  | { readonly kind: 'oj-set-active'; readonly id: string }
+  | { readonly kind: 'oj-test'; readonly id: string }
+  /** Sign in with the stored credential, without changing anything on the OJ. */
+  | { readonly kind: 'oj-login'; readonly id: string }
+  | { readonly kind: 'oj-credential-set'; readonly id: string; readonly value: string }
+  | { readonly kind: 'oj-credential-clear'; readonly id: string }
+  | {
+    readonly kind: 'publish'
+    readonly dir: string
+    readonly profileId: string
+    /** Overrides the problem id of `spec.json`. */
+    readonly pid?: string
+    /** Create the problem hidden/private; anything but `false` counts as true. */
+    readonly hidden?: boolean
+    /** Only show the plan; anything but `false` counts as true. */
+    readonly dryRun?: boolean
+  }
+  /** Fetch a published problem (not on SyncOJ) and compare it with the local one; changes nothing. */
+  | {
+    readonly kind: 'oj-compare'
+    readonly dir: string
+    readonly profileId: string
+    /** Overrides the problem id of `spec.json`; required for UOJ, which assigns its own. */
+    readonly pid?: string
+  }
+  /** Overwrite a published problem with the local one, after `oj-compare`. */
+  | {
+    readonly kind: 'oj-update'
+    readonly dir: string
+    readonly profileId: string
+    readonly pid?: string
+    /** {@link OjComparison.fingerprint} of the differences the user confirmed. */
+    readonly expect: string
+    /** Also delete test data files that only the OJ has. */
+    readonly deleteExtra?: boolean
+  }
+  /** List the contests of a SyncOJ server. */
+  | { readonly kind: 'syncoj-contests'; readonly id: string }
+  | {
+    /** Import one problem, or every problem of a saved contest plan, into a SyncOJ contest. */
+    readonly kind: 'syncoj-publish'
+    readonly profileId: string
+    /** Target contest on SyncOJ. */
+    readonly contestId: number
+    /** Problem directory; give either this or `plan`. */
+    readonly dir?: string
+    /** Saved contest plan id. */
+    readonly plan?: string
+    /** Overrides the problem ident; only with `dir`. */
+    readonly ident?: string
+    /** Accept replacing problems the contest already has. */
+    readonly overwrite?: boolean
+    /** Accept changing a running contest. */
+    readonly running?: boolean
+    /** Only fetch the preview; anything but `false` counts as true. */
+    readonly dryRun?: boolean
+  }
+  | { readonly kind: 'contest-save'; /** Omitted optional fields keep what is saved; empty ones are cleared. */ readonly contest: Omit<ContestEntry, 'updatedAt'> }
+  /** Pick problems for a contest at random; saves nothing. */
+  | {
+    readonly kind: 'contest-pick'
+    readonly groups: readonly PickGroup[]
+    /** Allow problems that are in another contest plan. */
+    readonly repeat?: boolean
+    /** Plan being edited, whose own problems do not count as used. */
+    readonly id?: string
+    /** Preset the level names belong to; omitted: the one in use. */
+    readonly preset?: string
+  }
+  | { readonly kind: 'contest-delete'; readonly id: string }
+  | { readonly kind: 'contest-build'; readonly id: string }
+  /** Merge the editorials of a contest into one document, in contest order. */
+  | { readonly kind: 'contest-solutions'; readonly id: string }
+  | {
+    readonly kind: 'contest-publish'
+    readonly id: string
+    readonly profileId: string
+    /** Local start time, `YYYY-MM-DDTHH:mm`. */
+    readonly start: string
+    readonly durationHours: number
+    readonly rule: ContestRule
+    /** Problem ids on the OJ in contest order; empty uses the ids they were published with, then the `pid` of each `spec.json`. */
+    readonly pids?: readonly string[]
+    /** Only `false` contacts the OJ. */
+    readonly dryRun?: boolean
+  }
+  | {
+    /** Analyze the scores of a finished contest; progress and result are at `GET /analysis`. */
+    readonly kind: 'contest-analyze'
+    /** Saved contest plan id. */
+    readonly id: string
+    /** Score table; give either this or `profileId` with `contest`. */
+    readonly table?: { readonly name: string; /** Base64. */ readonly data: string }
+    readonly profileId?: string
+    /** Address or id of the contest on the OJ. */
+    readonly contest?: string
+    /** Also save the scores of every contestant for the analysis of several contests; absent saves no personal data. */
+    readonly keep?: {
+      /** Whose user names a score table holds: id of an OJ connection, or `table`. */
+      readonly source?: string
+      /** Column of the user name in a score table; found by its name when absent. */
+      readonly account?: string
+    }
+  }
+  /** Delete the saved scores of one contest, or without `id` all of them and every student. */
+  | { readonly kind: 'scores-delete'; readonly id?: string }
+  | { readonly kind: 'scores-date'; readonly id: string; /** `YYYY-MM-DD`. */ readonly date: string }
+  | { readonly kind: 'people-rename'; readonly id: string; readonly name: string }
+  /** Two entries are one student. */
+  | { readonly kind: 'people-merge'; readonly ids: readonly [string, string] }
+  /** Stop suggesting that two entries are one student. */
+  | { readonly kind: 'people-distinct'; readonly ids: readonly [string, string] }
+  /** Every account of a student becomes an entry of its own again. */
+  | { readonly kind: 'people-split'; readonly id: string }
+  /** CSV with a name column and one column of user names for each source. */
+  | { readonly kind: 'people-import'; readonly text: string }
+  | { readonly kind: 'env-install'; readonly agent: AgentId; readonly scope: EnvironmentScope }
+  | { readonly kind: 'env-uninstall'; readonly agent: AgentId; readonly scope: EnvironmentScope }
+  /** Turn the workbench root into a git repository. */
+  | { readonly kind: 'git-init' }
+  /** Save a version of one problem, or of every changed problem without `dir`. */
+  | {
+    readonly kind: 'git-save'
+    readonly dir?: string
+    readonly message?: string
+    /** Also save `data/`, which from then on is part of every version; only with `dir`. */
+    readonly data?: boolean
+  }
+  /** Bring back an older version of one problem, saving the current content first. */
+  | { readonly kind: 'git-restore'; readonly dir: string; readonly version: string }
+  | {
+    readonly kind: 'git-push'
+    /** The visibility the user confirmed; without it nothing is pushed and the plan is returned. */
+    readonly accept?: GitVisibility
+  }
+  | { readonly kind: 'update-check' }
+  | { readonly kind: 'update-install' }
+  | { readonly kind: 'update-settings'; readonly settings: Partial<UpdateSettings> }
+
+/** Payload of a successful `/action` response. */
+export interface ActionOutcome {
+  readonly ok: boolean
+  /** Human-facing one-line summary. */
+  readonly message: string
+  /** Command output when the action ran a Python tool. */
+  readonly command?: CommandResult
+  /** Refreshed state after a mutating action; omitted for read-only actions. */
+  readonly state?: WorkbenchState
+  /** The publication this action started; follow it through `GET /publish`. */
+  readonly job?: PublishJob
+  /** Problems created by `import`, as paths relative to the root. */
+  readonly imported?: readonly string[]
+  /** Answer of `contest-pick`, one entry per group. */
+  readonly picked?: readonly PickedGroup[]
+  /** Answer of `syncoj-contests`. */
+  readonly contests?: readonly SyncojContest[]
+  /** Answer of a `syncoj-publish` dry run. */
+  readonly preview?: SyncojPreview
+  /** The preset or topic an action created, changed or selected. */
+  readonly id?: string
+  /** Answer of `similar`. */
+  readonly similar?: SimilarReport
+  /** Answer of `review`. */
+  readonly review?: ReviewState
+  /** Answer of `oj-compare`. */
+  readonly comparison?: OjComparison
+  /** Answer of the `scores-` and `people-` actions. */
+  readonly scores?: ScoreBook
+  /** Answer of `git-push` without `accept`. */
+  readonly push?: GitPushPlan
+}
+
+/** Envelope of every JSON response; `ok: false` carries a readable `error`. */
+export type ApiEnvelope<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string }

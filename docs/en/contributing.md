@@ -54,14 +54,15 @@ For typos and small fixes, open a pull request directly. For new features, chang
 |---|---|---|
 | `docs/` | User documentation | Yes. Chinese is the primary version. If you know only one of the two languages, change that one and say so in the pull request |
 | `skills/algohone/` | Authoring standards, topics, templates, reference problems, and the judging, packaging, and publishing scripts | Yes. `SKILL.md` and `specs/` change how agents behave, so explain why |
-| `tools/` | Check and test scripts | Yes |
-| `lib/` | Build output of the command, the MCP server, and the panel | No. The next release overwrites it. Describe the problem in an issue instead |
+| `src/` | Source of the command, the MCP server, and the panel | Yes. Run `npm run build:all` afterwards and commit the changes in `lib/` too |
+| `scripts/`, `tools/` | Build, check, and test scripts | Yes |
+| `lib/` | Build output of `src/` | Do not edit it directly. Change `src/` instead |
 
-`README.md`, `package.json`, and version numbers are generated at release time, so open an issue for those too.
+The maintainer sets version numbers at release time, so please do not change them. For the source layout, see the [development guide](../../DEVELOPMENT.md) (in Chinese).
 
 ### Steps
 
-1. Fork the repository and create a branch from `main`.
+1. Fork the repository and create a branch from `dev`. `main` holds only released content.
 2. Make your changes. Python scripts use only the standard library and must run on Python 3.10.
 3. Run the checks in the repository root. They need Python and g++:
 
@@ -71,19 +72,17 @@ For typos and small fixes, open a pull request directly. For new features, chang
    python tools/test_import.py
    ```
 
-   If you changed only documentation, the first command is enough.
+   If you changed only documentation, the first command is enough. If you changed `src/`, also run `npm install --no-package-lock` and `npm run check`, which need Node.js 22.18 or later.
 
-4. Open a pull request against `main`. Describe what you changed, why, how you tested it, and what you did not test.
+4. Open a pull request against `dev`. Describe what you changed, why, how you tested it, and what you did not test.
 
 New problems, statements, and code must be your own work, or have a license that allows their use in this project, with the source stated. Do not submit statements or data copied from an online judge.
 
 ### What happens to your pull request
 
-The public repository is synced from a development repository at each release, so pull requests are not merged directly:
-
-1. The maintainer reviews and discusses the change in the pull request.
-2. Once it is accepted, the maintainer moves the change to the development repository and lists you as a co-author in the commit message.
-3. The change ships in the next version, and the changelog mentions your GitHub user name. The pull request is then closed with a note saying which version contains it.
+1. Once the automated checks pass, the maintainer reviews and discusses the change in the pull request.
+2. An accepted pull request is merged into `dev` directly, and the commit history keeps you as the author.
+3. The change ships in the next version, and the changelog mentions your GitHub user name.
 
 ## License
 
