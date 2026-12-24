@@ -60,7 +60,7 @@ def scoreboard(oj, tid):
         raise HydroError("没有读到这场比赛，请核对网址与账号权限")
     locked = tdoc.get("lockAt") and not tdoc.get("unlocked")
     board = get(oj, f"contest/{tid}/scoreboard" + ("?realtime=true" if locked else ""))
-    if not isinstance(board.get("rows"), list):
+    if not isinstance(board.get("rows"), list) or not board["rows"]:
         raise HydroError("没有读到榜单，请确认账号可以查看这场比赛的榜单")
     return board
 

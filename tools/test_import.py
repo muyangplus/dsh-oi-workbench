@@ -398,6 +398,19 @@ class Archives(ImportCase):
         self.assertIn("损坏", self.error(bytes(damaged)))
         self.assertEqual(list((self.root / "out").iterdir()), [])
 
+    def test_damage_is_reported_per_problem(self):
+        """一道题的配置或题面损坏时，包里其余题目照常导入。"""
+        packages = ((Hydro.package(self), Hydro.package(self, root="13/", meta=HYDRO_YAML.replace("P7", "P8")), "12/problem.yaml"),
+                    (Hoj.package(self), {name.replace("problem_1", "problem_2"): body for name, body in Hoj.package(self, {"problemId": "H-2"}).items()},
+                     "problem_1.json"))
+        for damaged, intact, name in packages:
+            raw = bytearray(pack({**damaged, **intact}))
+            raw[raw.find(name.encode()) + len(name)] ^= 0xFF
+            with self.subTest(name=name):
+                _, results = self.results(bytes(raw))
+                self.assertEqual([result["ok"] for result in results], [False, True], results)
+                self.assertIn("损坏", results[0]["error"])
+
     def test_gbk_names(self):
         raw = pack({**Hydro.package(self), "12/additional_file/XXXX.txt": "x"}).replace(b"XXXX", "说明".encode("gbk"))
         self.assertEqual([p.name for p in (self.one(raw)[0] / "additional_file").iterdir()], ["说明.txt"])

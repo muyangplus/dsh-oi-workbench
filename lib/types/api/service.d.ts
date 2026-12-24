@@ -24,12 +24,6 @@ export interface WorkbenchServiceOptions {
 }
 /** Runtime JSON shapes tolerated from disk; anything else falls back to empty. */
 type JsonRecord = Record<string, unknown>;
-/**
- * Find a Python 3 command. Most Linux and macOS systems only have `python3`; on
- * Windows `python3` is often the Store placeholder.
- * @returns the first candidate that runs, or the preferred name when none does.
- */
-export declare function findPython(): string;
 /** Outcome of skill frontmatter parsing. */
 interface ParsedSkillFile {
     /** Frontmatter `name`, when it matches the public kebab-case grammar. */
@@ -142,6 +136,8 @@ export declare class WorkbenchService {
     private generate;
     /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
     private similar;
+    /** Run `generator/review_problem.py`. An agent does the review; the script gives the instructions and keeps the result. */
+    private review;
     /** Run `tools/doctor.py`. It cannot report a missing Python itself, so that is handled here. */
     private doctor;
     /** A template preset with its texts and topics. @param id - omitted: the one in use. */

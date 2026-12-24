@@ -85,6 +85,13 @@ def csv_rows(path):
         return list(csv.reader(f))
 
 
+def int_list(text):
+    try:
+        return [int(part) for part in text.split(",") if part.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"应为以逗号分隔的整数: {text}") from None
+
+
 def bool_arg(v):
     return str(v).strip().lower() in ("1", "true", "yes", "y")
 
@@ -128,7 +135,7 @@ def cmd_problem_rejudge(args):
 
 def cmd_problem_export(args):
     oj = get_client(args)
-    path = oj.export_problem([int(x) for x in args.pids.split(",")], args.out)
+    path = oj.export_problem(args.pids, args.out)
     print(f"[ok] 已导出到 {path}")
 
 
@@ -467,7 +474,7 @@ def cmd_tag_create(args):
 
 def cmd_tag_update(args):
     oj = get_client(args)
-    tag = {"id": args.tid, "name": args.name, "color": args.color, "oj": args.oj}
+    tag = {k: v for k, v in {"id": args.tid, "name": args.name, "color": args.color, "oj": args.oj}.items() if v is not None}
     oj.update_tag(tag)
     print(f"[ok] 标签已更新: {args.tid}")
 
@@ -529,7 +536,7 @@ def main():
     p = sub.add_parser("problem-delete"); common_args(p); p.add_argument("--pid", required=True, type=int); p.set_defaults(func=cmd_problem_delete)
     p = sub.add_parser("problem-auth"); common_args(p); p.add_argument("--pid", required=True, type=int); p.add_argument("--auth", required=True, type=int); p.set_defaults(func=cmd_problem_auth)
     p = sub.add_parser("problem-rejudge"); common_args(p); p.add_argument("--submit-id", required=True, type=int); p.set_defaults(func=cmd_problem_rejudge)
-    p = sub.add_parser("problem-export"); common_args(p); p.add_argument("--pids", required=True); p.add_argument("--out"); p.set_defaults(func=cmd_problem_export)
+    p = sub.add_parser("problem-export"); common_args(p); p.add_argument("--pids", required=True, type=int_list); p.add_argument("--out"); p.set_defaults(func=cmd_problem_export)
     p = sub.add_parser("problem-import-zip"); common_args(p); p.add_argument("--zip", required=True); p.set_defaults(func=cmd_problem_import_zip)
     p = sub.add_parser("problem-import-hydro"); common_args(p); p.add_argument("--zip", required=True); p.set_defaults(func=cmd_problem_import_hydro)
 
@@ -539,8 +546,7 @@ def main():
 
     def add_contest_args(p):
         common_args(p)
-        p.add_argument("--id", type=int)
-        p.add_argument("--title"); p.add_argument("--type", type=int, choices=[0,1], default=1)
+        p.add_argument("--title"); p.add_argument("--type", type=int, choices=[0,1], help="0 是 ACM，1 是 OI")
         p.add_argument("--description"); p.add_argument("--auth", type=int, choices=[0,1,2])
         p.add_argument("--pwd"); p.add_argument("--start-time"); p.add_argument("--end-time")
         p.add_argument("--duration-seconds", type=int, dest="duration")
@@ -554,8 +560,8 @@ def main():
         p.add_argument("--open-rank", type=bool_arg, nargs="?", const=True)
         p.add_argument("--oi-rank-score-type"); p.add_argument("--allow-end-submit", type=bool_arg, nargs="?", const=True)
 
-    p = sub.add_parser("contest-create"); add_contest_args(p); p.set_defaults(func=cmd_contest_create)
-    p = sub.add_parser("contest-update"); add_contest_args(p); p.set_defaults(func=cmd_contest_update)
+    p = sub.add_parser("contest-create"); add_contest_args(p); p.set_defaults(func=cmd_contest_create, type=1)
+    p = sub.add_parser("contest-update"); add_contest_args(p); p.add_argument("--id", type=int, required=True); p.set_defaults(func=cmd_contest_update)
     p = sub.add_parser("contest-delete"); common_args(p); p.add_argument("--cid", required=True, type=int); p.set_defaults(func=cmd_contest_delete)
     p = sub.add_parser("contest-clone"); common_args(p); p.add_argument("--cid", required=True, type=int); p.set_defaults(func=cmd_contest_clone)
     p = sub.add_parser("contest-visible"); common_args(p); p.add_argument("--cid", required=True, type=int); p.add_argument("--uid", required=True); p.add_argument("--visible", required=True, type=lambda x: str(x).lower()=="true"); p.set_defaults(func=cmd_contest_visible)
@@ -604,7 +610,7 @@ def main():
 
     # 标签
     p = sub.add_parser("tag-create"); common_args(p); p.add_argument("--name", required=True); p.add_argument("--color", default="#1890ff"); p.add_argument("--oj", default="ME"); p.set_defaults(func=cmd_tag_create)
-    p = sub.add_parser("tag-update"); common_args(p); p.add_argument("--tid", required=True, type=int); p.add_argument("--name", required=True); p.add_argument("--color", default="#1890ff"); p.add_argument("--oj", default="ME"); p.set_defaults(func=cmd_tag_update)
+    p = sub.add_parser("tag-update"); common_args(p); p.add_argument("--tid", required=True, type=int); p.add_argument("--name"); p.add_argument("--color"); p.add_argument("--oj"); p.set_defaults(func=cmd_tag_update)
     p = sub.add_parser("tag-delete"); common_args(p); p.add_argument("--tid", required=True, type=int); p.set_defaults(func=cmd_tag_delete)
 
     # 评测
@@ -615,7 +621,7 @@ def main():
     args = ap.parse_args()
     try:
         args.func(args)
-    except HojError as e:
+    except (HojError, OSError, ValueError) as e:  # 后两种是给出的文件读不了或内容不对
         sys.exit(f"[error] {e}")
 
 

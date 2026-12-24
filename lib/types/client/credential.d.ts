@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { OjKind, OjProfile } from '../api/contract.js';
-import type { RunAction } from './panel.js';
+import type { RunAction } from './shared.js';
 /** What the credential of a connection is. */
 export declare function secretKind({ kind, user }: {
     readonly kind: OjKind;

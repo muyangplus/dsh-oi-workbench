@@ -16,7 +16,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 - 环境：Python 3 与 g++；本技能可在 DeepSeek Harness、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode 等支持 Agent Skills 的环境中使用，出题流程完全一致。
 - 路径：文中 `generator/`、`specs/`、`tools/` 等相对路径都以**本技能目录**（`SKILL.md` 所在目录）为基准，而会话的工作目录通常是用户项目。执行脚本时用脚本的绝对路径，例如 `python <技能目录>/generator/local_judge.py <题目目录> --source std/std.cpp`；没有 `python` 命令时改用 `python3`。
 - 产物：题目目录、题目包与 PDF 一律写到用户的工作目录，不要写进技能目录，技能更新时其中的内容会被整体替换。
-- 工具优先：会话中有 `algohone_status`、`algohone_check`、`algohone_judge`、`algohone_verify`、`algohone_validate`、`algohone_stress`、`algohone_generate`、`algohone_similar`、`algohone_doctor`、`algohone_build` 等工具时优先调用，对应关系见 §9；没有对应工具时直接运行脚本，两者结果一致。
+- 工具优先：会话中有 `algohone_status`、`algohone_check`、`algohone_judge`、`algohone_verify`、`algohone_validate`、`algohone_stress`、`algohone_generate`、`algohone_similar`、`algohone_review`、`algohone_doctor`、`algohone_build` 等工具时优先调用，对应关系见 §9；没有对应工具时直接运行脚本，两者结果一致。
 - 主流程：锁定知识点 → 测试点与分数表 → 代码矩阵 → 数据构造与击杀矩阵 → 题面/样例 → 盲审 → 打包 → 发布。
 - 已有题目：用 `algohone_import` 或 `python generator/import_package.py <题目包> --out <目录>` 导入 Hydro、HOJ 与 Polygon 题目包，逐条处理输出的 `[note]`，再检查与验题；缺标程时按题面补写，并用原有答案核对。
 - 编译失败、找不到 g++ 或首次使用时，先用 `algohone_doctor` 或 `python tools/doctor.py` 体检环境，按给出的方法修复；安装软件前先征得用户同意。
@@ -138,6 +138,10 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
    表格点数 == data 对数 == spec cases 数（`python tools/check_problem.py <题目目录>`，
    同时核对分值、时限、内存与样例；提示人工核对的要自己看一遍），
    并把数据修正/验证记录写进该题的 `VERIFICATION.md`。
+
+5. **题目审查（可选）**：用户要求审查、打磨题面、评估难度或分析错解时，按 `specs/problem-review.md` 进行，用
+   `algohone_review` 或 `python generator/review_problem.py <题目目录> --plan --items <各项>` 取得要求，审查后保存结果。
+   只提建议，修改前先得到用户同意。用户没有要求时不做，也不要因为没有审查而停下打包或发布。
 
 # 5. 题面与样例
 
@@ -291,6 +295,7 @@ DeepSeek Harness 的会话工具只有 `algohone_status`，其余操作使用脚
 | 本地评测 | `algohone_judge` | `python generator/local_judge.py <题目目录> --source std/std.cpp --time <ms>` |
 | 一键验题 | `algohone_verify` | `python generator/verify_solutions.py <题目目录>` |
 | 原题查重 | `algohone_similar` | `python generator/find_similar.py <题目目录>`，只检查脱敏，不联网 |
+| 题目审查 | `algohone_review` | `python generator/review_problem.py <题目目录> [--plan --items <各项>] [--save <报告.json>]`，可选 |
 | 环境体检 | `algohone_doctor` | `python tools/doctor.py` |
 | OJ 连接测试 | `algohone_oj_test` | 对档案 `base` 做 HTTP 可达性探测（只回显状态码与耗时，不发送凭据） |
 | 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`，SyncOJ 用 `syncoj-bridge/`） |

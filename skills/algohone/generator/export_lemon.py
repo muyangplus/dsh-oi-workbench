@@ -31,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 import oj_targets
@@ -225,6 +226,35 @@ def build_readme(contest_title, cdf_filename, args, problems):
     return readme
 
 
+def write_files(contest_dir, problems):
+    """写入测试数据、标程，以及 checker 或 grader。"""
+    os.makedirs(os.path.join(contest_dir, "source", "std"))
+    for p in problems:
+        dst_data = os.path.join(contest_dir, "data", p["file"])
+        os.makedirs(dst_data, exist_ok=True)
+        for i, (source, answer) in enumerate((c for group in p["groups"] for c in group.cases), 1):
+            shutil.copyfile(source, os.path.join(dst_data, "%s%d.in" % (p["file"], i)))
+            shutil.copyfile(answer, os.path.join(dst_data, "%s%d.out" % (p["file"], i)))
+        std_src = os.path.join(p["dir"], "std", "std.cpp")
+        if p["interactive"]:
+            lemon_std = os.path.join(p["dir"], "std", "std_lemon.cpp")
+            if os.path.exists(lemon_std):
+                std_src = lemon_std
+            shutil.copyfile(grader_source(p), os.path.join(dst_data, "__grader.cpp"))
+            shutil.copyfile(os.path.join(p["dir"], "data", "interact.h"), os.path.join(dst_data, "interact.h"))
+        shutil.copyfile(std_src, os.path.join(contest_dir, "source", "std", p["cpp"]))
+        if p["checker"]:
+            # 源码放在可执行文件旁边：换一种系统时需要重新编译，SyncOJ 导入时也读取源码。
+            shutil.copyfile(p["checker"], os.path.join(dst_data, os.path.basename(p["checker"])))
+            binary = os.path.join(dst_data, checker_binary(p))
+            built = subprocess.run(
+                ["g++", "-O2", "-std=c++14", "-static", "-I", os.path.join(HERE, "testlib"), p["checker"], "-o", binary],
+                capture_output=True, text=True, errors="replace")
+            if built.returncode != 0:
+                sys.exit("[error] %s 的 checker 编译失败\n%s" % (p["file"], built.stderr))
+            print("  [lemon] 已编译 %s 的 checker" % p["file"])
+
+
 def main():
     ap = argparse.ArgumentParser(description="导出 Lemon 评测机比赛数据（含 std 选手与 .cdf）")
     ap.add_argument("--contest", default="LKCP")
@@ -262,53 +292,33 @@ def main():
         cdf_filename += ".cdf"
     cdf_path = os.path.join(contest_dir, cdf_filename)
 
-    preserved_cdf = None
-    if os.path.exists(cdf_path) and not args.force_cdf:
-        with open(cdf_path, "rb") as f:
-            preserved_cdf = f.read()
-        print("[info] 保留已有 %s（--force-cdf 可覆盖）" % os.path.basename(cdf_path))
-    if os.path.exists(contest_dir):
-        shutil.rmtree(contest_dir)
-    os.makedirs(os.path.join(contest_dir, "source", "std"))
+    keep_cdf = os.path.exists(cdf_path) and not args.force_cdf
+    # 先在旁边生成，全部成功后再换上：中途失败（例如 checker 编译不过）时，原来的目录与比赛文件保持不变。
+    os.makedirs(args.out, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".oiwb-", dir=args.out, ignore_cleanup_errors=True) as staging:
+        fresh = os.path.join(staging, "new")
+        write_files(fresh, problems)
+        with open(os.path.join(fresh, "README.txt"), "w", encoding="utf-8") as f:
+            f.write(build_readme(contest_title, cdf_filename, args, problems))
+        if keep_cdf:
+            shutil.copyfile(cdf_path, os.path.join(fresh, cdf_filename))
+        else:
+            with open(os.path.join(fresh, cdf_filename), "w", encoding="utf-8") as f:
+                json.dump(build_cdf(contest_title, problems), f, ensure_ascii=False, separators=(",", ":"))
+        replaced = os.path.join(staging, "old")
+        if os.path.exists(contest_dir):
+            os.rename(contest_dir, replaced)
+        try:
+            os.rename(fresh, contest_dir)
+        except OSError:
+            if os.path.exists(replaced):
+                os.rename(replaced, contest_dir)
+            raise
 
-    for p in problems:
-        dst_data = os.path.join(contest_dir, "data", p["file"])
-        os.makedirs(dst_data, exist_ok=True)
-        for i, (source, answer) in enumerate((c for group in p["groups"] for c in group.cases), 1):
-            shutil.copyfile(source, os.path.join(dst_data, "%s%d.in" % (p["file"], i)))
-            shutil.copyfile(answer, os.path.join(dst_data, "%s%d.out" % (p["file"], i)))
-        std_src = os.path.join(p["dir"], "std", "std.cpp")
-        if p["interactive"]:
-            lemon_std = os.path.join(p["dir"], "std", "std_lemon.cpp")
-            if os.path.exists(lemon_std):
-                std_src = lemon_std
-            shutil.copyfile(grader_source(p), os.path.join(dst_data, "__grader.cpp"))
-            shutil.copyfile(os.path.join(p["dir"], "data", "interact.h"), os.path.join(dst_data, "interact.h"))
-        shutil.copyfile(std_src, os.path.join(contest_dir, "source", "std", p["cpp"]))
-        if p["checker"]:
-            # 源码放在可执行文件旁边：换一种系统时需要重新编译，SyncOJ 导入时也读取源码。
-            shutil.copyfile(p["checker"], os.path.join(dst_data, os.path.basename(p["checker"])))
-            binary = os.path.join(dst_data, checker_binary(p))
-            built = subprocess.run(
-                ["g++", "-O2", "-std=c++14", "-static", "-I", os.path.join(HERE, "testlib"), p["checker"], "-o", binary],
-                capture_output=True, text=True, errors="replace")
-            if built.returncode != 0:
-                sys.exit("[error] %s 的 checker 编译失败\n%s" % (p["file"], built.stderr))
-            print("  [lemon] 已编译 checker: %s" % binary)
-
-    readme = build_readme(contest_title, cdf_filename, args, problems)
-    with open(os.path.join(contest_dir, "README.txt"), "w", encoding="utf-8") as f:
-        f.write(readme)
-
-    if preserved_cdf is not None:
-        with open(cdf_path, "wb") as f:
-            f.write(preserved_cdf)
+    if keep_cdf:
+        print("[info] 保留已有 %s（--force-cdf 可覆盖）" % cdf_filename)
     else:
-        cdf = build_cdf(contest_title, problems)
-        with open(cdf_path, "w", encoding="utf-8") as f:
-            json.dump(cdf, f, ensure_ascii=False, separators=(",", ":"))
         print("[ok] Lemon 比赛文件: %s" % cdf_path)
-
     print("[ok] Lemon 数据目录: %s" % contest_dir)
     if not args.no_zip:
         zip_path = os.path.join(args.out, "%s-Lemon比赛数据.zip" % folder)

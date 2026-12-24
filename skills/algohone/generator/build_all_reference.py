@@ -19,11 +19,11 @@ build_all_reference.py —— 一键校验/构建 reference/ 下全部自出参�
 
 import argparse
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 import oj_targets
+from spec_support import run_captured
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE_ROOT = ROOT / "reference"
@@ -62,19 +62,17 @@ def check_structure(pkg):
 
 def run_check(pkg, script, *args):
     cmd = [sys.executable, str(ROOT / "generator" / script), str(pkg), *args]
-    cp = subprocess.run(cmd, capture_output=True, text=True)
-    return cp
+    return run_captured(cmd)
 
 
 def build_package(pkg, out_dir, script, verify_script, suffix):
     pkg_name = pkg.name
     out_zip = out_dir / f"{pkg_name}-{suffix}.zip"
     cmd = [sys.executable, str(ROOT / "generator" / script), str(pkg), "--out", str(out_zip)]
-    cp = subprocess.run(cmd, capture_output=True, text=True)
+    cp = run_captured(cmd)
     if cp.returncode != 0:
         return False, cp.stdout + cp.stderr
-    vp = subprocess.run([sys.executable, str(ROOT / "generator" / verify_script), str(out_zip)],
-                        capture_output=True, text=True)
+    vp = run_captured([sys.executable, str(ROOT / "generator" / verify_script), str(out_zip)])
     if vp.returncode != 0:
         return False, vp.stdout + vp.stderr
     return True, ""

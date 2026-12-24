@@ -44,7 +44,7 @@ def detect(archive):
     if polygon:
         return "polygon", polygon
     hoj = [name[:-5] for name in archive.files
-           if name.endswith(".json") and any(other.startswith(name[:-5] + "/") for other in archive.files)]
+           if name.endswith(".json") and archive.below(name[:-5] + "/")]
     hydro = roots("problem.yaml")
     if hydro:
         return "hydro", hydro

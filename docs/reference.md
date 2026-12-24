@@ -1,6 +1,6 @@
 # 命令与工具参考
 
-本文列出 `algohone` 命令、MCP 工具、环境变量、数据位置与脚本，供查阅。
+本文列出 `algohone` 命令、MCP 工具、环境变量、数据位置与脚本，供查阅。题目配置文件的字段见 [`spec.json` 字段](spec.md)。
 
 ## `algohone` 命令
 
@@ -21,10 +21,11 @@
 | `algohone judge <题目目录> [--source <源码>] [--json]` | 本地评测，默认评测 `std/std.cpp` |
 | `algohone build <题目目录> [--target <OJ>] [--json]` | 打包，默认打包 Hydro 与 HOJ |
 | `algohone import <题目包> [--root <目录>] [--json]` | [导入](authoring.md#导入已有题目) Hydro、HOJ 或 Polygon 题目包，每道题新建一个目录 |
-| `algohone pick <条件>… [--repeat] [--save <比赛标题>] [--root <目录>] [--json]` | [按条件选题](authoring.md#按条件选题)组卷，可以保存为比赛计划 |
-| `algohone similar <题目目录> [--json]` | 检查查重文字是否脱敏，列出查重网站，不联网，见[原题查重](authoring.md#原题查重) |
+| `algohone pick <条件>… [--repeat] [--save <比赛标题>] [--root <目录>] [--json]` | [按条件选题](contests.md#按条件选题)组卷，可以保存为比赛计划 |
+| `algohone similar <题目目录> [--json]` | 检查查重文字是否脱敏，列出查重网站，不联网，见[原题查重](checking.md#原题查重) |
+| `algohone review <题目目录> [--json]` | 查看上次的审查结果，见[题目审查](checking.md#题目审查) |
 | `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib 与 XeLaTeX，并给出修复方法 |
-| `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](authoring.md#模板预设) |
+| `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](presets.md#模板预设) |
 | `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`contest` |
 | `algohone --help`、`algohone --version` | 查看用法与版本 |
 
@@ -32,7 +33,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 | 选项 | 适用命令 | 作用 |
 |---|---|---|
-| `--project <目录>` | `install`、`uninstall`、`update`、`list` | 只对该项目生效，缺省对当前用户生效 |
+| `--project <目录>` | `install`、`uninstall`、`update`、`list` | 只对该项目生效，默认对当前用户生效 |
 | `--dry-run` | `install`、`uninstall` | 只显示将要执行的操作 |
 | `--skill-only` | `install` | 只安装技能，不登记 MCP 服务，也不安装内置面板 |
 | `--force` | `install` | 覆盖来源不明的同名内容 |
@@ -62,15 +63,16 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `algohone_status` | 根目录、版本、题目与进度、比赛计划、OJ 档案 |
 | `algohone_check` | 检查题目是否完整，题面、配置与数据是否一致，检查结果是否过期 |
 | `algohone_judge` | 本地逐点评测，会编译并运行指定源码 |
-| `algohone_verify` | 一键验题：运行标程、暴力与全部错解，核对每份解法的预期结果 |
+| `algohone_verify` | 一键验题：运行标程、暴力解法与全部错误解法，核对每份解法的预期结果 |
 | `algohone_validate` | 用题目的校验程序检查全部输入，并列出没有取到上下界的变量 |
 | `algohone_stress` | 用随机小数据对拍，保存反例；会编译并运行题目中的程序 |
 | `algohone_generate` | 用生成器重造全部输入，再用标程生成答案；会编译并运行题目中的程序 |
 | `algohone_similar` | 检查查重文字是否脱敏，列出查重网站，不联网、不提交 |
+| `algohone_review` | 题目审查，可选：取得审查要求，保存与查看审查结果，不改动题目 |
 | `algohone_doctor` | 环境体检，给出修复方法，不安装任何东西 |
 | `algohone_build` | 打包题目，默认生成 Hydro 与 HOJ 两种 |
 | `algohone_import` | 把 Hydro、HOJ 或 Polygon 题目包转成题目目录，不覆盖已有目录 |
-| `algohone_preset` | 查看一套[模板预设](authoring.md#模板预设)与新题可用的知识点，不修改 |
+| `algohone_preset` | 查看一套[模板预设](presets.md#模板预设)与新题可用的知识点，不修改 |
 | `algohone_contest_pick` | 按题数、难度与知识点从已有题目中选题，不保存 |
 | `algohone_contest_save` | 新建或覆盖比赛计划 |
 | `algohone_contest_build` | 构建整场交付物 |
@@ -92,6 +94,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `OIWB_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
+| `SYNCOJ_TOKEN` | 发布到 SyncOJ 的访问令牌 |
 
 ## 数据位置
 
@@ -100,10 +103,11 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/oj.json` | OJ 连接档案，只记录凭据名 |
 | `~/.algohone/contests.json` | 比赛计划 |
 | `~/.algohone/analysis/` | 各比赛计划最近一次赛后分析的结果，不含选手信息 |
+| `~/.algohone/backups/` | 更新已发布的题目之前，备份的线上内容，不会自动清理 |
 | `~/.algohone/update.json` | 更新设置 |
 | `~/.algohone/cache/` | checker、interactor 与校验程序的编译缓存、最近一次检查更新的结果，可以随时删除 |
-| `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](authoring.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
-| `~/.algohone/topics.json` | [知识点](authoring.md#知识点与难度)的名称、别名与自己添加的知识点 |
+| `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](presets.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
+| `~/.algohone/topics.json` | [知识点](presets.md#知识点与难度)的名称、别名与自己添加的知识点 |
 | `~/.algohone/kb/`、`reference/` | 自定义知识库与参考题 |
 | `~/.algohone/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 
@@ -111,14 +115,16 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 ## 脚本
 
-脚本位于 `skills/algohone/`，只依赖 Python 标准库。除 `check_problem.py` 外，均可加 `--help` 查看参数。
+脚本位于[技能目录](installation.md#技能目录在哪里)，只依赖 Python 标准库。除 `check_problem.py` 外，均可加 `--help` 查看参数。
 
 | 脚本 | 作用 |
 |---|---|
 | `tools/check_problem.py` | 检查题目目录是否完整，题面、配置与数据是否一致，检查结果是否过期 |
+| `tools/check_solution.py` | [检查题解](checking.md#检查题解)，写入参考代码 |
 | `generator/check_state.py` | 查看验题、数据校验与对拍的结果是否过期 |
 | `tools/doctor.py` | 环境体检 |
 | `generator/find_similar.py` | 检查查重文字是否脱敏 |
+| `generator/review_problem.py` | 取得题目审查的要求，保存与查看结果 |
 | `generator/presets.py` | 查看模板预设与新题可用的知识点 |
 | `generator/local_judge.py` | 本地评测 |
 | `generator/verify_solutions.py` | 一键验题 |
@@ -130,7 +136,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/blind_review.py` | 检查脱离上下文的表述 |
 | `generator/build_package.py`、`verify_package.py` | Hydro 题目包 |
 | `generator/build_hoj_package.py`、`verify_hoj_package.py` | HOJ 题目包 |
-| `generator/build_oj_package.py`、`verify_oj_package.py` | 其他六种 OJ 的题目包 |
+| `generator/build_oj_package.py`、`verify_oj_package.py` | SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge 与 DMOJ 题目包 |
 | `generator/import_package.py` | 导入 Hydro、HOJ 与 Polygon 题目包 |
 | `generator/package_samples.py` | 打包完整样例并更新题面引用 |
 | `generator/build_statement_pdf.py` | 整卷 PDF，需要 XeLaTeX |
@@ -139,6 +145,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/build_contest.py`、`generate_contest.py` | 整场比赛 |
 | `generator/analyze_contest.py` | 赛后分析：平均分、得分分布、区分度与测试点通过率 |
 | `generator/story_card.py`、`story_continuity.py` | 故事卡与连续剧情检查 |
+| `generator/regenerate_reference.py`、`build_all_reference.py` | 在本机生成内置参考题的数据，构建并校验全部参考题 |
 | `hydro-bridge/publish_problem.py`、`update_problem.py`、`publish_contest.py`、`manage_contest.py` | 管理 Hydro |
 | `hydro-bridge/fetch_results.py`、`hoj-bridge/fetch_results.py` | 取回比赛成绩与逐点结果 |
 | `hoj-bridge/publish_problem.py`、`update_problem.py`、`publish_contest.py`、`manage_hoj.py` | 管理 HOJ |

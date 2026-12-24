@@ -202,6 +202,59 @@ export interface SimilarReport {
         readonly note: string;
     }[];
 }
+/** Parts of a problem review; each one is optional. The host lists them with their labels. */
+export type ReviewKey = 'statement' | 'difficulty' | 'mistakes' | 'idea' | 'scores' | 'limits';
+/** One opinion of a review. Nothing is changed until the user agrees. */
+export interface ReviewFinding {
+    /** `must` misleads contestants or misjudges programs; `should` is an improvement. */
+    readonly level: 'must' | 'should';
+    readonly where: string;
+    readonly issue: string;
+    /** Text that can be adopted as it is; may be empty. */
+    readonly suggestion: string;
+}
+/** A mistake contestants are likely to make, and what the last verification says about it. */
+export interface ReviewMistake {
+    readonly layer: string;
+    readonly idea: string;
+    /** Program relative to the problem directory; empty when nobody wrote it yet. */
+    readonly source: string;
+    /** `weak`: fails, but not in the way its layer should; `unknown`: no valid verification; `missing`: no program. */
+    readonly status: 'killed' | 'alive' | 'weak' | 'unknown' | 'missing';
+    /** Input files it fails on. */
+    readonly cases: readonly string[];
+}
+/** Last result of one part of a review. */
+export interface ReviewResult {
+    readonly summary: string;
+    readonly findings: readonly ReviewFinding[];
+    /** Only for `difficulty`: the estimate, and what `spec.json` says now. */
+    readonly difficulty?: number;
+    readonly level?: string | null;
+    readonly current?: number | null;
+    readonly currentLevel?: string | null;
+    readonly reasons?: readonly string[];
+    readonly expected?: string;
+    /** Only for `mistakes`. */
+    readonly mistakes?: readonly ReviewMistake[];
+}
+/** One part of a review; without `result` it was never reviewed. */
+export interface ReviewItem {
+    readonly key: ReviewKey;
+    readonly label: string;
+    readonly hint: string;
+    /** Selected unless the user chooses otherwise. */
+    readonly default: boolean;
+    /** ISO time. */
+    readonly finishedAt?: string;
+    /** Files changed since then. */
+    readonly changed?: readonly string[];
+    readonly result?: ReviewResult;
+}
+/** Output of `review_problem.py --json`. */
+export interface ReviewState {
+    readonly items: readonly ReviewItem[];
+}
 /** The running or most recent verification of one problem. */
 export interface VerifyJob {
     /** Problem path relative to the root. */
@@ -677,6 +730,16 @@ export type WorkbenchAction = {
     readonly dir: string;
     readonly text?: string;
 }
+/**
+ * Optional review by an agent. With `report` the result is saved, with `items` the instructions are returned,
+ * with neither the last result is read. The problem itself never changes.
+ */
+ | {
+    readonly kind: 'review';
+    readonly dir: string;
+    readonly items?: readonly ReviewKey[];
+    readonly report?: unknown;
+}
 /** Try every program the workflow needs and name the fix of each broken one. */
  | {
     readonly kind: 'doctor';
@@ -923,6 +986,8 @@ export interface ActionOutcome {
     readonly id?: string;
     /** Answer of `similar`. */
     readonly similar?: SimilarReport;
+    /** Answer of `review`. */
+    readonly review?: ReviewState;
     /** Answer of `oj-compare`. */
     readonly comparison?: OjComparison;
     /** Answer of `git-push` without `accept`. */

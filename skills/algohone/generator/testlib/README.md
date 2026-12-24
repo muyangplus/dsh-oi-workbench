@@ -1,6 +1,6 @@
 # testlib（第三方组件）
 
-本目录包含 Codeforces/Polygon 使用的 **testlib.h**：
+本目录包含 Codeforces 与 Polygon 使用的 `testlib.h`，用于编写 checker、interactor 与校验程序：
 
 - 版本：**0.9.41**
 - 作者：Mike Mirzayanov

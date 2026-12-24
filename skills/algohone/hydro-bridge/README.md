@@ -1,6 +1,8 @@
 # Hydro 对接（hydro-bridge/）
 
-用 Hydro 的 HTTP API 直接管理**题目 / 比赛 / 团队**。所有端点与字段均来自
+本文说明怎样通过 Hydro 的 HTTP 接口管理题目、比赛与团队。
+
+所有端点与字段均来自
 Hydro 官方源码（`packages/hydrooj/src/handler/*.ts`、`packages/ui-default/components/upload.tsx`）。
 
 ## 端点速查（均带 `/d/{domain}/` 前缀，默认 system 域）
@@ -41,34 +43,34 @@ Hydro 官方源码（`packages/hydrooj/src/handler/*.ts`、`packages/ui-default/
 
 ## 使用示例
 
-```powershell
+```bash
 # 凭据用环境变量提供；网页登录后也可以改用 HYDRO_COOKIE
-$env:HYDRO_PASSWORD = "你的密码"
+export HYDRO_PASSWORD='你的密码'
 
 # 只确认能否登录，不发布
-python hydro-bridge\publish_problem.py --base https://hydro.example.com --user root --check-login
+python hydro-bridge/publish_problem.py --base https://hydro.example.com --user root --check-login
 
 # 先预演，再发布；--hidden 导入为隐藏题目
-python hydro-bridge\publish_problem.py --problem-dir examples\demo --base https://hydro.example.com --user root --hidden --dry-run
-python hydro-bridge\publish_problem.py --problem-dir examples\demo --base https://hydro.example.com --user root --hidden
+python hydro-bridge/publish_problem.py --problem-dir examples/demo --base https://hydro.example.com --user root --hidden --dry-run
+python hydro-bridge/publish_problem.py --problem-dir examples/demo --base https://hydro.example.com --user root --hidden
 
 # 列出线上题目与本地的差异；确认后加 --apply --expect <确认码> 更新
-python hydro-bridge\update_problem.py --problem-dir examples\demo --base https://hydro.example.com --user root
+python hydro-bridge/update_problem.py --problem-dir examples/demo --base https://hydro.example.com --user root
 
 # 建 OI 比赛并加入已发布的题目；先预演，确认后去掉 --dry-run
-python hydro-bridge\publish_contest.py --base https://hydro.example.com --user root `
+python hydro-bridge/publish_contest.py --base https://hydro.example.com --user root \
   --title "OI 模拟赛" --start 2026-03-01T08:30 --duration 3.5 --rule oi --pids T1 T2 T3 --dry-run
 
 # 需要计入 rating、封榜等选项时
-python hydro-bridge\manage_contest.py contest-create --base https://hydro.example.com --user root `
+python hydro-bridge/manage_contest.py contest-create --base https://hydro.example.com --user root \
   --title "OI 模拟赛" --date 2026-03-01 --time 08:30 --duration 3.5 --rule oi --pids T1,T2,T3 --rated
 
 # 加选手
-python hydro-bridge\manage_contest.py contest-add-users --base ... --user ... `
+python hydro-bridge/manage_contest.py contest-add-users --base ... --user ... \
   --tid <比赛id> --uids 2,3,4
 
 # 建团队
-python hydro-bridge\manage_contest.py group-update --base ... --user ... `
+python hydro-bridge/manage_contest.py group-update --base ... --user ... \
   --name "高一集训队" --uids 2,3,4
 ```
 
