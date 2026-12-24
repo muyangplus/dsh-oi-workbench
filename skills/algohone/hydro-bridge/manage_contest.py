@@ -38,6 +38,13 @@ def common_args(ap):
     ap.add_argument("--dry-run", action="store_true")
 
 
+def uid_list(text):
+    try:
+        return [int(part) for part in text.split(",") if part.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"应为以逗号分隔的整数: {text}") from None
+
+
 def cmd_contest_create(args):
     oj = client(args)
     tid = oj.create_contest(
@@ -52,28 +59,26 @@ def cmd_contest_create(args):
         auto_hide=args.auto_hide,
         lock_minutes=args.lock,
     )
-    print(f"[ok] 比赛已创建: {args.base}/d/{args.domain}/contest/{tid}")
+    print(f"[ok] 比赛已创建: {oj.base}/d/{oj.domain}/contest/{tid}")
     return tid
 
 
 def cmd_contest_add_users(args):
     oj = client(args)
-    uids = [int(x) for x in args.uids.split(",")]
-    oj.contest_add_users(args.tid, uids)
-    print(f"[ok] 已加入 {len(uids)} 名选手到比赛 {args.tid}")
+    oj.contest_add_users(args.tid, args.uids)
+    print(f"[ok] 已加入 {len(args.uids)} 名选手到比赛 {args.tid}")
 
 
 def cmd_contest_remove_user(args):
     oj = client(args)
-    oj.contest_remove_user(args.tid, int(args.uid))
+    oj.contest_remove_user(args.tid, args.uid)
     print(f"[ok] 已移除选手 {args.uid}")
 
 
 def cmd_group_update(args):
     oj = client(args)
-    uids = [int(x) for x in args.uids.split(",")] if args.uids else []
-    oj.create_group(args.name, uids)
-    print(f"[ok] 团队 {args.name} 已更新（{len(uids)} 名成员）")
+    oj.create_group(args.name, args.uids)
+    print(f"[ok] 团队 {args.name} 已更新（{len(args.uids)} 名成员）")
 
 
 def cmd_group_list(args):
@@ -103,17 +108,17 @@ def main():
     p = sub.add_parser("contest-add-users")
     common_args(p)
     p.add_argument("--tid", required=True)
-    p.add_argument("--uids", required=True)
+    p.add_argument("--uids", required=True, type=uid_list)
 
     p = sub.add_parser("contest-remove-user")
     common_args(p)
     p.add_argument("--tid", required=True)
-    p.add_argument("--uid", required=True)
+    p.add_argument("--uid", required=True, type=int)
 
     p = sub.add_parser("group-update", help="创建/更新团队（域内分组）")
     common_args(p)
     p.add_argument("--name", required=True)
-    p.add_argument("--uids", default="")
+    p.add_argument("--uids", default=[], type=uid_list)
 
     p = sub.add_parser("group-list")
     common_args(p)

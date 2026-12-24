@@ -27,6 +27,9 @@ jobs:
       - name: Other OJ package tests (HUSTOJ/QDUOJ/Luogu/UOJ/DOMjudge/DMOJ)
         run: python tools/test_oj_packages.py
 
+      - name: Package import tests (Hydro/HOJ/Polygon)
+        run: python tools/test_import.py
+
       - name: Validate all reference packages (all OJ targets)
         run: python skills/algohone/generator/build_all_reference.py
 

@@ -6,7 +6,8 @@ export declare function useSavedChecks(problem: ProblemEntry, state: WorkbenchSt
 export declare function localTime(iso: string): string;
 /** Which files changed after the result; nothing while it is up to date. */
 export declare function StaleNote(props: {
-    readonly check: SavedCheck | undefined;
+    readonly check: Pick<SavedCheck, 'changed'> | undefined;
+    readonly action?: string;
 }): ReactElement | null;
 /** Last result of one check, for sections without a report of their own. */
 export declare function SavedResult(props: {

@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { DifficultyLevel, ProblemEntry } from '../api/contract.js';
-import type { RunAction } from './panel.js';
+import type { RunAction } from './shared.js';
 /** Difficulty, knowledge points and earlier contests of a problem, for lists. */
 export declare function problemFacts(problem: ProblemEntry | undefined, used?: readonly string[]): string;
 /** Groups of conditions and the button that picks; `onPick` receives the problems in contest order. */

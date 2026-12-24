@@ -15,9 +15,10 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
+
+from spec_support import run_captured
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -50,7 +51,7 @@ def bad_source(spec, interactive):
 
 def run_local(pdir, source, timeout=300):
     cmd = [sys.executable, os.path.join(HERE, "local_judge.py"), pdir, "--source", source]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    r = run_captured(cmd, timeout=timeout)
     text = (r.stdout or "") + (r.stderr or "")
     m = re.search(r"\[result\]\s*(\d+)/100", text)
     score = int(m.group(1)) if m else None

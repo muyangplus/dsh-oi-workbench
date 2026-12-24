@@ -26,17 +26,19 @@ publish_problem.py —— 把算砚题目发布到 HOJ（HimitZH/HOJ）。
 
 import argparse
 import os
-import subprocess
 import sys
 import tempfile
 import zipfile
 
+
 def build_hoj_zip(problem_dir, out_zip, problem_id=None):
+    import remote_problem  # noqa: F401  把 generator/ 加入模块路径
+    from spec_support import run_captured
     script = os.path.join(os.path.dirname(__file__), "..", "generator", "build_hoj_package.py")
     cmd = [sys.executable, script, problem_dir, "--out", out_zip]
     if problem_id:
         cmd += ["--problem-id", str(problem_id)]
-    cp = subprocess.run(cmd, capture_output=True, text=True)
+    cp = run_captured(cmd)
     if cp.returncode != 0:
         print(cp.stdout, file=sys.stderr)
         print(cp.stderr, file=sys.stderr)

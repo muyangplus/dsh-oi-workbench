@@ -1,6 +1,6 @@
 # SyncOJ 对接（syncoj-bridge/）
 
-把题目以 SyncOJ 原生格式发布到一个场次。纯 Python 标准库，无第三方依赖。
+本文说明怎样用脚本把题目以 SyncOJ 原生格式发布到一个场次。脚本只使用 Python 标准库。
 
 - `syncoj_api.py`：对外接口客户端
 - `publish_problem.py`：令牌检查、场次列表、预演与发布

@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { PresetDetail, ProblemEntry } from '../api/contract.js';
-import type { RunAction } from './panel.js';
+import type { RunAction } from './shared.js';
 interface ViewProps {
     readonly preset: PresetDetail;
     readonly problems: readonly ProblemEntry[];

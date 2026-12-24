@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { OjProfile } from '../api/contract.ts';
-import type { RunAction } from './panel.js';
+import type { RunAction } from './shared.js';
 /** What gets published: one problem directory, or a saved contest plan. */
 export type SyncojSource = {
     readonly dir: string;

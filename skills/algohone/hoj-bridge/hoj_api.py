@@ -22,6 +22,7 @@ import mimetypes
 import os
 import time
 import uuid
+from http.client import HTTPException
 from http.cookiejar import CookieJar
 from urllib import error, parse, request
 
@@ -141,6 +142,10 @@ class HojClient:
                 raise HojError(f"{method} {path}: HTTP {e.code} {body[:300]}") from e
         except error.URLError as e:
             raise HojError(f"{method} {path}: 网络错误 {e.reason}") from e
+        except (HTTPException, OSError) as e:
+            # 请求已经发出，只是没有收到完整的回应
+            hint = "。请求可能已经生效，重试前请先到 HOJ 核对" if method != "GET" and not path.endswith("/login") else ""
+            raise HojError(f"{method} {path}: 连接中断或等待超时（{e}）{hint}") from e
 
     def _capture_refreshed_token(self, headers):
         """HOJ 在接近过期时会通过响应头下发新 JWT（Refresh-Token: true）。"""
@@ -261,13 +266,15 @@ class HojClient:
                                   multipart={"file_path": zip_path, "file_field": "file"})
 
     def download_testcase(self, pid, out_path=None):
-        status, body, _ = self._request("GET", "api/file/download-testcase",
-                                        params={"pid": pid}, raw=True)
+        return self._download(f"api/file/download-testcase?pid={pid}", "下载测试数据",
+                              out_path or f"problem_{pid}_testcase.zip")
+
+    def _download(self, path, label, filename):
+        status, body, _ = self._request("GET", path, raw=True)
         if status != 200:
-            raise HojError(f"下载测试数据失败: HTTP {status}")
+            raise HojError(f"{label}失败: HTTP {status}")
         if body[:1] == b"{":  # 失败时 HTTP 状态仍是 200，内容是 JSON
-            raise HojError(f"下载测试数据失败: {body[:300].decode('utf-8', 'replace')}")
-        filename = out_path or f"problem_{pid}_testcase.zip"
+            raise HojError(f"{label}失败: {body[:300].decode('utf-8', 'replace')}")
         with open(filename, "wb") as f:
             f.write(body)
         return filename
@@ -283,23 +290,9 @@ class HojClient:
 
     def export_problem(self, pids, out_path=None):
         """导出题目（root）。pids 为 list。返回 zip 文件路径。"""
-        params = [("pid", str(pid)) for pid in pids]
-        url = self._url("api/file/export-problem?" + parse.urlencode(params))
-        hdrs = {"User-Agent": DEFAULT_UA}
-        if self.session_cookie:
-            hdrs["Cookie"] = self.session_cookie
-        if self.auth_token:
-            hdrs["Authorization"] = self.auth_token
-        req = request.Request(url, headers=hdrs)
-        try:
-            with self.opener.open(req, timeout=self.timeout) as resp:
-                body = resp.read()
-        except error.HTTPError as e:
-            raise HojError(f"export-problem: HTTP {e.code} {e.read()[:200]}") from e
-        filename = out_path or (("problem_" + "_".join(str(p) for p in pids)) + ".zip")
-        with open(filename, "wb") as f:
-            f.write(body)
-        return filename
+        query = parse.urlencode([("pid", str(pid)) for pid in pids])
+        return self._download(f"api/file/export-problem?{query}", "导出题目",
+                              out_path or "problem_" + "_".join(str(pid) for pid in pids) + ".zip")
 
     def compile_spj(self, code, language):
         return self._request_data("POST", "api/admin/problem/compile-spj",

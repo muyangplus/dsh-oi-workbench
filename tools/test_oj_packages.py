@@ -483,6 +483,28 @@ class PackageTest(unittest.TestCase):
         path = self.root / "C" / "C.cdf"
         return json.loads(path.read_text(encoding="utf-8"))["tasks"] if path.exists() else [], self.root / "C" / "data", log
 
+    def test_failed_lemon_export_keeps_the_previous_one(self):
+        """checker 编译失败时，上次导出的目录与用户保存过的比赛文件保持不变。"""
+        broken = self.problem(judge={"spj": True, "checker": "chk.cpp"}, files={"data/chk.cpp": "int main() { return oops; }"})
+        folder = self.root / "C"
+        folder.mkdir()
+        (folder / "C.cdf").write_text("saved by the user")
+        before = sorted(path.name for path in self.root.iterdir())
+        done = subprocess.run([sys.executable, str(GEN / "export_lemon.py"), "--contest", "C", "--out", str(self.root), "--problems", str(broken)],
+                              capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("checker 编译失败", done.stderr)
+        self.assertEqual((folder / "C.cdf").read_text(), "saved by the user")
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()), before)
+
+    def test_checker_may_quote_any_bytes(self):
+        """checker 引用选手输出的乱码时仍是答案错误，不是评测出错。"""
+        checker = '#include <cstdio>\nint main() { fprintf(stderr, "found \\xff\\xfe"); return 1; }\n'
+        pdir = self.problem(count=1, judge={"spj": True, "checker": "chk.cpp"}, files={"data/chk.cpp": checker, "std/std.cpp": "int main() {}\n"})
+        log = subprocess.run([sys.executable, str(GEN / "local_judge.py"), str(pdir)], capture_output=True, text=True, encoding="utf-8",
+                             env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+        self.assertRegex(log, r"1\.in: WA .*found")
+
     def mixed_subtasks(self):
         return self.problem(count=5, subtasks=[
             {"score": 41, "type": "sum", "cases": self.cases(1, 2)},

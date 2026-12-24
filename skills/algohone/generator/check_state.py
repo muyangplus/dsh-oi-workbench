@@ -114,7 +114,7 @@ def changed_files(pdir, snapshot, names=None):
 
 # ── 各项检查用到的文件 ──────────────────────────────────────────────────
 
-def _files(pdir, *patterns):
+def match_files(pdir, *patterns):
     """匹配的文件，相对题目目录，用正斜杠。"""
     found = set()
     for pattern in patterns:
@@ -127,31 +127,46 @@ def _files(pdir, *patterns):
 def input_names(pdir, kind):
     """一项检查的结果取决于哪些文件。"""
     spec = read_spec(pdir)
-    headers = _files(pdir, "*.h", "*.hpp")
+    headers = match_files(pdir, "*.h", "*.hpp")
     if kind == "validate":
-        return headers | _files(pdir, "validator.cpp", "data/*.in", "sample/*.in")
+        return headers | match_files(pdir, "validator.cpp", "data/*.in", "sample/*.in")
     if kind == "verify":
         try:
             sources = {solution.source for solution in load_solutions(pdir, spec)}
         except SolutionError:
             sources = set()
         # data/ 中还可能有 checker、interactor、grader 与它们的头文件。
-        return headers | sources | _files(pdir, "std/*.h", "std/*.hpp", "data/*", "checker/*")
+        return headers | sources | match_files(pdir, "std/*.h", "std/*.hpp", "data/*", "checker/*")
     judge = resolve_judge(spec)
-    names = headers | _files(pdir, "std/*.h", "std/*.hpp", "validator.cpp", "generator/gen_small.py", "generator/gen_small.cpp")
+    names = headers | match_files(pdir, "std/*.h", "std/*.hpp", "validator.cpp", "generator/gen_small.py", "generator/gen_small.cpp")
     if judge["checker"]:
-        names |= _files(pdir, *("%s/%s" % (folder, name) for folder in ("data", "checker")
-                                for name in (glob.escape(judge["checker"]), "*.h", "*.hpp")))
+        names |= match_files(pdir, *("%s/%s" % (folder, name) for folder in ("data", "checker")
+                                     for name in (glob.escape(judge["checker"]), "*.h", "*.hpp")))
     for role, usual in (("std", "std/std.cpp"), ("brute", "brute.cpp")):
         try:
             solution = find_solution(pdir, spec, role)
         except SolutionError:
             solution = None
-        names |= {solution.source} if solution else _files(pdir, usual)
+        names |= {solution.source} if solution else match_files(pdir, usual)
     return names
 
 
 # ── 记录 ────────────────────────────────────────────────────────────────
+
+def write_record(pdir, name, record):
+    """写入 .oiwb/<name>.json。先写临时文件再改名，中断时保留原来的记录。"""
+    folder = os.path.join(pdir, FOLDER)
+    path = os.path.join(folder, name + ".json")
+    temporary = "%s.%d.tmp" % (path, os.getpid())
+    os.makedirs(folder, exist_ok=True)
+    ignore = os.path.join(folder, ".gitignore")
+    if not os.path.exists(ignore):
+        with open(ignore, "w", encoding="utf-8") as f:
+            f.write("*\n")
+    with open(temporary, "w", encoding="utf-8") as f:
+        json.dump(record, f, ensure_ascii=False)
+    os.replace(temporary, path)
+
 
 class Recorder:
     """在检查开始前创建，记下输入文件的指纹；得到结论后调用 save()。
@@ -168,18 +183,8 @@ class Recorder:
         record = {"format": FORMAT, "ok": ok, "message": message, "finishedAt": now(), "snapshot": self.snapshot}
         if report is not None:
             record["report"] = report
-        folder = os.path.join(self.pdir, FOLDER)
-        path = os.path.join(folder, self.kind + ".json")
-        temporary = "%s.%d.tmp" % (path, os.getpid())
         try:
-            os.makedirs(folder, exist_ok=True)
-            ignore = os.path.join(folder, ".gitignore")
-            if not os.path.exists(ignore):
-                with open(ignore, "w", encoding="utf-8") as f:
-                    f.write("*\n")
-            with open(temporary, "w", encoding="utf-8") as f:
-                json.dump(record, f, ensure_ascii=False)
-            os.replace(temporary, path)
+            write_record(self.pdir, self.kind, record)
         except OSError as error:
             print("[note] 没有保存%s结果: %s" % (KINDS[self.kind], error))
 

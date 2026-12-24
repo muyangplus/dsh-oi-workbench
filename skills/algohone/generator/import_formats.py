@@ -509,7 +509,7 @@ def read_hoj(archive, root):
     """root 是题目 JSON 去掉扩展名后的路径，同名目录是测试数据。"""
     package = Folder(archive, root + "/")
     try:
-        data = json.loads(decode_text(archive_read(archive, root + ".json"), root + ".json"))
+        data = json.loads(decode_text(archive.read(root + ".json"), root + ".json"))
     except ValueError as error:
         raise ImportFailure("题目 JSON 无法读取: %s" % error) from error
     problem = data.get("problem") if isinstance(data, dict) else None
@@ -556,10 +556,6 @@ def read_hoj(archive, root):
     if templates:
         draft.extra["codeTemplates"] = templates
     return draft
-
-
-def archive_read(archive, name):
-    return Folder(archive).read(name)
 
 
 def hoj_cases(draft, data, problem):
@@ -738,7 +734,7 @@ def polygon_statement(draft, root, names, language):
 def polygon_tests(draft, testset):
     folder = draft.folder
     patterns = [testset.findtext(key) for key in ("input-path-pattern", "answer-path-pattern")]
-    if not all(p and re.match(r"[^%]*%0?\d*d[^%]*$", p) for p in patterns):
+    if not all(p and re.match(r"[^%]*%0?\d?d[^%]*$", p) for p in patterns):
         raise ImportFailure("problem.xml 的测试数据路径写法不支持")
     tests = testset.findall("tests/test")
     cases, commands = [], []

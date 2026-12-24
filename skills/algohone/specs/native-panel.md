@@ -14,7 +14,7 @@
 | 标签页 | 展示 | 动作 |
 |---|---|---|
 | 总览 | 整体进度、各阶段完成情况、接下来要处理的题目、比赛、OJ 凭据与 agent 接入状态、工作台根目录与版本；`algohone` 技能未注册时给出提示 | 打开题目、构建整场 |
-| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的下一步、各阶段状态与命令输出 | 预览题面、检查、复制给 agent 的提示词、构建（Hydro、HOJ 与其他六种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
+| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的下一步、各阶段状态与命令输出 | 预览题面、检查、复制给 agent 的提示词、构建（Hydro、HOJ 与其他七种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
 | OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、填写凭据、登录检查 |
 | 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、选择模板预设与封面文字、按条件选题、一键构建、一次发布还没有发布的题目、导出合并的题解、在 OJ 上创建比赛、赛后分析 |
 | 模板 | 全部模板预设、每一项是否修改过、知识点与难度 | 使用、复制、重命名、删除预设，修改或恢复每一项；添加、改名、合并、停用知识点，调整难度等级 |
@@ -112,6 +112,7 @@
 | `stress` | `dir`、`source`（省略时为标程）、`rounds`（省略时为 10000） | 随机小数据对拍，反例保存到 `stress/`；被测程序不是标程时，找到反例也算成功 | `python generator/stress_test.py <dir> [--source <source>] [--rounds <n>]` |
 | `generate` | `dir`、`answersOnly`（缺省为假） | 用生成器重造全部输入并用标程生成答案；有变化的旧文件备份到 `data-backup/`，失败时不改动 `data/` | `python generator/make_data.py <dir> [--answers]` |
 | `similar` | `dir`、`text`（省略时读取已有的 `similar.txt`） | 保存并检查查重文字是否脱敏，结果在 `similar`。不联网，由使用者自己提交 | `python generator/find_similar.py <dir>` |
+| `review` | `dir`，以及 `items`（审查项的数组）或 `report`（审查报告），两者都省略时读取上次的结果 | 取得审查要求、保存或读取审查结果，结果在 `review`。不改动题目 | `python generator/review_problem.py <dir>` |
 | `doctor` | 无 | 实际运行出题需要的程序，列出不能用的项与修复方法 | `python tools/doctor.py` |
 | `preset-use`、`preset-delete` | `id` | 切换正在使用的预设；删除自建的预设，用过它的比赛改为跟随正在使用的预设 | `algohone preset use/delete <预设>` |
 | `preset-copy`、`preset-rename` | `id`、`name` | 复制或改名。内置预设只能复制 | `algohone preset copy/rename <预设> <名称>` |
@@ -164,6 +165,7 @@
 | `preview` | `syncoj-publish` 预演得到的导入计划，`reminders` 是检查题目时的提醒 |
 | `push` | 推送前的核对结果：`remote`、`urls`、`branch`、`target`、`visibility`（`public` / `unknown` / `private` / `local`）、`versions`、`files` |
 | `similar` | 查重文字 `text`、是否通过 `ok`、`errors`、`warnings` 与查重网站 `sites` |
+| `review` | 全部审查项 `items`：`key`、`label`、`hint`、是否默认选中 `default`，审查过的另有 `finishedAt`、`changed` 与 `result` |
 
 ### 3.8 GET /algohone/api/checks?dir=<题目目录>
 

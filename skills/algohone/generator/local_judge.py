@@ -95,7 +95,7 @@ def compile_source(source, out_exe, compile_flags, include_dirs=None, extra_sour
         cmd.append("-I" + d)
     cmd += [source, *extra_sources, "-o", out_exe]
     print("[compile] %s" % " ".join(cmd))
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, errors="replace")
 
 
 # 缓存的 checker / interactor 个数，超出时删除最久未用的
@@ -275,8 +275,9 @@ def read_tail(path, limit=200):
 def run_checker(checker_exe, in_path, actual_path, exp_path, timeout):
     st = time.perf_counter()
     try:
+        # checker 常引用选手输出的内容，其中可能有任意字节
         cp = subprocess.run([checker_exe, in_path, actual_path, exp_path],
-                            capture_output=True, text=True, timeout=timeout)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         elapsed_ms = (time.perf_counter() - st) * 1000
     except subprocess.TimeoutExpired:
         return None, timeout * 1000

@@ -1,6 +1,7 @@
 # 安装与更新
 
-本文说明如何在各个环境中安装、更新和卸载工作台。运行环境要求见[仓库首页](../README.md#运行环境)。
+本文说明怎样在各个环境中安装、更新和卸载工作台。运行环境要求见[仓库首页](../README.md#运行环境)，
+安装后可以跟着[入门教程](getting-started.md)走一遍流程。
 
 ## 各环境提供的功能
 
@@ -72,8 +73,8 @@ npx @muyangplus/algohone install --agent cursor,copilot --project .
 
 也可以在[管理面板](panel.md)的「环境」页点选接入。
 
-验题与对拍可能需要几分钟。接入 Codex 时会把工具时限设为 31 分钟；有用户反映 Cursor 约 60 秒就停止等待，并且不能调整，
-这时在面板中验题，或让 agent 直接运行 `verify_solutions.py` 与 `stress_test.py`。
+验题与对拍可能需要几分钟，超过 agent 等待工具的时间就会中断。接入 Codex 时会把工具时限设为 31 分钟。
+有用户反映 Cursor 约 60 秒就停止等待，并且不能调整，这时请在面板中验题，或让 agent 直接运行 `verify_solutions.py` 与 `stress_test.py`。
 
 ## 其他工具
 
@@ -100,6 +101,20 @@ npx @muyangplus/algohone install --agent cursor,copilot --project .
 - OpenCode 另外写入一个内置面板插件，用户级在 `.config/opencode/plugins/algohone/`，项目级在 `.opencode/plugins/algohone/`，
   用法见[管理面板](panel.md#opencode-内置面板)。加 `--skill-only` 时不安装。
 - 只更新或删除由本工具写入的内容。遇到来源不明的同名内容时停止，除非加 `--force`。
+
+## 技能目录在哪里
+
+各文档的命令中，`<技能目录>` 指 `skills/algohone` 安装后的位置：
+
+| 安装方式 | 位置 |
+|---|---|
+| `algohone install`，Claude Code | `~/.claude/skills/algohone` |
+| `algohone install`，其他环境 | `~/.agents/skills/algohone` |
+| `algohone install --project <目录>` | 该项目中的 `.claude/skills/algohone` 或 `.agents/skills/algohone` |
+| 下载或克隆的仓库 | 仓库中的 `skills/algohone` |
+| 插件市场、扩展或 DeepSeek Harness 插件 | 由该环境决定，可以直接问 agent「algohone 技能在哪个目录」 |
+
+用 `algohone install` 接入时，`algohone list` 会列出实际位置。
 
 ## 更新
 

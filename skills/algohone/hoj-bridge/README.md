@@ -1,7 +1,7 @@
 # HOJ 对接（hoj-bridge/）
 
-针对 [HimitZH/HOJ](https://github.com/HimitZH/HOJ) 的完整管理桥接。
-纯 Python 标准库（urllib + cookiejar），无第三方依赖。
+本文说明怎样用脚本管理 [HimitZH/HOJ](https://github.com/HimitZH/HOJ) 上的题目、比赛、用户与团队。
+脚本只使用 Python 标准库。
 
 端点与字段来自仓库源码：
 `hoj-springboot/DataBackup/src/main/java/top/hcode/hoj/controller/*.java`、
@@ -23,7 +23,7 @@
 | 模块 | 操作 |
 |---|---|
 | 账号 | `login` / `logout` / dashboard |
-| 题目 | list/get/add/update/delete/auth、测试数据上传/下载、导入 Hydro/HOJ zip、导出 zip、编译 SPJ/交互、远程导入、重判 |
+| 题目 | list/get/add/update/delete/auth、测试数据上传/下载、导入 Hydro/HOJ zip、导出 zip、编译 checker 与 interactor、远程导入、重判 |
 | 比赛 | list/get/create/update/delete/clone/visible、比赛题目增删/排序、比赛公告 |
 | 训练 | list/get/create/update/delete/status、题目加入/移除 |
 | 用户 | list/edit/delete/batch-insert/generate |
@@ -35,45 +35,45 @@
 
 ## 快速开始
 
-```powershell
+```bash
 # 已经拿到网页 JWT 时（推荐：Authorization 头原值，裸 token 不加 Bearer）
-$env:HOJ_TOKEN = "<jwt>"
+export HOJ_TOKEN='<jwt>'
 
 # 发布题目目录（自动生成 HOJ 包并经 /api/file/import-problem 导入，需 root）
-python hoj-bridge\publish_problem.py --base https://oj.example.com --problem-dir examples\demo
+python hoj-bridge/publish_problem.py --base https://oj.example.com --problem-dir examples/demo
 
 # 只确认能否登录，不发布
-python hoj-bridge\publish_problem.py --base https://oj.example.com --check-login
+python hoj-bridge/publish_problem.py --base https://oj.example.com --check-login
 
 # 直接通过 admin API 创建（需要 problem_admin/admin）；加 --hidden 创建为私有题目
-python hoj-bridge\publish_problem.py --base ... --token <jwt> --problem-dir examples\demo --direct
+python hoj-bridge/publish_problem.py --base ... --problem-dir examples/demo --direct
 
 # 覆盖题目展示 ID（整卷批量上传时连续编号）
-python hoj-bridge\publish_problem.py --base ... --token <jwt> --problem-dir ... --direct --problem-id X1241
+python hoj-bridge/publish_problem.py --base ... --problem-dir ... --direct --problem-id X1241
 
 # 列出线上题目与本地的差异；确认后加 --apply --expect <确认码> 更新
-python hoj-bridge\update_problem.py --base ... --problem-dir examples\demo --problem-id X1241
+python hoj-bridge/update_problem.py --base ... --problem-dir examples/demo --problem-id X1241
 
 # 环境变量方式避免密码进入命令行历史
-$env:HOJ_PASSWORD = "你的密码"
+export HOJ_PASSWORD='你的密码'
 
 # 题目列表
-python hoj-bridge\manage_hoj.py problem-list --base ... --user root --limit 10
+python hoj-bridge/manage_hoj.py problem-list --base ... --user root --limit 10
 
 # 创建 OI 比赛并加入已发布的题目，默认对选手隐藏；先预演，确认后去掉 --dry-run
-python hoj-bridge\publish_contest.py --base ... --user root --title "OI 模拟赛" `
+python hoj-bridge/publish_contest.py --base ... --user root --title "OI 模拟赛" \
   --start 2026-03-01T08:30 --duration 3.5 --rule oi --pids T1 T2 T3 --dry-run
 
 # 只创建比赛，可以设置封榜等更多选项
-python hoj-bridge\manage_hoj.py contest-create --base ... --user root `
-  --title "OI 模拟赛" --type 1 --start-time "2025-11-01T08:30:00.000Z" `
+python hoj-bridge/manage_hoj.py contest-create --base ... --user root \
+  --title "OI 模拟赛" --type 1 --start-time "2025-11-01T08:30:00.000Z" \
   --end-time "2025-11-01T12:00:00.000Z" --duration-seconds 12600
 
 # 批量导入用户
-python hoj-bridge\manage_hoj.py user-batch-insert --base ... --user root --users-file users.csv
+python hoj-bridge/manage_hoj.py user-batch-insert --base ... --user root --users-file users.csv
 
 # 重判提交
-python hoj-bridge\manage_hoj.py judge-rejudge --base ... --user root --submit-id 12345
+python hoj-bridge/manage_hoj.py judge-rejudge --base ... --user root --submit-id 12345
 ```
 
 ## 两条发布通道怎么选
