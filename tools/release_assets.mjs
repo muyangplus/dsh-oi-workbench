@@ -31,7 +31,8 @@ const npm = (args, options = {}) => execFileSync('npm', args, { cwd: work, encod
 async function published() {
   for (const end = Date.now() + WAIT_MS; ;) {
     try {
-      const dist = JSON.parse(npm(['view', `${name}@${version}`, 'dist', '--json', '--prefer-online'], { stdio: ['ignore', 'pipe', 'ignore'] }))
+      // npm 12 起返回数组。
+      const [dist] = [JSON.parse(npm(['view', `${name}@${version}`, 'dist', '--json', '--prefer-online'], { stdio: ['ignore', 'pipe', 'ignore'] }))].flat()
       if (dist?.integrity) return dist
     } catch {
       // 还没有同步到，继续等待。
