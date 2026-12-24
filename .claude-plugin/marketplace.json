@@ -1,12 +1,13 @@
 {
-  "name": "oi-workbench",
-  "description": "OI 出题工作台",
+  "name": "algohone",
+  "description": "算砚 AlgoHone",
   "owner": { "name": "muyangplus", "url": "https://github.com/muyangplus" },
+  "renames": { "oi-workbench": "algohone" },
   "plugins": [
     {
-      "name": "oi-workbench",
+      "name": "algohone",
       "source": "./",
-      "description": "OI 出题工作台：知识点锁定、测试点与分数表设计、数据构造、本地评测，打包并发布 Hydro/HOJ 题目，也可打包 SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 题目。"
+      "description": "算砚 AlgoHone，算法竞赛出题工作台：知识点锁定、测试点与分数表设计、数据构造、本地评测，打包并发布 Hydro/HOJ 题目，也可打包 SyncOJ、HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 题目。"
     }
   ]
 }

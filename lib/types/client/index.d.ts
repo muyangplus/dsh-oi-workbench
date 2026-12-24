@@ -1,5 +1,5 @@
 /**
- * OI workbench — browser half of the DSH plugin.
+ * AlgoHone — browser half of the DSH plugin.
  *
  * The workbench is a native main-column panel, not a DOM takeover: the sidebar
  * shell owns the row button and the active highlight (`sidebar.panellist`), the
@@ -13,7 +13,7 @@
  * shell fails the whole boot when a client plugin's `apply` throws, and a render
  * crash is contained by the panel's own error boundary.
  *
- * @module @muyangplus/oi-workbench/client
+ * @module @muyangplus/algohone/client
  */
 import type { Context as CordisContext } from '@deepseek-ai/cordis';
 import { WORKBENCH_PANEL_ID } from './panel.js';

@@ -288,7 +288,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-markdown-it@14.3.4 (MIT)
+markdown-it@14.4.0 (MIT)
 ========================================================================
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
@@ -315,7 +315,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 
 ========================================================================
-entities@4.5.0 (BSD-2-Clause)
+entities@7.0.1 (BSD-2-Clause)
 ========================================================================
 
 Copyright (c) Felix Böhm

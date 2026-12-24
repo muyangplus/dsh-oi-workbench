@@ -1,5 +1,5 @@
 /**
- * Typed browser-side client for the OI workbench host API.
+ * Typed browser-side client for the AlgoHone host API.
  *
  * Every call resolves to an {@link ApiResult} — network failures, non-JSON
  * bodies, malformed envelopes and `ok: false` envelopes all become readable
@@ -9,11 +9,11 @@
  * Wire types are imported type-only from the frozen contract; the module is
  * erased at bundle time, so the client never depends on host code.
  *
- * @module @muyangplus/oi-workbench/client/api
+ * @module @muyangplus/algohone/client/api
  */
-import type { ActionOutcome, ProblemStatement, PublishJob, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PresetDetail, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Stylesheet of the formulas in a rendered statement. */
-export declare const KATEX_STYLESHEET = "/oi-workbench/api/katex/katex.css";
+export declare const KATEX_STYLESHEET = "/algohone/api/katex/katex.css";
 /** Readable success/failure result; never throws. */
 export type ApiResult<T> = {
     readonly ok: true;
@@ -29,10 +29,24 @@ export type ApiResult<T> = {
 export declare function fetchState(): Promise<ApiResult<WorkbenchState>>;
 /** Read the rendered statement of one problem. */
 export declare function fetchStatement(dir: string): Promise<ApiResult<ProblemStatement>>;
+/** Read the texts and topics of one template preset. */
+export declare function fetchPreset(id: string): Promise<ApiResult<PresetDetail>>;
+/** Read the saved results of the checks of one problem. */
+export declare function fetchSavedChecks(dir: string): Promise<ApiResult<readonly SavedCheck[]>>;
 /** Read the running or most recent publication. */
 export declare function fetchPublishJob(): Promise<ApiResult<PublishJob | null>>;
 /** Read the running or most recent verification of each problem. */
 export declare function fetchVerifyJobs(): Promise<ApiResult<readonly VerifyJob[]>>;
+/** Read the running or most recent analysis of one contest plan. */
+export declare function fetchAnalysis(id: string): Promise<ApiResult<AnalysisJob | null>>;
+/** Read what changed since the last saved version of each problem. */
+export declare function fetchGit(): Promise<ApiResult<GitState>>;
+/** Read the saved versions of one problem, newest first. */
+export declare function fetchGitVersions(dir: string): Promise<ApiResult<readonly GitVersion[]>>;
+/** Read what one version changed, or without `version` what is not saved yet. */
+export declare function fetchGitDiff(dir: string, version?: string): Promise<ApiResult<GitDiff>>;
+/** Upload a problem package; every problem in it becomes a new directory under the root. */
+export declare function importPackage(file: File): Promise<ApiResult<ActionOutcome>>;
 /**
  * Ask the host to perform one action.
  * @param action - contract action payload.

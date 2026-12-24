@@ -30,6 +30,11 @@ export declare function SplitView(props: {
     readonly onBack?: () => void;
     readonly children: ReactNode;
 }): ReactElement;
+/**
+ * Highlight that slides to the active entry of a row or column of buttons. Render it as a
+ * child of the positioned group, next to buttons that mark the active one with `is-active`.
+ */
+export declare function Highlight(): ReactElement;
 /** Title block of a detail pane. */
 export declare function DetailHead(props: {
     readonly title: string;

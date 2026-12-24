@@ -1,0 +1,238 @@
+# 管理面板规范
+
+> 适用：DeepSeek Harness >= 0.1.5-rc.3 的 Web GUI，以及 `algohone panel` 启动的独立面板，两者是同一个面板。
+> 面板是外壳，能力全部来自本技能目录下的 `generator/`、`tools/`、`hydro-bridge/`、`hoj-bridge/` 与 `syncoj-bridge/` 脚本。
+
+## 1. 入口与结构
+
+- 安装插件并重启 DSH 后，Web GUI 侧边栏出现「算砚」，点击打开原生主面板。
+- 没有 DSH 时运行 `algohone panel [--root <目录>] [--port <端口>] [--no-open]`，在浏览器中打开。
+- 九个标签页：总览 / 题目 / OJ / 比赛 / 模板 / 版本 / 环境 / 更新 / 帮助。
+- 题目与比赛操作只访问工作台 root（默认当前工作目录；DSH 用插件配置 `rootDir`，独立面板用 `--root` 指定）。
+  root 之外只写两处固定位置：系统数据目录 `~/.algohone/`，以及「环境」页接入 agent 时的技能目录与 MCP 配置。
+
+| 标签页 | 展示 | 动作 |
+|---|---|---|
+| 总览 | 整体进度、各阶段完成情况、接下来要处理的题目、比赛、OJ 凭据与 agent 接入状态、工作台根目录与版本；`algohone` 技能未注册时给出提示 | 打开题目、构建整场 |
+| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的下一步、各阶段状态与命令输出 | 预览题面、检查、复制给 agent 的提示词、构建（Hydro、HOJ 与其他六种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
+| OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、填写凭据、登录检查 |
+| 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、选择模板预设与封面文字、按条件选题、一键构建、一次发布还没有发布的题目、导出合并的题解、在 OJ 上创建比赛、赛后分析 |
+| 模板 | 全部模板预设、每一项是否修改过、知识点与难度 | 使用、复制、重命名、删除预设，修改或恢复每一项；添加、改名、合并、停用知识点，调整难度等级 |
+| 版本 | 工作台所在的 git 仓库、未保存的题目、未推送的版本数 | 创建仓库、保存全部题目、核对并推送；单题的保存与退回在「题目」页 |
+| 环境 | 各 agent 的技能与 MCP 接入状态、是否可更新 | 接入、更新、卸载，范围可选当前用户或当前工作台目录；体检本机环境 |
+| 更新 | 当前与最新版本、各版本的更新日志、最近一次更新 | 检查更新、安装更新、开关自动检查与自动安装、选择更新来源、GitHub 镜像与代理 |
+| 帮助 | 环境要求、按钮与命令对照、安全边界 | 无 |
+
+## 2. 题目发现规则
+
+- 从 root 递归扫描，所有含 `spec.json` 的目录各算一道题；命中后不继续向下钻取。
+- 每题返回相对 root 的斜杠路径、绝对路径与徽标：
+
+| 徽标字段 | 含义 |
+|---|---|
+| `hasProblemMd` | 存在 `problem.md` |
+| `hasSolution` | 存在 `solution/solution.md` |
+| `hasStd` | 存在 `std/std.cpp` |
+| `hasSpec` | 存在 `spec.json`（每道发现的题都有） |
+| `caseCount` | `spec.cases` 声明的测试点数，缺失为 0 |
+| `hasData` | `data/` 下至少有一个 `.in` |
+
+- 每题另有 `stages`：按出题顺序列出题面、标程、数据、样例、题解、打包是否完成。数据要求输入输出成对且不少于声明的测试点数；
+  打包要求目录旁的题目包不早于题面、配置与数据。`algohone_status` 的进度条由它生成。
+- `verified`：最近一次验题的结论，`none`（没有记录）、`ok`、`failed` 或 `stale`（之后有改动），规则与 `check_state.py` 相同。
+- `publications`：发布到过哪些 OJ 连接，每项含 `profileId`、`base`、`pid`、`at` 与 `stale`（之后本地有改动，或上次核对时不同）。
+  记录在题目目录的 `.oiwb/published.json`，由面板的发布、更新与核对写入。连接已删除或换了地址的记录会忽略。
+- 面板的进度条是前五个阶段加上验题与发布。打包不是发布的前提，不计入。
+
+## 3. Host HTTP API
+
+前缀 `/algohone/api`，响应统一为 JSON 信封：
+
+```json
+{ "ok": true, "value": { } }
+```
+
+失败时返回 `{ "ok": false, "error": "可读原因" }`，不返回堆栈。
+
+### 3.1 GET /algohone/api/state
+
+返回 `WorkbenchState`：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `root` | string | 工作台根目录绝对路径 |
+| `version` | string | 插件版本 |
+| `skill` | string | 技能 id，固定为 `algohone` |
+| `skillRegistered` | boolean | 会话技能目录中是否已注册该技能 |
+| `problems` | ProblemEntry[] | 题目列表，字段见 §2 |
+| `oj` | OjConfig | OJ 配置：`profiles` 与 `activeProfileId` |
+| `credentials` | 对象 | 以凭据名为键：`configured` 与来源 `source`，不含值 |
+| `contests` | ContestEntry[] | 比赛计划：`id`、`title`、`problems`、`updatedAt`，可选 `preset`、`subtitle`、`level`、`time` |
+| `presets` | 对象 | `current` 是正在使用的预设，`list` 是全部预设：`id`、`name`、`builtin`、`base`、`changed`（修改过的项目）、`rules`、`cover`、`levels`。完整内容用 §3.11 读取 |
+| `host` | `dsh` / `standalone` | 面板由谁提供 |
+| `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本 |
+| `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
+
+### 3.2 GET /algohone/api/problems
+
+返回 `{ root, problems }`，`problems` 为 §2 的题目列表。
+
+### 3.3 GET /algohone/api/publish
+
+返回正在进行或最近一次的发布任务，没有则为 `null`：`problem`、`update`（更新已发布的题目时为真）、`target`、`status`（`running` / `ok` / `failed`）、
+`step`、`steps`、`message`，结束后带 `command`。
+
+### 3.4 GET /algohone/api/statement?dir=<题目目录>
+
+把该题的 `problem.md` 渲染为 HTML，返回 `html` 与 `warnings`（无法识别的公式、没有显示的图片）。
+没有 `problem.md`、文件超过 1 MB 或目录越界时返回 400。公式的样式与字体由 `/algohone/api/katex/` 下的固定文件提供。
+
+### 3.5 GET /algohone/api/verify
+
+返回各题正在进行或最近一次的验题：`problem`、`status`（`running` / `ok` / `failed`）、`step`、`steps`、`message`，
+结束后带 `report`（各解法的预期、得分、逐点结果与不符合预期的原因）。这里只有本次启动以来的任务，保存的结果见 §3.8。
+
+### 3.6 GET /algohone/api/analysis?id=<比赛计划 id>
+
+返回该比赛正在进行或最近一次的赛后分析，没有则为 `null`：`contest`、`status`（`running` / `ok` / `failed`）、`message`，
+以及最近一次成功的 `last`：来源 `source`、时间 `at` 与 `report`（总分与各题的统计、测试点与子任务通过率、结论）。
+结果保存在系统数据目录的 `analysis/` 中，不含选手信息。
+
+### 3.7 POST /algohone/api/action
+
+请求体是一个动作对象，用 `kind` 判别：
+
+| kind | 参数 | 行为 | 等价命令 |
+|---|---|---|---|
+| `check` | `dir` | 检查完整性、题面与配置及数据的一致性、检查结果是否过期 | `python tools/check_problem.py <dir>` |
+| `build` | `dir`、`target`：`both`（Hydro 与 HOJ）或单个 OJ | 打题目包 | `python generator/build_package.py` / `build_hoj_package.py` / `build_oj_package.py --target <OJ>` |
+| `judge` | `dir`、`source`、`timeLimitMs`（省略时用 `spec.json` 的 `time`） | 本地逐点评测 | `python generator/local_judge.py <dir> --source <source> --time <ms>` |
+| `verify` | `dir` | 运行全部解法并核对预期结果，同一时间只进行一次，进度用 §3.5 查询 | `python generator/verify_solutions.py <dir>` |
+| `validate` | `dir` | 用题目的 `validator.cpp` 校验全部输入；没有校验程序时只提示 | `python generator/validate_data.py <dir>` |
+| `stress` | `dir`、`source`（省略时为标程）、`rounds`（省略时为 10000） | 随机小数据对拍，反例保存到 `stress/`；被测程序不是标程时，找到反例也算成功 | `python generator/stress_test.py <dir> [--source <source>] [--rounds <n>]` |
+| `generate` | `dir`、`answersOnly`（缺省为假） | 用生成器重造全部输入并用标程生成答案；有变化的旧文件备份到 `data-backup/`，失败时不改动 `data/` | `python generator/make_data.py <dir> [--answers]` |
+| `similar` | `dir`、`text`（省略时读取已有的 `similar.txt`） | 保存并检查查重文字是否脱敏，结果在 `similar`。不联网，由使用者自己提交 | `python generator/find_similar.py <dir>` |
+| `doctor` | 无 | 实际运行出题需要的程序，列出不能用的项与修复方法 | `python tools/doctor.py` |
+| `preset-use`、`preset-delete` | `id` | 切换正在使用的预设；删除自建的预设，用过它的比赛改为跟随正在使用的预设 | `algohone preset use/delete <预设>` |
+| `preset-copy`、`preset-rename` | `id`、`name` | 复制或改名。内置预设只能复制 | `algohone preset copy/rename <预设> <名称>` |
+| `preset-save` | `id`、`item`、`value` | 修改一项，`value` 为 `null` 或空白时恢复默认。`item` 是 `rules`、`cover`、`levels` 或文字模板 `code`、`editorial`、`statement`、`requirements`、`contest`。代码模板按 C++14 检查能否编译，不通过也会保存。各项的用法见 `specs/user-content.md` §5 | `algohone template <模板> <文件 或 none>` |
+| `topic-save` | `preset`、`topic`（省略时新增）、`name`、`aliases`、`difficulty`、`included`、`retag` | 修改知识点。名称与别名对所有预设生效，难度与是否收录只对 `preset` 生效；改名后旧名成为别名。`retag` 是要一起改标签的题目目录 | 无 |
+| `topic-merge` | `from`、`into`、`retag` | 把几个知识点并入一个，原来的名称都成为别名 | 无 |
+| `topic-delete` | `topic` | 删除自己添加的知识点，题目标签不变 | 无 |
+| `open` | `dir` | 打开目录 | 系统文件管理器 |
+| `oj-save` | `profile` | 新增或更新连接档案 | 写入 OJ 配置 |
+| `oj-delete` | `id` | 删除连接档案 | 写入 OJ 配置 |
+| `oj-set-active` | `id` | 设为默认档案 | 写入 OJ 配置 |
+| `oj-test` | `id` | 对档案 `base` 做 HTTP 可达性探测 | 不启动登录：只回显状态码与耗时，不发送凭据 |
+| `oj-login` | `id` | 用凭据登录并确认权限，不改动 OJ | `publish_problem.py --check-login` |
+| `oj-credential-set` | `id`、`value` | 保存该档案引用的凭据，见 §4 | 设置同名环境变量 |
+| `oj-credential-clear` | `id` | 清除已保存的凭据 | 无 |
+| `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
+| `oj-compare` | `dir`、`profileId`、`pid` | 检查题目后取回 Hydro 或 HOJ 上的同一道题并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
+| `oj-update` | `dir`、`profileId`、`pid`、`expect`、`deleteExtra` | 用本地内容更新线上题目。`expect` 是 `comparison.fingerprint`，线上或本地有变化时拒绝更新；更新前备份到 `backups/`。在后台进行，用 §3.3 查询 | `update_problem.py --problem-dir <dir> --apply --expect <确认码> [--delete-extra]` |
+| `syncoj-contests` | `id` | 列出访问令牌可用的未归档场次，结果在 `contests` | `syncoj-bridge/publish_problem.py --list-contests` |
+| `syncoj-publish` | `profileId`、`contestId`、`dir` 或 `plan`、`ident`、`overwrite`、`running`、`dryRun` | 把一道题或比赛计划中的全部题目导入 SyncOJ 场次。`dryRun` 缺省为真，会上传题目包取得预览，结果在 `preview`，不改动场次。覆盖同名题目与修改进行中的场次分别需要 `overwrite` 与 `running` | `syncoj-bridge/publish_problem.py --contest <场次> --problem-dir <题目>... [--dry-run]` |
+| `contest-save` | `contest`（`id`/`title`/`problems`，可选 `preset`/`subtitle`/`level`/`time`） | 保存比赛计划。没有给出的可选项保持不变，空字符串清除 | 写入比赛配置 |
+| `contest-pick` | `groups`（每组 `count`、`min`、`max`、`tags`，或用难度等级名称 `level` 代替范围）、`repeat`、`id`、`preset`（取难度等级的预设） | 按条件随机选题，结果在 `picked`，不保存。`repeat` 缺省为假，不选其他比赛计划中已有的题；`id` 是正在编辑的计划，它自己的题目不算用过。题目不够时 `ok` 为假，仍返回已选到的题 | 只读取题目与比赛配置 |
+| `contest-delete` | `id` | 删除比赛计划 | 写入比赛配置 |
+| `contest-build` | `id` | 按比赛采用的预设与封面文字构建交付物 | `python generator/build_contest.py --contest <title> --problems <列表> --out dist/<id>` |
+| `contest-solutions` | `id` | 按比赛顺序合并各题题解，缺题解等提醒写在 `message` 中 | `python generator/merge_solutions.py --contest <title> --problems <列表> --out dist/<id>` |
+| `contest-publish` | `id`、`profileId`、`start`、`durationHours`、`rule`、`pids`、`dryRun` | 用已发布的题目在 OJ 上创建比赛；`pids` 缺省取各题 `spec.json` 的 `pid`，`dryRun` 缺省为真。比赛说明由预设的 `contest` 模板填写，预演时显示。实际创建在后台进行，用 §3.3 查询 | `publish_contest.py --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号> [--dry-run]` |
+| `contest-analyze` | `id`，以及 `table`（`name` 与 Base64 的 `data`）或 `profileId` 加 `contest`（比赛网址或 id） | 分析成绩表格，或从 Hydro、HOJ 读取成绩后分析，不修改 OJ；进度与结果用 §3.6 查询 | `fetch_results.py --contest <比赛> --out <文件>`，`python generator/analyze_contest.py <文件> --problems <列表>` |
+| `env-install` | `agent`、`scope=user/project` | 接入或更新一个 agent | `algohone install --agent <agent>` |
+| `env-uninstall` | `agent`、`scope` | 断开一个 agent | `algohone uninstall --agent <agent>` |
+| `git-init` | 无 | 把 root 变成 git 仓库，并写入缺少的 `.gitignore` 与 `.gitattributes` | `git init` |
+| `git-save` | `dir`（省略时为全部题目）、`message`、`data`（缺省为假） | 保存版本。`data/` 只在 `data` 为真或以前保存过时包含；拒绝超过 100 MB 的文件 | `git add`、`git commit --only` |
+| `git-restore` | `dir`、`version` | 自动保存当前内容，再把题目退回到该版本并保存 | `git checkout <version> -- <dir>` |
+| `git-push` | `accept` | 省略 `accept` 时不推送，返回 `push`；`accept` 是用户确认过的 `push.visibility`，重新检查后仓库公开或无法确认且与它不同时拒绝 | `git push` |
+| `update-check` | 无 | 检查更新并取得更新日志 | `algohone update --check` |
+| `update-install` | 无 | 安装检查到的新版本 | `algohone update` |
+| `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `algohone config` |
+
+响应为 `ActionOutcome`：
+
+| 字段 | 含义 |
+|---|---|
+| `ok` | 动作是否成功 |
+| `message` | 面向用户的一行摘要 |
+| `command` | 子进程结果，可选：`ok`、`exitCode`、`stdout`、`stderr`、`durationMs`、`argv` |
+| `state` | 写操作后的 `WorkbenchState`；只读动作省略 |
+| `job` | 实际发布时返回已启动的发布任务 |
+| `picked` | `contest-pick` 的结果，每组一项：`problems`、缺少的题数 `missing`、差一点符合条件的题数 `skipped`（`used` / `unfinished` / `unrated` / `taken`） |
+| `contests` | `syncoj-contests` 读到的场次 |
+| `comparison` | `oj-compare` 的结果：`same`、`fingerprint`、`changes`（差异）、`extras`（线上多出的测试数据）、`facts`、`warnings` |
+| `preview` | `syncoj-publish` 预演得到的导入计划，`reminders` 是检查题目时的提醒 |
+| `push` | 推送前的核对结果：`remote`、`urls`、`branch`、`target`、`visibility`（`public` / `unknown` / `private` / `local`）、`versions`、`files` |
+| `similar` | 查重文字 `text`、是否通过 `ok`、`errors`、`warnings` 与查重网站 `sites` |
+
+### 3.8 GET /algohone/api/checks?dir=<题目目录>
+
+返回该题保存在 `.oiwb/` 中的检查结果，没有运行过的不列出：`kind`（`verify` / `validate` / `stress`）、`ok`、`message`、
+`finishedAt`、`changed`（之后改动过的文件，不为空表示已过期），`verify` 另带 `report`。目录越界时返回 400。
+
+### 3.9 POST /algohone/api/import
+
+请求体是题目包 zip 本身，`Content-Type` 必须是 `application/zip`，否则返回 415；超过 1 GB 返回 413。
+等价命令为 `python generator/import_package.py <题目包> --out <root>`。响应为 `ActionOutcome`，另有 `imported`，
+是新建的题目目录相对 root 的路径。上传的文件在处理后删除；`/action` 不接受导入。
+
+### 3.10 GET /algohone/api/git
+
+返回 root 所在 git 仓库的状态：`status`（`ready` / `none` / `unavailable`）、`top`、`branch`、`remote`、`outgoing`（未推送的版本数）、
+`blocked`（不能保存的原因），以及每道题的 `changed`、`files`、`saved`、`data` 与 `generator`。它不包含在 §3.1 中，以免拖慢状态读取。
+
+- `GET /algohone/api/git-versions?dir=<题目目录>`：这道题的历史版本，从新到旧，最多 100 个。
+- `GET /algohone/api/git-diff?dir=<题目目录>&version=<版本>`：该版本的改动；省略 `version` 时为未保存的改动。
+
+目录越界或仓库不可用时返回 400。
+
+### 3.11 GET /algohone/api/preset?id=<预设>
+
+返回一套预设的完整内容：§3.1 中的字段，加上 `texts`（各模板的 `path`、`text` 与示例 `example`）与 `topics`
+（知识点的 `id`、`name`、`aliases`、`group`、`difficulty`、`included`、`custom`）。省略 `id` 时为正在使用的预设，没有这个预设时返回 400。
+
+## 4. OJ 连接档案
+
+- 档案字段：`id`、`kind`（`hydro`、`hoj` 或 `syncoj`）、`name`、`base`、`user`、`credentialEnv`。
+- `credentialEnv` 是**凭据名**，与环境变量同名（例如 `HYDRO_PASSWORD`、`HOJ_TOKEN`），不是密码本身。
+  填了 `user` 时凭据是密码；没填时 Hydro 为 Cookie，HOJ 为 Token。SyncOJ 只用访问令牌，`user` 总是空。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
+- 在 DSH 中，凭据由它的凭据服务保存与读取。独立面板读取环境变量，在面板里填写的值只留在进程内存中。
+  面板只能写入以 `HYDRO_`、`HOJ_`、`SYNCOJ_`、`OIWB_` 开头的凭据名，避免覆盖模型密钥等无关凭据。
+- 连接测试只对档案的 `base` 做 HTTP 可达性探测并回显状态码与耗时，**不发送凭据**；登录检查才会使用凭据。
+- 凭据只经环境变量传给发布脚本，不出现在命令行、状态与日志中。
+
+## 5. 错误与安全边界
+
+- **路径限制**：所有 `dir` 与题目路径必须位于工作台 root 内；越界或不存在时直接报错，不执行命令。
+- **题面预览**：题面按不可信内容处理。HTML 标签转为文字，只有 http 与 https 地址成为链接，图片只读取题目目录内的文件，不加载外部资源。
+- **原题查重**：宿主不向查重网站发送任何内容。文字通过检查、使用者勾选确认后，面板只复制文字并打开网站，每次确认只对一个网站有效。
+- **凭据**：档案只记录凭据名；系统自己的文件不保存明文，任何接口都不返回明文。
+- **远程与批量**：面板的 OJ 操作等价于对应命令行，批量操作先用 `--dry-run` 验证。
+- **子进程**：宿主以固定 argv 调用 Python 脚本，工作目录为 root；超时后终止并返回失败原因；
+  输出在面板日志区显示，超过显示上限时截断，但保留退出码与 stderr 摘要。
+- **DeepSeek Harness 面板的访问控制**：0.2.3 起由平台要求登录并校验 `Host`；更早的平台没有登录，插件只接受用 IP 地址或 localhost 访问的请求。
+- **独立面板的访问控制**：只监听 `127.0.0.1`；首次打开用启动时随机生成的令牌换取会话 Cookie；校验 `Host`，写请求必须同源。
+- **环境接入**：只更新或删除本系统写入的内容；来源不明的同名内容与无法解析的配置文件不改动。
+- **自动更新**：默认开启，经 npm 从所选的源安装正式版，只更新本系统写入的内容、npm 全局安装与从 npm 安装的 DSH 插件；来源与代理地址不接受账号密码。
+- **无隐式覆盖**：更新已发布的题目必须由用户在面板中看过差异再确认。发布与更新之后自动核对，只报告差异，不自动修改。
+- **无隐式发布**：发布题目与创建比赛必须由用户在面板中先预演、再确认；题目与 HOJ 比赛默认对选手隐藏；同一时间只进行一次发布，完成后仍需到网页核对。
+  MCP 服务不提供发布工具，也不能创建比赛。
+
+## 6. 与命令行的等价关系
+
+- 面板动作一律映射到 §3.7 表与 §3.9 中的命令，产物、退出码与校验标准同手工执行完全一致。
+- 面板不承载出题业务逻辑：知识点锁定、分数表、数据构造、击杀矩阵、盲审等仍按 SKILL.md 工作流执行。
+- 面板不替代发布闸口：`blind_review.py` 与 `check_statement_style.py` 仍需在打包/发布前人工或技能内执行。
+
+## 7. 人工验收清单
+
+- [ ] 侧边栏出现「算砚」，九个标签页可切换。
+- [ ] 总览显示 root、插件版本、题目数与整体进度；skill 未注册时有提示。
+- [ ] 至少一道题出现在题目页，检查与构建返回可读日志。
+- [ ] 本地评测按指定时限跑通 std，输出逐点结果。
+- [ ] 一键验题显示每份解法的逐点结果，不符合预期的解法标出原因。
+- [ ] 保存 Hydro/HOJ 档案后刷新可见；连接测试对不可达实例给出可读原因（HTTP 状态码或网络错误）。
+- [ ] 填写凭据后登录检查通过；发布先预演、再确认，进度逐步更新，题目在 OJ 上可见且默认隐藏。
+- [ ] 比赛计划可保存，一键构建产物与 `build_contest.py` 一致。
+- [ ] 导入成绩表格后显示各题统计，重新打开面板后结果仍在。
+- [ ] 档案与日志中不出现明文密码或 token。

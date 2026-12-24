@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
-import type { ActionOutcome, OjProfile, WorkbenchAction } from '../api/contract.ts';
+import type { OjProfile } from '../api/contract.ts';
+import type { RunAction } from './panel.js';
 /** What gets published: one problem directory, or a saved contest plan. */
 export type SyncojSource = {
     readonly dir: string;
@@ -14,7 +15,7 @@ export declare function SyncojForm(props: {
     readonly source: SyncojSource;
     readonly configured: boolean;
     readonly disabled: boolean;
-    readonly run: (key: string, title: string, action: WorkbenchAction, onOutcome?: (outcome: ActionOutcome) => void) => Promise<boolean>;
+    readonly run: RunAction;
     /** The connection picker shared with the other OJs. */
     readonly children: ReactNode;
 }): ReactElement;

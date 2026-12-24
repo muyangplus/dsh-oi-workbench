@@ -4,7 +4,7 @@
  * DeepSeek Harness 内使用它的凭据服务；独立面板与 MCP 服务使用进程环境变量，
  * 面板里输入的值只留在本进程内存中。
  *
- * @module @muyangplus/oi-workbench/api/credentials
+ * @module @muyangplus/algohone/api/credentials
  */
 import type { CredentialStatus } from './contract.js';
 export interface CredentialStore {

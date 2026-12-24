@@ -1,13 +1,13 @@
 /**
- * Inline SVG glyphs for the OI workbench panel.
+ * Inline SVG glyphs for the AlgoHone panel.
  *
  * The sidebar row glyph is the only DOM this plugin owns inside the
- * shell-owned row, so it carries `data-dsh-panel-entry="oi-workbench"` (the
+ * shell-owned row, so it carries `data-dsh-panel-entry="algohone"` (the
  * semantic anchor skins resolve panel rows through). Every glyph strokes
  * `currentColor` and inherits the shell's text color, so light, dark and skinned
  * themes all render correctly.
  *
- * @module @muyangplus/oi-workbench/client/icons
+ * @module @muyangplus/algohone/client/icons
  */
 import type { ReactElement } from 'react';
 /** The shell's icon share: square edge and selection state. */
@@ -50,6 +50,8 @@ export declare function TerminalIcon(props: GlyphProps): ReactElement;
 export declare function HelpIcon(props: GlyphProps): ReactElement;
 /** Contest / trophy. */
 export declare function TrophyIcon(props: GlyphProps): ReactElement;
+/** Templates glyph: a sheet with a heading and two columns. */
+export declare function TemplateIcon(props: GlyphProps): ReactElement;
 /** Stats tile glyph: grid of small panels. */
 export declare function DashboardIcon(props: GlyphProps): ReactElement;
 /** Stats tile glyph: problem list. */
@@ -64,3 +66,5 @@ export declare function UploadIcon(props: GlyphProps): ReactElement;
 export declare function DownloadIcon(props: GlyphProps): ReactElement;
 /** Eye: preview. */
 export declare function EyeIcon(props: GlyphProps): ReactElement;
+/** Versions of the problems. */
+export declare function BranchIcon(props: GlyphProps): ReactElement;

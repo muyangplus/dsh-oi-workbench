@@ -41,7 +41,7 @@ function pack(version) {
   const next = { ...published, version, releaseNotes: `# v${version}` }
   writeFileSync(join(dir, 'package.json'), JSON.stringify(next))
   npm(['pack', '--pack-destination', work], { cwd: dir })
-  const data = readFileSync(join(work, `muyangplus-oi-workbench-${version}.tgz`))
+  const data = readFileSync(join(work, `muyangplus-algohone-${version}.tgz`))
   return { data, manifest: { ...next, _id: `${name}@${version}`, dist: { integrity: `sha512-${createHash('sha512').update(data).digest('base64')}` } } }
 }
 
@@ -76,7 +76,7 @@ function sandbox() {
   for (const key of Object.keys(env)) if (/^(?:CI|OIWB_.*|npm_config_(?:registry|cache)|npm_package_.*)$/i.test(key)) delete env[key]
   // npx 按版本号缓存程序；与别处共用缓存时，会取到同一版本号的旧内容。
   env.npm_config_cache = join(home, '.npm')
-  const app = join(home, '.oi-workbench/app')
+  const app = join(home, '.algohone/app')
   const cli = join(app, 'lib/cli.js')
   const start = (...args) => {
     const child = spawn(process.execPath, [cli, ...args], { cwd: home, env, stdio: ['pipe', 'pipe', 'inherit'] })
@@ -95,9 +95,9 @@ function sandbox() {
     run: (...args) => new Promise((done, reject) => {
       const child = start(...args)
       child.stdin.end()
-      child.once('close', (code) => (code === 0 ? done(child.output) : reject(new Error(`oiwb ${args.join(' ')} 退出码 ${code}`))))
+      child.once('close', (code) => (code === 0 ? done(child.output) : reject(new Error(`algohone ${args.join(' ')} 退出码 ${code}`))))
     }),
-    versions: () => [app, join(home, '.agents/skills/oi-workbench')].map((dir) => {
+    versions: () => [app, join(home, '.agents/skills/algohone')].map((dir) => {
       const file = join(dir, '.oiwb-install.json')
       return existsSync(file) ? json(file).version : undefined
     }),
@@ -107,7 +107,7 @@ function sandbox() {
 /** 启动 MCP 服务，等它在后台更新到 `version`，再检查更新后的程序。 */
 async function updateTo(box, version) {
   latest = version
-  const saved = join(box.home, '.oi-workbench/cache/update.json')
+  const saved = join(box.home, '.algohone/cache/update.json')
   // 清掉上次检查的时间，否则要等一天才会再次检查。
   rmSync(saved, { force: true })
   const service = box.start('mcp', '--root', box.home)
@@ -120,7 +120,7 @@ async function updateTo(box, version) {
   }
   assert.deepEqual(box.versions(), [version, version], '程序副本与技能没有都更新')
   assert.match(readFileSync(join(box.home, '.codex/config.toml'), 'utf8'), /^tool_timeout_sec = /m, 'Codex 的工具时限没有补上')
-  assert.equal(json(join(box.home, '.config/opencode/plugins/oi-workbench/.oiwb-install.json')).version, version, 'OpenCode 内置面板没有装上')
+  assert.equal(json(join(box.home, '.config/opencode/plugins/algohone/.oiwb-install.json')).version, version, 'OpenCode 内置面板没有装上')
 
   const list = await box.run('list')
   assert.ok(list.includes(`已安装 v${version}`) && !list.includes('可更新'), list)
@@ -134,7 +134,7 @@ async function updateTo(box, version) {
     await until(() => mcp.output.includes('"id":1'), 'MCP 服务响应')
     send({ method: 'notifications/initialized' })
     send({ id: 2, method: 'tools/list' })
-    await until(() => mcp.output.includes('oiwb_status'), 'MCP 工具列表')
+    await until(() => mcp.output.includes('algohone_status'), 'MCP 工具列表')
   } finally {
     await box.stop(mcp)
   }
@@ -151,7 +151,13 @@ async function updateTo(box, version) {
 }
 
 try {
-  const published = [JSON.parse(npm(['view', name, 'versions', '--json', '--prefer-online']))].flat()
+  let published = []
+  try {
+    published = [JSON.parse(npm(['view', name, 'versions', '--json', '--prefer-online']))].flat()
+  } catch (error) {
+    // 第一次发布之前，npm 上还没有这个包。
+    if (!String(error.stdout).includes('E404')) throw error
+  }
   const old = published.filter((version) => /^\d+\.\d+\.\d+$/.test(version) && compareVersions(version, FIRST) >= 0 && compareVersions(version, candidate) < 0)
     .sort(compareVersions).slice(-count)
   if (old.length === 0) console.log(`npm 上没有早于 v${candidate} 且带自动更新的版本，只演练第二步。`)
@@ -159,7 +165,7 @@ try {
     const box = sandbox()
     const install = from === undefined
       ? [process.execPath, [join(root, 'lib/cli.js')]]
-      : ['npm', ['exec', '--yes', `--package=${name}@${from}`, '--', 'oiwb']]
+      : ['npm', ['exec', '--yes', `--package=${name}@${from}`, '--', 'algohone']]
     execFileSync(install[0], [...install[1], 'install', '-a', 'codex,cursor,opencode'], { cwd: box.home, env: { ...box.env, OIWB_NO_UPDATE: '1' }, shell: process.platform === 'win32' && from !== undefined, stdio: ['ignore', 'ignore', 'inherit'] })
     assert.equal(box.versions()[0], from ?? candidate)
     await box.run('config', 'update-source', base)

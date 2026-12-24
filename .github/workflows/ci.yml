@@ -28,18 +28,18 @@ jobs:
         run: python tools/test_oj_packages.py
 
       - name: Validate all reference packages (all OJ targets)
-        run: python skills/oi-workbench/generator/build_all_reference.py
+        run: python skills/algohone/generator/build_all_reference.py
 
       - name: Build and verify all reference packages
-        run: python skills/oi-workbench/generator/build_all_reference.py --build --out "$RUNNER_TEMP/reference-zips"
+        run: python skills/algohone/generator/build_all_reference.py --build --out "$RUNNER_TEMP/reference-zips"
 
       - name: Local judge smoke test (demo)
-        run: python skills/oi-workbench/generator/local_judge.py skills/oi-workbench/examples/demo --source std/std.cpp --time 1000
+        run: python skills/algohone/generator/local_judge.py skills/algohone/examples/demo --source std/std.cpp --time 1000
 
       - name: HOJ bridge CLI smoke test
         run: |
-          python skills/oi-workbench/hoj-bridge/manage_hoj.py --help >/dev/null
-          python skills/oi-workbench/hoj-bridge/publish_problem.py --help >/dev/null
+          python skills/algohone/hoj-bridge/manage_hoj.py --help >/dev/null
+          python skills/algohone/hoj-bridge/publish_problem.py --help >/dev/null
 
       - uses: actions/setup-node@v4
         with:
@@ -48,9 +48,9 @@ jobs:
       - name: npm pack (package integrity)
         run: |
           npm pack --dry-run 2>&1 | tee /tmp/npm-pack.txt
-          grep -q "skills/oi-workbench/generator/build_contest.py" /tmp/npm-pack.txt
-          grep -q "skills/oi-workbench/generator/spec_support.py" /tmp/npm-pack.txt
-          grep -q "skills/oi-workbench/generator/oj_targets.py" /tmp/npm-pack.txt
+          grep -q "skills/algohone/generator/build_contest.py" /tmp/npm-pack.txt
+          grep -q "skills/algohone/generator/spec_support.py" /tmp/npm-pack.txt
+          grep -q "skills/algohone/generator/oj_targets.py" /tmp/npm-pack.txt
           grep -q "lib/cli.js" /tmp/npm-pack.txt
           grep -q "lib/panel.js" /tmp/npm-pack.txt
           grep -q "lib/vendor/mcp-sdk.js" /tmp/npm-pack.txt

@@ -6,28 +6,28 @@
 
 | 环境 | 安装方式 | 技能 | MCP 工具 | 管理面板 |
 |---|---|---|---|---|
-| DeepSeek Harness | `dsh plugin add` | 有 | 只有 `oiwb_status` 会话工具 | 侧边栏 |
-| Claude Code | 插件市场，或 `oiwb install` | 有 | 有 | `oiwb panel`；用 `oiwb install` 接入时另有[内置面板](panel.md#claude-code-内置面板) |
-| Gemini CLI | 扩展，或 `oiwb install` | 有 | 有 | `oiwb panel` |
-| Codex、Cursor、GitHub Copilot、OpenCode | `oiwb install` | 有 | 有 | `oiwb panel` |
+| DeepSeek Harness | `dsh plugin add` | 有 | 只有 `algohone_status` 会话工具 | 侧边栏 |
+| Claude Code | 插件市场，或 `algohone install` | 有 | 有 | `algohone panel`；用 `algohone install` 接入时另有[内置面板](panel.md#claude-code-内置面板) |
+| Gemini CLI | 扩展，或 `algohone install` | 有 | 有 | `algohone panel` |
+| Codex、Cursor、GitHub Copilot、OpenCode | `algohone install` | 有 | 有 | `algohone panel` |
 
 同一个环境只选一种安装方式，否则会出现两份同名技能。
 
-文中的 `oiwb` 是本项目的命令行程序。没有全局安装时，用 `npx @muyangplus/oi-workbench` 代替。
+文中的 `algohone` 是本项目的命令行程序。没有全局安装时，用 `npx @muyangplus/algohone` 代替。
 
 ## DeepSeek Harness
 
 ```bash
-dsh plugin --profile web add @muyangplus/oi-workbench
+dsh plugin --profile web add @muyangplus/algohone
 ```
 
 也可以从 GitHub 安装：
 
 ```bash
-dsh plugin --profile web add github:muyangplus/oi-workbench
+dsh plugin --profile web add github:muyangplus/algohone
 ```
 
-安装后重启 DeepSeek Harness。侧边栏出现「OI 工作台」，会话中可以使用 `oi-workbench` 技能与 `oiwb_status` 工具。
+安装后重启 DeepSeek Harness。侧边栏出现「算砚」，会话中可以使用 `algohone` 技能与 `algohone_status` 工具。
 
 插件配置有两项，都可以不填：
 
@@ -39,36 +39,36 @@ dsh plugin --profile web add github:muyangplus/oi-workbench
 ## Claude Code
 
 ```text
-/plugin marketplace add muyangplus/oi-workbench
-/plugin install oi-workbench@oi-workbench
+/plugin marketplace add muyangplus/algohone
+/plugin install algohone@algohone
 ```
 
-不使用插件市场时，改用 `npx @muyangplus/oi-workbench install --agent claude`。
+不使用插件市场时，改用 `npx @muyangplus/algohone install --agent claude`。
 这种方式还会安装[内置面板](panel.md#claude-code-内置面板)。
 
 ## Gemini CLI
 
 ```bash
-gemini extensions install https://github.com/muyangplus/oi-workbench
+gemini extensions install https://github.com/muyangplus/algohone
 ```
 
-不使用扩展时，改用 `npx @muyangplus/oi-workbench install --agent gemini`。
+不使用扩展时，改用 `npx @muyangplus/algohone install --agent gemini`。
 
 ## Codex、Cursor、GitHub Copilot 与 OpenCode
 
 对当前用户的所有项目生效：
 
 ```bash
-npx @muyangplus/oi-workbench install --agent codex
+npx @muyangplus/algohone install --agent codex
 ```
 
 只对一个项目生效，可以同时接入多个环境：
 
 ```bash
-npx @muyangplus/oi-workbench install --agent cursor,copilot --project .
+npx @muyangplus/algohone install --agent cursor,copilot --project .
 ```
 
-加 `--dry-run` 可以先查看将要写入的位置。全部选项见[命令与工具参考](reference.md#oiwb-命令)。
+加 `--dry-run` 可以先查看将要写入的位置。全部选项见[命令与工具参考](reference.md#algohone-命令)。
 
 也可以在[管理面板](panel.md)的「环境」页点选接入。
 
@@ -77,12 +77,12 @@ npx @muyangplus/oi-workbench install --agent cursor,copilot --project .
 
 ## 其他工具
 
-- 支持 Agent Skills 的工具：把 `skills/oi-workbench/` 整个目录放进它的技能目录。
-- 支持 MCP 的工具：登记启动命令 `npx -y @muyangplus/oi-workbench mcp`。
+- 支持 Agent Skills 的工具：把 `skills/algohone/` 整个目录放进它的技能目录。
+- 支持 MCP 的工具：登记启动命令 `npx -y @muyangplus/algohone mcp`。
 
 ## 写入位置
 
-`oiwb install` 会写入技能目录和 MCP 配置。用户级位置相对用户主目录，项目级位置相对项目根目录。
+`algohone install` 会写入技能目录和 MCP 配置。用户级位置相对用户主目录，项目级位置相对项目根目录。
 
 | 环境 | 技能目录 | 用户级 MCP 配置 | 项目级 MCP 配置 |
 |---|---|---|---|
@@ -93,11 +93,11 @@ npx @muyangplus/oi-workbench install --agent cursor,copilot --project .
 | GitHub Copilot | `.agents/skills/` | `.copilot/mcp-config.json` | `.mcp.json` |
 | OpenCode | `.agents/skills/` | `.config/opencode/opencode.json` | `opencode.json` |
 
-- Claude Code 的内置面板写入用户级的 `.claude/skills/oi-workbench-panel/`，其中没有技能。项目级接入与 `--skill-only` 不安装它。
+- Claude Code 的内置面板写入用户级的 `.claude/skills/algohone-panel/`，其中没有技能。项目级接入与 `--skill-only` 不安装它。
 - 除 Claude Code 外，各环境共用一份技能。为其中一个接入后，其余几个也能看到技能，但 MCP 服务需要各自接入。
-- 用户级接入会把程序复制到 `~/.oi-workbench/app/`，MCP 服务从那里启动，不需要联网。
+- 用户级接入会把程序复制到 `~/.algohone/app/`，MCP 服务从那里启动，不需要联网。
 - 项目级接入写入固定版本的 `npx` 命令，不含本机路径，可以随仓库提交。
-- OpenCode 另外写入一个内置面板插件，用户级在 `.config/opencode/plugins/oi-workbench/`，项目级在 `.opencode/plugins/oi-workbench/`，
+- OpenCode 另外写入一个内置面板插件，用户级在 `.config/opencode/plugins/algohone/`，项目级在 `.opencode/plugins/algohone/`，
   用法见[管理面板](panel.md#opencode-内置面板)。加 `--skill-only` 时不安装。
 - 只更新或删除由本工具写入的内容。遇到来源不明的同名内容时停止，除非加 `--force`。
 
@@ -108,20 +108,20 @@ npx @muyangplus/oi-workbench install --agent cursor,copilot --project .
 
 | 安装方式 | 自动更新 | 手动更新 |
 |---|---|---|
-| `oiwb install`，用户级 | 有 | `npx @muyangplus/oi-workbench@latest update` |
-| `oiwb install`，项目级 | 没有，配置会随仓库共享 | `npx @muyangplus/oi-workbench@latest update --project .` |
-| npm 全局安装 | 有，需要对全局目录有写权限 | `npm install -g @muyangplus/oi-workbench@latest` |
-| DeepSeek Harness，从 npm 安装 | 有 | `dsh plugin --profile web add @muyangplus/oi-workbench@latest` |
+| `algohone install`，用户级 | 有 | `npx @muyangplus/algohone@latest update` |
+| `algohone install`，项目级 | 没有，配置会随仓库共享 | `npx @muyangplus/algohone@latest update --project .` |
+| npm 全局安装 | 有，需要对全局目录有写权限 | `npm install -g @muyangplus/algohone@latest` |
+| DeepSeek Harness，从 npm 安装 | 有 | `dsh plugin --profile web add @muyangplus/algohone@latest` |
 | DeepSeek Harness，从 GitHub 安装 | 没有 | 用原来的命令重新安装 |
 | Claude Code 插件市场、Gemini CLI 扩展 | 由该环境自己管理 | 用该环境自己的插件或扩展更新功能 |
 
 在面板的「更新」页可以查看更新日志、关闭自动更新、选择更新来源与下载线路。也可以使用命令：
 
 ```bash
-npx @muyangplus/oi-workbench update --check
-npx @muyangplus/oi-workbench config auto-update off
-npx @muyangplus/oi-workbench config update-source github
-npx @muyangplus/oi-workbench config update-mirror gh-proxy.com
+npx @muyangplus/algohone update --check
+npx @muyangplus/algohone config auto-update off
+npx @muyangplus/algohone config update-source github
+npx @muyangplus/algohone config update-mirror gh-proxy.com
 ```
 
 全部设置见[命令与工具参考](reference.md#更新设置)。
@@ -148,18 +148,18 @@ npx @muyangplus/oi-workbench config update-mirror gh-proxy.com
 - 更新日志在安装前显示时来自镜像，不在签名范围内，请以安装后的版本为准。
 - 从 npm 源下载时，有签名就校验，不符则拒绝安装。自建源可能不提供签名，此时只核对它自己给出的摘要，「更新」页会注明。
 
-更新会整体替换技能目录，请不要把自己的内容放在里面。自定义知识库与参考题应放在 `~/.oi-workbench/`，
+更新会整体替换技能目录，请不要把自己的内容放在里面。自定义知识库与参考题应放在 `~/.algohone/`，
 见[出题指南](authoring.md#自定义知识库与参考题)。
 
 ## 从 dsh-oi-workbench 迁移
 
-0.4.1 及更早的版本名为 `dsh-oi-workbench`。`oiwb` 命令、`oi-workbench` 技能与工具名称都没有变，
-旧的 npm 包停留在 0.4.1。按原来的安装方式选择一种：
+0.4.1 及更早的版本名为 `dsh-oi-workbench`，没有自动更新，需要手动迁移一次。命令、技能、MCP 服务与工具都改用新名，
+旧命令 `oiwb` 仍可使用，环境变量仍是 `OIWB_*`。按原来的安装方式选择一种：
 
-**`oiwb install`**：运行一次更新，技能、程序副本与 MCP 配置会一起换成新版本。项目级接入加 `--project <目录>`。
+**`algohone install`**：运行一次更新，技能、程序副本、内置面板与 MCP 配置会一起换成新名和新版本。项目级接入加 `--project <目录>`。
 
 ```bash
-npx @muyangplus/oi-workbench@latest update
+npx @muyangplus/algohone@latest update
 ```
 
 如果全局安装过旧包，先运行 `npm uninstall -g @muyangplus/dsh-oi-workbench`。
@@ -168,35 +168,35 @@ npx @muyangplus/oi-workbench@latest update
 
 ```bash
 dsh plugin --profile web remove @muyangplus/dsh-oi-workbench
-dsh plugin --profile web add @muyangplus/oi-workbench
+dsh plugin --profile web add @muyangplus/algohone
 ```
 
-如果在 profile 的 `cordis.patch.yml` 中设置过 `rootDir` 或 `python`，把那一项的 `id` 从 `dsh-oi-workbench` 改为 `oi-workbench`。
+如果在 profile 的 `cordis.patch.yml` 中设置过 `rootDir` 或 `python`，把那一项的 `id` 从 `dsh-oi-workbench` 改为 `algohone`。
 不改时 DeepSeek Harness 会忽略这项设置，并在启动时提示找不到该项。
 
 **Claude Code 插件市场**：移除旧市场会同时卸载其中的插件，再重新添加。
 
 ```text
 /plugin marketplace remove dsh-oi-workbench
-/plugin marketplace add muyangplus/oi-workbench
-/plugin install oi-workbench@oi-workbench
+/plugin marketplace add muyangplus/algohone
+/plugin install algohone@algohone
 ```
 
-**Gemini CLI 扩展**：扩展名没有变，重新安装一次即可。
+**Gemini CLI 扩展**：先用 `gemini extensions list` 查看旧扩展的名字，卸载后重新安装。
 
 ```bash
-gemini extensions uninstall oi-workbench
-gemini extensions install https://github.com/muyangplus/oi-workbench
+gemini extensions uninstall <旧扩展的名字>
+gemini extensions install https://github.com/muyangplus/algohone
 ```
 
-自定义知识库、参考题、比赛计划与 OJ 档案不需要搬动：已有 `~/.dsh-oi-workbench/` 时会继续使用它。
-想改用新目录时，先退出正在使用工作台的程序，把它重命名为 `~/.oi-workbench/`，再运行一次上面的 `update`。
+自定义知识库、参考题、比赛计划与 OJ 档案不需要搬动：已有旧版本的数据目录（例如 `~/.dsh-oi-workbench/`）时会继续使用它。
+想改用新目录时，先退出正在使用工作台的程序，把它重命名为 `~/.algohone/`，再运行一次上面的 `update`。
 
 ## 查看状态与卸载
 
 ```bash
-npx @muyangplus/oi-workbench list
-npx @muyangplus/oi-workbench uninstall --agent codex
+npx @muyangplus/algohone list
+npx @muyangplus/algohone uninstall --agent codex
 ```
 
 项目级的接入需要加 `--project <目录>`。仍有其他环境在用的共用技能会保留。
