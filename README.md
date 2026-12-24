@@ -61,10 +61,10 @@ npx @muyangplus/algohone panel
 
 ## 已知限制
 
-- Hydro（5.1.5、4.19.1）与 HOJ 的发布、核对和更新在本地搭建的实例上验证过，没有在线上的正式站点验收；HOJ 创建比赛只用模拟服务验证过。
+- Hydro（5.1.5、4.19.1）与 HOJ 的发布、核对和更新在本地搭建的实例上验证过，没有在线上的正式站点验收。两者的创建比赛也在本地实例上用选手账号验证过。
 - SyncOJ 生成原生题目包，在它的后台导入，已在 0.6.0 的测试实例上验收；可以用访问令牌在面板内发布到选定的场次，
   需要 SyncOJ 0.6.0 之后的版本。
-- HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 只生成题目包，需要你在网页上导入，尚未在真实 OJ 上验收。
+- HUSTOJ、QDUOJ、洛谷、UOJ、DOMjudge、DMOJ 只生成题目包，需要你自己导入。UOJ、QDUOJ、DOMjudge 与 DMOJ 在本地搭建的实例上验证过，HUSTOJ 与洛谷尚未验收。
 - Cursor、Windows 与 macOS 没有实测。
 
 首次发布到正式实例前，请先用一道隐藏题目试验，并到网页上核对。

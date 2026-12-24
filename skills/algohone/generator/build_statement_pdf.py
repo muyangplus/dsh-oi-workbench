@@ -38,40 +38,13 @@ import spec_support
 
 # ---------- 元数据 ----------
 
-def parse_time(ms_str):
-    """'1000ms' -> '1.0 秒'；'250ms' -> '250 ms'"""
-    s = str(ms_str).strip().lower()
-    if s.endswith("ms"):
-        ms = int(s[:-2])
-    else:
-        try:
-            ms = int(float(s) * 1000)
-        except Exception:
-            return s
-    if ms % 1000 == 0:
-        return "%g 秒" % (ms // 1000)
-    return "%d ms" % ms
-
-
-def parse_memory(mem_str):
-    """'512m' -> '512 MiB'；'1g' -> '1024 MiB'"""
-    s = str(mem_str).strip().lower()
-    try:
-        if s.endswith("g"):
-            return "%d MiB" % (int(s[:-1]) * 1024)
-        if s.endswith("m"):
-            return "%d MiB" % int(s[:-1])
-        if s.endswith("mb"):
-            return "%d MiB" % int(s[:-2])
-        return s
-    except Exception:
-        return s
-
-
 def load_problem(problem_dir, story_dir=None):
     spec_path = os.path.join(problem_dir, "spec.json")
     with open(spec_path, encoding="utf-8") as f:
         spec = json.load(f)
+    errors = spec_support.limit_errors(spec)
+    if errors:
+        sys.exit("[error] %s: %s" % (spec_path, "；".join(errors)))
     io_mode, io_in, io_out = spec_support.resolve_io(spec)
     stem = os.path.splitext(io_in)[0] if io_mode == "file" else os.path.basename(os.path.normpath(problem_dir))
     if story_dir:
@@ -98,8 +71,8 @@ def load_problem(problem_dir, story_dir=None):
         "kind": kind,
         "input": io_in if io_mode == "file" else "标准输入",
         "output": io_out if io_mode == "file" else "标准输出",
-        "time": parse_time(spec.get("time", "1000ms")),
-        "memory": parse_memory(spec.get("memory", spec_support.DEFAULT_MEMORY)),
+        "time": spec_support.time_text(spec.get("time", "1000ms")),
+        "memory": spec_support.memory_text(spec.get("memory", spec_support.DEFAULT_MEMORY)),
         "points": str(points),
         "equal": "否" if subtasks or len(set(scores)) > 1 else "是",
         "md": md,

@@ -13,7 +13,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ElementTree
 import zipfile
 from pathlib import Path
@@ -23,8 +25,10 @@ DEMO = GEN.parent / "examples" / "demo"
 sys.path.insert(0, str(GEN))
 
 import build_statement_pdf  # noqa: E402
+import local_judge  # noqa: E402
 import markdown_html  # noqa: E402
 import oj_targets  # noqa: E402
+import spec_support  # noqa: E402
 import verify_oj_package  # noqa: E402
 import yaml_lite  # noqa: E402
 
@@ -363,6 +367,25 @@ class PackageTest(unittest.TestCase):
         # 开了很大的数组但没有用到，不算超限
         self.assertIn("100/100", self.judge("int big[50 << 20];\n" + use % 1, memory="64m"))
 
+    @unittest.skipIf(os.name == "nt", "Windows 上不检查内存")
+    def test_local_judge_warm_up_is_limited(self):
+        # 预热的输入是 0 0。程序遇到它就不断申请内存时，同样要受限制。
+        grow = """int main() { int a, b; scanf("%d%d", &a, &b); long long n = 0;
+            if (a == 0) { try { vector<char*> v; for (;; n++) { v.push_back(new char[1 << 20]); memset(v.back(), 1, 1 << 20); } }
+                catch (...) { ofstream(getenv("GROWN")) << n; return 0; } }
+            printf("%d\\n", a + b); }"""
+        grown = self.root / "grown"
+        with unittest.mock.patch.dict(os.environ, GROWN=str(grown)):
+            self.assertIn("100/100", self.judge(grow, memory="64m"))
+        self.assertLess(int(grown.read_text()), 1200)
+
+    def test_run_command_stops_at_the_limit(self):
+        start = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            local_judge.run_command([sys.executable, "-c", "while True: pass"], 0.3)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(local_judge.run_command([sys.executable, "-c", "raise SystemExit(3)"], 10), 3)
+
     def test_local_judge_interactive(self):
         spec = {"judge": {"type": "interactive", "interactor": "it.cpp"}, "files": {"data/it.cpp": INTERACTOR}, "count": 1, "time": "500ms"}
         # interactor 先给出 secret，答案是 secret + 1；直接读到题目输入的程序会多读一个数
@@ -480,6 +503,55 @@ class PackageTest(unittest.TestCase):
             archive.writestr("data/sample/1.in", "5 5\n")
         self.assertNotEqual(subprocess.run(verify, capture_output=True).returncode, 0)
 
+    def test_hydro_takes_the_checker_from_either_folder(self):
+        """checker 放在 checker/ 时也要进 testdata/，检查题目也不能说缺少。"""
+        spec = {"judge": {"spj": True, "checker": "spj.cpp"}}
+        pdir, package = self.problem(**spec), self.root / "sum.zip"
+        build = [sys.executable, str(GEN / "build_package.py"), str(pdir), "--out", str(package)]
+        check = [sys.executable, str(GEN.parent / "tools" / "check_problem.py"), str(pdir)]
+        self.assertNotEqual(subprocess.run(build, capture_output=True).returncode, 0)
+        self.assertIn("缺少 checker", subprocess.run(check, capture_output=True, encoding="utf-8").stdout)
+        (pdir / "checker").mkdir()
+        for name in ("spj.cpp", "tools.h", "notes.txt"):
+            (pdir / "checker" / name).write_text("// %s\n" % name)
+        subprocess.run(build, check=True, capture_output=True)
+        with zipfile.ZipFile(package) as archive:
+            self.assertEqual(archive.read("testdata/spj.cpp"), b"// spj.cpp\n")
+            self.assertIn("testdata/tools.h", archive.namelist())
+            self.assertNotIn("testdata/notes.txt", archive.namelist())
+        self.assertNotIn("缺少 checker", subprocess.run(check, capture_output=True, encoding="utf-8").stdout)
+
+    def test_acm_samples_do_not_publish_test_data(self):
+        """按题通过的题目缺省不把 data/6 作为大样例公开。"""
+        samples = [sys.executable, str(GEN / "package_samples.py"), "--problems"]
+        for mode, expected in (("traditional", True), ("acm", False)):
+            pdir = self.problem(count=6, judge={"mode": mode})
+            subprocess.run([*samples, str(pdir)], check=True, capture_output=True)
+            with zipfile.ZipFile(pdir / "additional_file" / "sum_samples.zip") as archive:
+                self.assertEqual("3.in" in archive.namelist(), expected, mode)
+        # 以前生成的题面仍引用大样例时要提醒，否则选手找不到文件。
+        done = subprocess.run([*samples, str(pdir)], check=True, capture_output=True, encoding="utf-8")
+        self.assertNotIn("仍写着大样例", done.stdout)
+        with (pdir / "problem.md").open("a", encoding="utf-8") as statement:
+            statement.write("\n## 样例 3\n\n见选手目录下的 sum/3.in 与 sum/3.out。\n")
+        done = subprocess.run([*samples, str(pdir)], check=True, capture_output=True, encoding="utf-8")
+        self.assertIn("仍写着大样例", done.stdout)
+        subprocess.run([*samples, str(pdir), "--big-points", "2"], check=True, capture_output=True)
+        with zipfile.ZipFile(pdir / "additional_file" / "sum_samples.zip") as archive:
+            self.assertEqual(archive.read("3.in"), b"2 1\n")
+
+    def test_blind_review_ignores_code_syntax(self):
+        """代码块中的括号是语法；代码块以外仍然检查。"""
+        folder = self.root / "blind" / "solution"
+        folder.mkdir(parents=True)
+        review = [sys.executable, str(GEN / "blind_review.py"), "--problem", str(folder.parent)]
+        code = '```cpp\nfreopen("a.in", "r", stdin);\nif (n == 2 || !!x) f();\n```\n'
+        (folder / "solution.md").write_text("逆序对不再增加。\n\n" + code, encoding="utf-8")
+        done = subprocess.run(review, capture_output=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        (folder / "solution.md").write_text(code + "数据由（生成器）给出。\n", encoding="utf-8")
+        self.assertNotEqual(subprocess.run(review, capture_output=True).returncode, 0)
+
     def test_hydro_file_io_uses_filename(self):
         lines = self.hydro(self.problem(io={"type": "file", "input": "a.in", "output": "a.out"}))
         self.assertIn("filename: a", lines)
@@ -530,6 +602,43 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.hoj(pdir)["problem"]["memoryLimit"], 256)
         self.assertEqual(self.lemon(pdir)[0][0]["testCases"][0]["memoryLimit"], 256)
         self.assertEqual(build_statement_pdf.load_problem(str(pdir), None)["memory"], "256 MiB")
+
+    def test_limits_are_read_the_same_everywhere(self):
+        for time, memory, ms, mb in (("1.5s", "1g", 1500, 1024), (2000, "0.5GiB", 2000, 512), ("250", "262144k", 250, 256)):
+            with self.subTest(time=time, memory=memory):
+                pdir = self.problem(time=time, memory=memory)
+                config = "".join(self.hydro(pdir))
+                self.assertIn("time: %dms" % ms, config)
+                self.assertIn("memory: %dm" % mb, config)
+                payload = self.hoj(pdir)["problem"]
+                self.assertEqual((payload["timeLimit"], payload["memoryLimit"]), (ms, mb))
+                case = self.lemon(pdir)[0][0]["testCases"][0]
+                self.assertEqual((case["timeLimit"], case["memoryLimit"]), (ms, mb))
+                problem = oj_targets.load_problem(str(pdir))
+                self.assertEqual((problem.time_ms, problem.memory_mb), (ms, mb))
+
+    def test_unreadable_limits_are_refused(self):
+        pdir = self.problem(time="1 分钟", memory="1t")
+        self.refuse(pdir, "domjudge", "time 的时间限制无法识别.*memory 的内存限制无法识别")
+        for script in ("build_package.py", "build_hoj_package.py", "local_judge.py"):
+            done = subprocess.run([sys.executable, str(GEN / script), str(pdir)], cwd=self.root, capture_output=True, text=True)
+            self.assertNotEqual(done.returncode, 0, script)
+            self.assertIn("内存限制无法识别: 1t", done.stdout + done.stderr, script)
+        check = subprocess.run([sys.executable, str(GEN.parent / "tools" / "check_problem.py"), str(pdir)], capture_output=True, encoding="utf-8")
+        self.assertNotEqual(check.returncode, 0)
+        self.assertIn("内存限制无法识别: 1t", check.stdout)
+
+    def test_failed_build_keeps_the_previous_package(self):
+        target = self.root / "sum.zip"
+        target.write_text("old")
+        with self.assertRaises(RuntimeError), spec_support.replacing(str(target)) as partial:
+            Path(partial).write_text("half")
+            raise RuntimeError
+        self.assertEqual(target.read_text(), "old")
+        with spec_support.replacing(str(target)) as partial:
+            Path(partial).write_text("new")
+        self.assertEqual(target.read_text(), "new")
+        self.assertEqual([path.name for path in self.root.iterdir()], ["sum.zip"])
 
     def test_hoj_interactor_source(self):
         pdir = self.problem(judge={"type": "interactive", "interactor": "it.cpp"}, files={"data/it.cpp": INTERACTOR})

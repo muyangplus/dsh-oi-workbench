@@ -267,9 +267,8 @@ def check_limits(prose, spec):
         found = re.findall(r"(?:%s)[^\d\n]{0,12}?(\d+(?:\.\d+)?)\s*(%s)" % (pattern, sizes), text, re.I)
         try:
             actual = parse(spec.get(key, default))
-        except (TypeError, ValueError):
-            warns.append("spec.json 的 %s 无法识别：%s" % (key, spec.get(key)))
-            continue
+        except ValueError:
+            continue  # check_problem.py 已报错
         for value, name in dict.fromkeys(found):
             if abs(float(value) * units[name.lower()] - actual) > 1e-6:
                 warns.append("题面写的%s是 %s%s，spec.json %s %d%s" % (

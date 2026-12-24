@@ -38,9 +38,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from check_state import Recorder
 from local_judge import (DEFAULT_COMPILE, HelperBuild, compile_source, find_checker_source, load_spec,
-                         normalize_output, parse_memory_mb, parse_time_ms, read_tail)
+                         normalize_output, parse_memory_mb, parse_time_ms, read_tail, run_command)
 from solutions import SolutionError, find_solution
-from spec_support import DEFAULT_MEMORY, resolve_io, resolve_judge
+from spec_support import DEFAULT_MEMORY, limit_errors, resolve_io, resolve_judge
 from validate_data import Validator, find_validator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -104,8 +104,7 @@ class Program:
         log = os.path.join(folder, "stderr.txt")
         with open(stdin, "rb") as fin, open(stdout, "wb") as fout, open(log, "wb") as ferr:
             try:
-                code = subprocess.run(self.command + list(args), stdin=fin, stdout=fout, stderr=ferr,
-                                      cwd=folder, timeout=seconds).returncode
+                code = run_command(self.command + list(args), seconds, stdin=fin, stdout=fout, stderr=ferr, cwd=folder)
             except subprocess.TimeoutExpired:
                 return "TLE", "超过 %.1f 秒" % seconds
         return ("RE", ("退出码 %d %s" % (code, " ".join(read_tail(log).split()))).strip()) if code != 0 else None
@@ -298,6 +297,9 @@ def main():
     if not os.path.isdir(pdir):
         sys.exit("[error] 题目目录不存在: %s" % pdir)
     spec = load_spec(pdir)
+    errors = limit_errors(spec)
+    if errors:
+        sys.exit("[error] %s" % "；".join(errors))
     judge = resolve_judge(spec)
     if judge["type"] in ("interactive", "grader", "answer_only") or judge["interactor"]:
         sys.exit("[error] 不支持交互题、函数交互题与提交答案题")
