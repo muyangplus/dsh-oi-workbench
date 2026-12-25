@@ -448,6 +448,8 @@ function ProblemDetail(props: {
             onStart={verify}
             retest={props.state.retest}
             onRetest={(enabled) => void props.run('retest', '保存重测设置', { kind: 'retest-save', settings: { enabled } })}
+            judging={props.state.judging}
+            onJudging={(settings) => void props.run('judging', '保存超时的判断方式', { kind: 'judging-save', settings })}
           />
           <JudgeForm problem={problem} disabled={disabled} run={props.run} />
           <ReviewSection problem={problem} state={props.state} active={view === 'verify'} busy={disabled} />

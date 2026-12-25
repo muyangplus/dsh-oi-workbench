@@ -55,6 +55,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import benchmark
 from check_state import (FOLDER, JUDGE_KEYS, KINDS, changed_files, check_states, input_names, load_record, match_files,
                          now, state_folder, state_path, take_snapshot, tools_digest, write_record)
 from legacy import setting
@@ -155,7 +156,7 @@ class Runner:
 
     def identity(self, step):
         limits = [self.args.rounds, self.args.seconds] if step == "stress" else ["full"] if step == "verify" and self.args.full else []
-        return [self.tools, *limits]
+        return [self.tools, *limits, *(benchmark.rules() if step == "verify" else [])]
 
     # ── 沿用以前的结果 ──────────────────────────────────────────────────
 
@@ -347,12 +348,12 @@ def cell(result):
 
 
 def time_cell(std):
-    """标程最慢测试点的用时，按参考机器换算，见 benchmark.py。"""
+    """标程最慢测试点的用时；设置了标准环境时是换算后的，见 benchmark.py。"""
     if not std:
         return ""
     if std["convertedMs"] is None:
-        return "%.0f / %d ms（本机）" % (std["maxMs"], std["timeMs"])
-    return "%.0f / %d ms" % (std["convertedMs"], std["timeMs"])
+        return "%.0f / %d ms" % (std["maxMs"], std["timeMs"])
+    return "换算 %.0f / %d ms" % (std["convertedMs"], std["timeMs"])
 
 
 def older_problems(pdir, steps):
@@ -367,7 +368,7 @@ def older_problems(pdir, steps):
 def summarize(steps, names, results, older):
     """返回 (汇总的各行, 结论)。results 是 {(题目, 步骤): 结果}，older 是 {题目: older_problems 的结果}。"""
     timed = "verify" in steps
-    header = ["题目"] + [STEPS[step][0] for step in steps] + (["标程换算用时 / 时限"] if timed else [])
+    header = ["题目"] + [STEPS[step][0] for step in steps] + (["标程用时 / 时限"] if timed else [])
     rows = [header]
     for name in names:
         std = (results.get((name, "verify")) or {}).get("std")
@@ -554,6 +555,8 @@ def main():
             interrupted = True
 
     lines, message = summarize(args.steps, names, results, {runner.name(pdir): older_problems(pdir, args.steps) for pdir in problems})
+    if "verify" in args.steps:
+        lines += ["", "超时的判断方式：%s。" % benchmark.rule_text()]
     print("\n" + "\n".join(lines))
     finished = now()
     try:

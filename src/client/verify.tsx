@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import type { ProblemEntry, RetestSettings, SavedCheck, SolutionKind, SolutionRole, VerifiedSolution, VerifyJob } from '../api/contract.js'
+import type { ProblemEntry, JudgingSettings, RetestSettings, SavedCheck, SolutionKind, SolutionRole, VerifiedSolution, VerifyJob } from '../api/contract.js'
 import { fetchVerifyJobs } from './api.js'
 import { localTime, StaleNote } from './checks.js'
 import { PlayIcon } from './icons.js'
@@ -30,6 +30,8 @@ export function VerifySection(props: {
   readonly onStart: () => void
   readonly retest: RetestSettings
   readonly onRetest: (enabled: boolean) => void
+  readonly judging: JudgingSettings
+  readonly onJudging: (settings: Partial<JudgingSettings>) => void
 }): ReactElement {
   const { name } = props.problem
   const [job, setJob] = useState<VerifyJob | null>(null)
@@ -75,6 +77,7 @@ export function VerifySection(props: {
         <input type="checkbox" checked={props.retest.enabled} disabled={props.disabled || active} onChange={(event) => props.onRetest(event.target.checked)} />
         超时不到 {props.retest.percent}% 时自动重测，最多 {props.retest.times} 次
       </label>
+      <JudgingRule settings={props.judging} disabled={props.disabled || active} onSave={props.onJudging} />
       {active ? null : <StaleNote check={record} />}
       {report === undefined ? null : (
         <>
@@ -100,6 +103,49 @@ export function VerifySection(props: {
         </>
       )}
     </section>
+  )
+}
+
+/** Which rule decides that a solution is too slow, and a form to change it. */
+function JudgingRule(props: { readonly settings: JudgingSettings; readonly disabled: boolean; readonly onSave: (settings: Partial<JudgingSettings>) => void }): ReactElement {
+  const { limitFactor, standardMs } = props.settings
+  const [open, setOpen] = useState(false)
+  const [factor, setFactor] = useState('')
+  const [standard, setStandard] = useState('')
+  const toggle = (): void => {
+    setFactor(String(limitFactor))
+    setStandard(standardMs === null ? '' : String(standardMs))
+    setOpen(!open)
+  }
+  const save = (): void => {
+    props.onSave({ limitFactor: Number(factor), standardMs: standard.trim() === '' ? null : Number(standard) })
+    setOpen(false)
+  }
+  return (
+    <>
+      <div className="aho-row" title="适用于这台电脑上的全部题目，下次验题与评测时生效">
+        <span className="aho-hint">
+          {standardMs === null ? `超过时限的 ${limitFactor} 倍算超时，没有设置标准环境` : `超时按标准环境换算判断，它运行基准程序用 ${standardMs} ms`}
+        </span>
+        <button type="button" className="aho-btn" aria-expanded={open} disabled={props.disabled} onClick={toggle}>{open ? '取消' : '修改'}</button>
+      </div>
+      {!open ? null : (
+        <form className="aho-section" onSubmit={(event) => { event.preventDefault(); save() }}>
+          <div className="aho-fields">
+            <label className="aho-field">
+              <span>超过时限的几倍算超时</span>
+              <input className="aho-input" type="number" min={1} max={10} step="any" required value={factor} onChange={(event) => setFactor(event.target.value)} />
+            </label>
+            <label className="aho-field">
+              <span>标准环境的用时（毫秒）</span>
+              <input className="aho-input" type="number" min={100} max={60000} step="any" value={standard} placeholder="留空表示没有" onChange={(event) => setStandard(event.target.value)} />
+            </label>
+          </div>
+          <span className="aho-hint">标准环境是正式评测的机器。把技能目录中的 generator/benchmark.cpp 提交到 OJ，填写它显示的毫秒数。设置后按换算用时判断，倍数不起作用；清空后保存就是清除。</span>
+          <div className="aho-row"><button type="submit" className="aho-btn primary" disabled={props.disabled}>保存</button></div>
+        </form>
+      )}
+    </>
   )
 }
 

@@ -296,7 +296,7 @@ export interface VerifiedSolution {
     /** Time limit of its language, and how many times the limit of C++ that is. Missing in results saved before 0.6.4. */
     readonly timeMs?: number;
     readonly timeFactor?: number;
-    /** `maxMs` converted to the reference machine. */
+    /** `maxMs` converted to the standard environment; `null` without one. */
     readonly convertedMs?: number | null;
     readonly cases: Readonly<Record<string, {
         readonly verdict: Verdict;
@@ -335,9 +335,9 @@ export interface VerifyReport {
     readonly warnings: readonly string[];
     /** Failures that do not belong to one solution: the interactor or the answer bound. */
     readonly problems?: readonly string[];
-    /** Speed of this computer; `null` when it could not be measured. */
+    /** Speed of this computer; `null` when it could not be measured. `factor` is `null` without a standard environment. */
     readonly machine?: {
-        readonly factor: number;
+        readonly factor: number | null;
         readonly busy: boolean;
         readonly message: string;
     } | null;
@@ -703,6 +703,13 @@ export interface ReleaseNote {
     readonly version: string;
     readonly text: string;
 }
+/** How local judging decides that a solution is too slow. */
+export interface JudgingSettings {
+    /** Without a standard environment, a solution is too slow beyond this many times the limit. */
+    readonly limitFactor: number;
+    /** Milliseconds `benchmark.cpp` takes on the machine that judges officially, used to convert local times; `null` when not set. */
+    readonly standardMs: number | null;
+}
 /** Judging again when a test case is only slightly over the time limit. */
 export interface RetestSettings {
     readonly enabled: boolean;
@@ -960,6 +967,7 @@ export interface WorkbenchState {
     readonly environments: readonly EnvironmentEntry[];
     readonly update: UpdateState;
     readonly retest: RetestSettings;
+    readonly judging: JudgingSettings;
     readonly batchView: BatchView;
     readonly inbox: InboxState;
 }
@@ -1109,6 +1117,9 @@ export type WorkbenchAction =
  | {
     readonly kind: 'retest-save';
     readonly settings: Partial<RetestSettings>;
+} | {
+    readonly kind: 'judging-save';
+    readonly settings: Partial<JudgingSettings>;
 }
 /** Check every input with the validator of the problem. */
  | {

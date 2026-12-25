@@ -10,7 +10,7 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
 依次做这些事：
     1. 逐点评测每份解法，列出它在哪些测试点上没有通过；
     2. 与预期结果对照。解法怎么查找、预期怎么写，见 solutions.py；
-    3. 检查标程最慢的测试点是否不超过时限的三分之一，按换算后的用时，见 benchmark.py。
+    3. 检查标程最慢的测试点是否不超过时限的三分之一，设置了标准环境时按换算后的用时，见 benchmark.py。
        每份解法按它的语言放宽时限，见 spec_support.resolve_time_factors；
     4. 单独列出得分过高的错解，并自动拿它与标程对拍，反例存入 stress/。各类错解最多得多少分见 solutions.py；
     5. 交互题：试一次选手程序立即退出，interactor 应正常判错；
@@ -23,11 +23,11 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
 用时只比时限多一点（缺省 10% 以内）的测试点，如果通过与否会决定这份解法是否符合预期，就自动重测，最多 10 次，
 有一次在时限内就算通过，并提醒时限偏紧。预期就会超时的解法不重测，不会因为碰巧压线通过而误判；只提醒它离时限太近。
 仍待复测的测试点等机器空闲后再说，不在这时重测。开关、范围与次数见 local_judge.retest_rule。
-本机比参考机器慢，或者稳定地比平时慢时，时限按慢的倍数放宽，换算后没有超过时限的不判超时，见 benchmark.py。
+没有标准环境时，超过时限的 1.2 倍算超时，倍数可以修改；设置了标准环境时按换算后的用时判断，见 benchmark.py。
 
 为了节省时间：
     错解出现超时，并且剩下的测试点无论结果如何都不会让它得分过高时，不再运行剩下的，得分显示为“不超过 N 分”；
-    没有写预期得分的暴力，超过时限后马上终止，不测实际用时。
+    没有写预期得分的暴力，超时后马上终止，不测实际用时；其余的错解与暴力只多等三成时间。
 加 --full 时全部运行，并测出实际用时。
 
 全部符合预期时退出码为 0，有不符合的为 1，没有不符合、但还有待复测的为 3。[warn] 是需要留意的地方，不影响退出码。
@@ -43,9 +43,9 @@ import sys
 import tempfile
 
 from answer_bound import check_answer
-from benchmark import busy_reason, conversion
+from benchmark import busy_reason, conversion, relaxation, rules
 from check_state import Recorder, changed_files, input_names, load_record, tools_digest
-from local_judge import Evaluator, load_spec
+from local_judge import MEASURE, STOP, Evaluator, load_spec
 from solutions import KINDS, ROLES, UNLABELED_LIMIT, VERDICTS, SolutionError, load_solutions, score_text
 from stress_test import find_counterexample
 
@@ -53,6 +53,8 @@ from stress_test import find_counterexample
 TIME_RATIO = 3
 # 机器正忙时，用时超过时限乘以“慢的倍数”再乘以它，才确定是真的超时。
 BUSY_MARGIN = 1.25
+# 超过判断超时的界限不到这么多倍的，才算只慢一点。
+SLIGHTLY = 1.3
 PENDING_CODE = 3
 
 
@@ -152,13 +154,18 @@ class Verification:
         """评测 todo() 中的测试点，before 是刚测到的本机速度；返回结束时测到的本机速度。"""
         solution, machine = self.solution, self.evaluator
         names = self.todo()
-        relax = before.relax if before else 1
+        relax, _ = relaxation([before])
         # 一定允许超时、也没有写预期得分的暴力，超过多少都不影响结论。
-        exact = self.full or not (solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect)
+        if self.full or solution.role == "std":
+            wait = MEASURE
+        elif solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect:
+            wait = STOP
+        else:
+            wait = (max(SLIGHTLY, 1 + machine.retest_rule["percent"] / 100), 0.05)
         may_stop = not self.full and solution.role != "std" and (solution.role == "wrong" or solution.kind is not None)
-        limit = round(self.report["timeMs"] * relax)
+        limit = self.limit = round(self.report["timeMs"] * relax)
         results, uncertain, timed_out = {}, set(self.report["pending"]), False
-        for case in machine.run(program, names, relax, exact):
+        for case in machine.run(program, names, relax, wait):
             results[case.name] = case
             self.record(case)
             uncertain.discard(case.name)
@@ -198,15 +205,17 @@ class Verification:
     def doubtful(self, case, samples):
         """按前后测到的本机速度，这个测试点有没有超时是否还不能确定。"""
         samples = [sample for sample in samples if sample]
-        limit = self.report["timeMs"]
         if not samples:
             return False
+        relax, _ = relaxation(samples)
+        limit = self.report["timeMs"] * relax
         if busy_reason(samples) is None:
-            # 前后速度略有变化时，换算后没有超过时限的不能算超时。
-            return case.verdict == "TLE" and case.at_least_ms <= limit * sum(sample.now for sample in samples) / len(samples)
+            # 设置了标准环境，前后速度又略有变化时，换算后没有超过时限的不能算超时。
+            return case.verdict == "TLE" and case.at_least_ms <= limit
         if case.verdict == "TLE":
-            return case.at_least_ms <= limit * max(max(sample.now, sample.base) for sample in samples) * BUSY_MARGIN
-        return case.elapsed_ms is not None and case.elapsed_ms > limit * min(sample.base for sample in samples) + 1
+            slowest = max(sample.slowest for sample in samples)
+            return case.at_least_ms <= max(limit, self.report["timeMs"] * slowest) * BUSY_MARGIN
+        return case.elapsed_ms is not None and case.elapsed_ms > limit + 1
 
     def settle(self, results, samples):
         """记下新的结果，并得出结论。"""
@@ -220,7 +229,7 @@ class Verification:
                 pending.append(name)
         report["pending"] = [name for name in self.names if name in pending]
         self.conclude()
-        slow = [name for name, entry in report["cases"].items() if (entry.get("convertedMs") or 0) > report["timeMs"] / TIME_RATIO]
+        slow = [name for name, entry in report["cases"].items() if (entry.get("convertedMs") or entry["ms"] or 0) > report["timeMs"] / TIME_RATIO]
         waiting = [name for name in slow if (busy if name in results else name in report["retime"])]
         report["retime"] = [name for name in self.names if name in waiting] if report["role"] == "std" else []
         self.summarize(busy)
@@ -246,7 +255,7 @@ class Verification:
         tight = self.tight()
         warnings += tight
         if not tight and solution.role == "wrong" and late and not busy and not report["pending"] and all(
-                case["verdict"] == "AC" or case["verdict"] == "TLE" and case["ms"] is not None for case in cases.values()):
+                case["verdict"] == "AC" or case["verdict"] == "TLE" and case["ms"] is not None and case["ms"] <= self.limit * SLIGHTLY for case in cases.values()):
             warnings.append("只比时限慢一点，最慢 %.0fms，换一台更快的评测机可能会通过" % max(case["ms"] for case in late))
         squeezed = [name for name in self.names if name in cases and cases[name].get("retests") and cases[name]["verdict"] == "AC"]
         if squeezed:
@@ -378,7 +387,7 @@ def main():
     if undeclared:
         warnings.append("没有写明预期结果，只确认了不能通过：%s" % "、".join(undeclared))
 
-    recorder, tools = Recorder(pdir, "verify"), tools_digest()
+    recorder, tools = Recorder(pdir, "verify"), "%s %s" % (tools_digest(), rules())
     saved = None if args.rerun or args.full else saved_report(pdir, tools)
     kept = {report["source"]: report for report in saved["solutions"]} if saved else {}
     with tempfile.TemporaryDirectory(prefix="aho-verify-", ignore_cleanup_errors=True) as folder:

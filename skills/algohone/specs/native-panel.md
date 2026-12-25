@@ -74,6 +74,7 @@
 | `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本 |
 | `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
 | `retest` | 对象 | 超时一点点时的重测设置：`enabled`、`times`、`percent` |
+| `judging` | 对象 | 判断超时的设置：`limitFactor`，`standardMs`（没有标准环境时为 `null`） |
 
 ### 3.2 GET /algohone/api/problems
 
@@ -183,6 +184,7 @@
 | `batch-stop` | 无 | 停止正在进行的批量任务，保留已经完成的结果 | 无 |
 | `batch-view` | `view`：`bar` 或 `page` | 批量操作显示在底部还是右侧，默认 `bar` | 无 |
 | `retest-save` | `settings`：`enabled`、`times`（1 到 100）、`percent`（1 到 50）中的若干项 | 超时一点点时是否自动重测，适用于这台电脑上的全部题目 | `algohone config retest` |
+| `judging-save` | `settings`：`limitFactor`（1 到 10）、`standardMs`（100 到 60000，`null` 表示清除）中的若干项 | 怎样判断超时，适用于这台电脑上的全部题目 | `algohone config limit-factor`、`standard-ms` |
 
 响应为 `ActionOutcome`：
 
@@ -276,7 +278,7 @@
 - [ ] 至少一道题出现在题目页，检查与构建返回可读日志。
 - [ ] 新建题目后列表中出现这道题，进度全部未完成；修改题面后「题面」变为完成。
 - [ ] 本地评测按指定时限跑通 std，输出逐点结果。
-- [ ] 一键验题显示每份解法的逐点结果与换算用时，不符合预期的解法标出原因，得分过高的解法单独列出。
+- [ ] 一键验题显示每份解法的逐点结果与用时，不符合预期的解法标出原因，得分过高的解法单独列出。
 - [ ] 保存 Hydro/HOJ 档案后刷新可见；连接测试对不可达实例给出可读原因（HTTP 状态码或网络错误）。
 - [ ] 填写凭据后登录检查通过；发布先预演、再确认，进度逐步更新，题目在 OJ 上可见且默认隐藏。
 - [ ] 比赛计划可保存，一键构建产物与 `build_contest.py` 一致。

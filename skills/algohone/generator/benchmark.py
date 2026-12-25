@@ -1,26 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-benchmark.py —— 用一段固定的基准程序衡量本机快慢，把本机用时换算成参考机器上的用时。
+benchmark.py —— 决定本机评测时按多少毫秒判断超时，并衡量本机快慢。
 
 用法:
-    python benchmark.py                        测一次，显示换算比例与机器是否正忙
-    python benchmark.py --set-reference 1450   把参考机器换成你的 OJ，见下
-    python benchmark.py --reset                恢复缺省的参考机器
+    python generator/benchmark.py                        # 显示现在的判断方式，并测一次本机速度，约一秒
+    python generator/benchmark.py --limit-factor 1.5     # 没有标准环境时，按时限的 1.5 倍判断
+    python generator/benchmark.py --set-reference 1450   # 设置标准环境：benchmark.cpp 在你的 OJ 上用了 1450ms
+    python generator/benchmark.py --reset                # 清除标准环境
 
-本地评测在前后各跑一小段 benchmark.cpp，一键验题在每份解法前后各跑一小段，每次不到一秒：
-    换算用时 = 本机用时 × 参考机器跑一轮的用时 / 本机此刻跑一轮的用时
-换算用于显示、“标程不超过时限三分之一”的提醒，以及放宽时限：本机比参考机器慢时，时限按同样的倍数放宽，
-因此换算后没有超过时限的程序不会判超时。本机更快时不收紧。
+超时的判断方式有两种：
+    没有标准环境（缺省）：超过时限的 1.2 倍算超时，倍数可以修改。不按本机快慢换算，用时都是本机实测。
+    设置了标准环境：把本机用时换算成标准环境上的用时，换算后超过时限算超时。本机比标准环境快时不收紧。
+        换算用时 = 本机用时 × 标准环境跑一轮的用时 / 本机此刻跑一轮的用时
+标准环境是正式评测的机器：把 benchmark.cpp 当作普通程序提交到 OJ（没有输入，时限设为 10 秒），
+把 OJ 显示的毫秒数填给 --set-reference。换算只是估计，不同的程序快慢之比不同，时限很紧时以 OJ 为准。
+设置保存在 ~/.algohone/benchmark.json，面板与 algohone config 也可以修改。
 
-缺省的参考机器是一台较慢的云服务器。想换算成自己的 OJ：把 benchmark.cpp 当作普通程序提交
-（没有输入，时限设为 10 秒），把 OJ 显示的毫秒数填给 --set-reference。设置保存在 ~/.algohone/benchmark.json。
-
+本地评测在前后各跑一小段 benchmark.cpp，一键验题在每份解法前后各跑一小段，每次不到一秒。
 出现下面任一情况时提醒机器正忙，此时的用时不可靠：
     基准程序分不到完整的一个核心；其他程序占用了一半以上的核心（只在 Linux 上检查）；评测前后的速度相差很多。
-速度稳定、只是比这台机器平时慢很多时，例如省电或过热降频，不算正忙，时限按慢的倍数放宽。
-一键验题怎样处理这两种情况见 verify_solutions.py。
-设置环境变量 AHO_IGNORE_BUSY=1 时不判断机器是否正忙或较慢，超时总是按本机用时。
+速度稳定、只是比这台机器平时慢很多时，例如省电或过热降频，不算正忙，只提醒。
+一键验题怎样处理机器正忙见 verify_solutions.py。
+设置环境变量 AHO_IGNORE_BUSY=1 时不判断机器是否正忙，也不换算。
 """
 
 import argparse
@@ -36,9 +38,12 @@ from legacy import home_dir, setting
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "benchmark.cpp")
-# 参考机器跑一轮的毫秒数；提交到 OJ 时程序做 FULL_ROUNDS 轮。
-REFERENCE_MS, FULL_ROUNDS = 75.0, 20
-SAMPLES = 3
+# 提交到 OJ 时程序做的轮数。本机先热身几轮，再测几轮：处理器从空闲到全速需要一会儿，OJ 上连续跑 20 轮，几乎不受影响。
+FULL_ROUNDS, WARM_UP, SAMPLES = 20, 2, 3
+# 没有标准环境时，超过时限的这么多倍算超时，以及允许设置的范围。
+LIMIT_FACTOR, FACTOR_RANGE, STANDARD_RANGE = 1.2, (1, 10), (100, 60000)
+# 不知道本机平时的速度时，用一台较慢的云服务器跑一轮的毫秒数估计正忙时慢了多少，只决定要不要复测。
+ORDINARY_MS = 75.0
 # 超过这些倍数就认为机器正忙。
 CPU_GAP, SLOWDOWN, BUSY_CORES = 1.2, 1.4, 0.5
 # 记住最近多少次测量，以及至少有多少次才能判断平时的速度。
@@ -71,7 +76,35 @@ def settings_path():
 
 
 def reference_ms():
-    return _positive(_read(settings_path()).get("referenceMs")) or REFERENCE_MS
+    """标准环境跑一轮的毫秒数；没有设置时返回 None。"""
+    return _positive(_read(settings_path()).get("referenceMs"))
+
+
+def limit_factor():
+    """没有标准环境时，超过时限的多少倍算超时。"""
+    value = _positive(_read(settings_path()).get("limitFactor"))
+    return value if value and FACTOR_RANGE[0] <= value <= FACTOR_RANGE[1] else LIMIT_FACTOR
+
+
+def rules():
+    """判断超时的设置。改动后以前的验题结果不再沿用。"""
+    return [limit_factor(), reference_ms()]
+
+
+def rule_text():
+    if reference_ms():
+        return "超时按标准环境换算判断"
+    return "超过时限的 %g 倍算超时，没有设置标准环境，本机比正式评测的机器慢时结果可能偏严" % limit_factor()
+
+
+def relaxation(samples):
+    """评测时时限放宽几倍，samples 是测到的本机速度，可以含 None。返回 (倍数, 判断方式的说明)。"""
+    samples = [sample for sample in samples if sample]
+    if not reference_ms() or setting("AHO_IGNORE_BUSY") == "1":
+        return limit_factor(), "即时限的 %g 倍，没有按标准环境换算" % limit_factor()
+    if not samples:
+        return limit_factor(), "即时限的 %g 倍，没有测到本机速度，不能按标准环境换算" % limit_factor()
+    return sum(sample.relax for sample in samples) / len(samples), "已按标准环境换算"
 
 
 def _cpu_ticks():
@@ -89,16 +122,15 @@ class Sample:
 
     def __init__(self, wall, slowdown=1.0, reason=None, usual=None):
         self.wall, self.slowdown, self.reason = wall, slowdown, reason
-        # 时限应放宽几倍：base 按平时的速度，不知道平时的速度时为 1；now 按此刻的速度。不比参考机器慢时是 1。
-        self.base = self.now = 1.0
-        if setting("AHO_IGNORE_BUSY") != "1":
-            self.base = max(1.0, usual / reference_ms()) if usual else 1.0
-            self.now = max(1.0, slowdown, wall / reference_ms())
-
-    @property
-    def relax(self):
-        """评测时时限放宽几倍。机器正忙时此刻的速度不可靠，只按平时的速度。"""
-        return self.base if self.reason else self.now
+        # slowest 是正忙时程序最多可能慢几倍，relax 是按标准环境换算时时限放宽几倍，不比标准环境慢时是 1。
+        self.slowest = self.relax = 1.0
+        if setting("AHO_IGNORE_BUSY") == "1":
+            return
+        reference = reference_ms()
+        self.slowest = max(1.0, slowdown, wall / (reference or usual or ORDINARY_MS))
+        if reference:
+            # 机器正忙时此刻的速度不可靠，按平时的速度。
+            self.relax = max(1.0, (usual or reference if reason else wall) / reference)
 
 
 def busy_reason(samples):
@@ -113,8 +145,9 @@ def busy_reason(samples):
 
 
 def conversion(samples):
-    """本机用时乘以它就是参考机器上的用时；没有测到时返回 None。"""
-    return reference_ms() * len(samples) / sum(sample.wall for sample in samples) if samples else None
+    """本机用时乘以它就是标准环境上的用时；没有设置标准环境或没有测到时返回 None。"""
+    reference = reference_ms()
+    return reference * len(samples) / sum(sample.wall for sample in samples) if reference and samples else None
 
 
 class Machine:
@@ -135,15 +168,15 @@ class Machine:
         self.build.join()
         if self.build.error is not None:
             return None
-        before, rounds = _cpu_ticks(), []
+        before = _cpu_ticks()
         try:
-            for _ in range(SAMPLES):
-                done = subprocess.run([self.exe, "1"], capture_output=True, text=True, timeout=20)
-                wall, cpu = map(float, done.stdout.split()[-2:])
-                rounds.append((wall, cpu))
+            done = subprocess.run([self.exe, str(SAMPLES), str(WARM_UP)], capture_output=True, text=True, timeout=20)
+            rounds = [tuple(map(float, line.split())) for line in done.stdout.splitlines()[1:]]
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
         after = _cpu_ticks()
+        if not rounds:
+            return None
         wall, cpu = sorted(rounds)[len(rounds) // 2]
         if wall <= 0:
             return None
@@ -185,40 +218,45 @@ class Machine:
         return sorted(history)[len(history) // 4] if len(history) >= ENOUGH else None
 
     def report(self):
-        """{"factor": 换算比例, "busy": 是否正忙, "slowdown": 比平时慢几倍, "message": 说明}；没有测到时返回 None。"""
+        """{"factor": 换算成标准环境的比例，没有设置时为 None, "busy": 是否正忙, "slowdown": 比平时慢几倍, "message": 说明}；没有测到时返回 None。"""
         if not self.samples:
             return None
         # 只比较相邻两次：一份解法的结论只取决于它前后的速度。
         pairs = [self.samples[i:i + 2] for i in range(max(1, len(self.samples) - 1))]
         reason, slowdown = next(filter(None, map(busy_reason, pairs)), None), max(sample.slowdown for sample in self.samples)
         factor = conversion(self.samples)
-        message = "本机 1000ms 约合参考机器 %.0fms" % (1000 * factor)
-        relax = max(sample.relax for sample in self.samples)
-        if relax >= 1.05:
-            message += "，时限最多放宽到 %.1f 倍" % relax
+        if factor:
+            message = "%s，本机 1000ms 约合标准环境 %.0fms" % (rule_text(), 1000 * factor)
+        else:
+            message = rule_text()
         if reason:
             message = "机器正忙，%s，用时偏大且不稳定；%s" % (reason, message)
         elif slowdown > 1:
             message = "本机现在比平时慢 %.1f 倍，可能在省电或降频；%s" % (slowdown, message)
-        return {"factor": round(factor, 4), "busy": bool(reason), "slowdown": round(slowdown, 2), "message": message}
+        return {"factor": factor and round(factor, 4), "busy": bool(reason), "slowdown": round(slowdown, 2), "message": message}
 
 
 def main():
     from local_judge import DEFAULT_COMPILE
-    parser = argparse.ArgumentParser(description="测量本机速度，换算成参考机器的用时")
+    parser = argparse.ArgumentParser(description="设置怎样判断超时，并测量本机速度")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--set-reference", type=float, metavar="毫秒", help="benchmark.cpp 在你的 OJ 上的用时")
-    group.add_argument("--reset", action="store_true", help="恢复缺省的参考机器")
+    group.add_argument("--reset", action="store_true", help="清除标准环境")
+    group.add_argument("--limit-factor", type=float, metavar="倍数", help="没有标准环境时，超过时限的多少倍算超时，缺省 1.2")
     args = parser.parse_args()
     if args.reset:
-        if os.path.exists(settings_path()):
-            os.remove(settings_path())
-        print("[ok] 已恢复缺省的参考机器")
+        _write(settings_path(), {**_read(settings_path()), "referenceMs": None})
+        print("[ok] 已清除标准环境")
+    elif args.limit_factor is not None:
+        if not FACTOR_RANGE[0] <= args.limit_factor <= FACTOR_RANGE[1]:
+            sys.exit("[error] 倍数应在 %d 到 %d 之间" % FACTOR_RANGE)
+        _write(settings_path(), {**_read(settings_path()), "limitFactor": args.limit_factor})
+        print("[ok] 已保存倍数")
     elif args.set_reference is not None:
-        if not 100 <= args.set_reference <= 60000:
-            sys.exit("[error] 用时应在 100 到 60000 毫秒之间，请填写提交 benchmark.cpp 后 OJ 显示的毫秒数")
-        _write(settings_path(), {"referenceMs": args.set_reference / FULL_ROUNDS})
-        print("[ok] 已保存参考机器的用时")
+        if not STANDARD_RANGE[0] <= args.set_reference <= STANDARD_RANGE[1]:
+            sys.exit("[error] 用时应在 %d 到 %d 毫秒之间，请填写提交 benchmark.cpp 后 OJ 显示的毫秒数" % STANDARD_RANGE)
+        _write(settings_path(), {**_read(settings_path()), "referenceMs": args.set_reference / FULL_ROUNDS})
+        print("[ok] 已保存标准环境的用时")
     with tempfile.TemporaryDirectory(prefix="aho-benchmark-", ignore_cleanup_errors=True) as folder:
         machine = Machine(folder, DEFAULT_COMPILE)
         machine.measure()

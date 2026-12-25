@@ -60,7 +60,7 @@ A custom mirror must work by putting the full GitHub address after the mirror ad
 
 Source, mirror, and proxy addresses cannot contain an account or password. Put registries that need a login in your npm configuration, and proxies that need a login in the environment variable `HTTPS_PROXY`.
 
-`retest`, `retest-times`, and `retest-percent` are not about updates, see [retesting when only slightly over the limit](checking.md#retesting-when-only-slightly-over-the-limit).
+`retest`, `retest-times`, and `retest-percent` are not about updates, see [retesting when only slightly over the limit](checking.md#retesting-when-only-slightly-over-the-limit). For `limit-factor` and `standard-ms`, see [how timeouts are decided](checking.md#how-timeouts-are-decided).
 
 ## MCP tools
 
@@ -101,7 +101,7 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `AHO_SOLUTION_PYTHON` | Interpreter that runs Python solutions, `pypy3` preferred by default, see [Solution languages](checking.md#solution-languages) |
 | `AHO_HOME` | System data directory, `~/.algohone` by default. An existing data directory from an old version is still used |
 | `AHO_NO_UPDATE` | Set to 1 to turn off background checks and automatic updates |
-| `AHO_IGNORE_BUSY` | Set to 1 to ignore whether [the computer is busy](checking.md#when-the-computer-is-busy) or slow. Timeouts then always follow local times |
+| `AHO_IGNORE_BUSY` | Set to 1 to ignore whether [the computer is busy](checking.md#when-the-computer-is-busy) and not to convert times to the standard environment |
 | `AHO_NATIVE` | Set to 0 to turn off the C++ acceleration core. Judging and stress testing give the same results, only more slowly |
 | `HYDRO_PASSWORD`, `HYDRO_COOKIE` | Credentials for publishing to Hydro |
 | `HOJ_PASSWORD`, `HOJ_TOKEN` | Credentials for publishing to HOJ |
@@ -148,7 +148,7 @@ The scripts are in the [skill directory](installation.md#where-the-skill-directo
 | `generator/verify_solutions.py` | Verify solutions |
 | `generator/blind_batch.py` | Batch blind review: export the statements of many problems, save the reports, and summarize |
 | `generator/batch_check.py` | Validate, verify, stress test, and check a whole library, optionally regenerating data, and print a summary table |
-| `generator/benchmark.py` | Measure the speed of your computer and set the [reference machine](checking.md#normalized-time) for normalized time |
+| `generator/benchmark.py` | Show and set [how timeouts are decided](checking.md#how-timeouts-are-decided), and measure the speed of your computer |
 | `generator/make_data.py` | Regenerate all test data, or only recompute the answers |
 | `generator/validate_data.py` | Validate the format and ranges of test data |
 | `generator/stress_test.py` | Stress test with small random inputs and save counterexamples |
