@@ -8,6 +8,8 @@ export declare class PresetError extends Error {
 }
 /** Replace the tags in the text of a `spec.json`, leaving the rest as the user formatted it. */
 export declare function replaceTags(text: string, tags: readonly string[]): string;
+/** Replace the difficulty in the text of a `spec.json`, leaving the rest as the user formatted it. */
+export declare function replaceDifficulty(text: string, difficulty: number): string;
 /** Choose what the statement shows in the text of a `spec.json`; fields that are not given here are kept. */
 export declare function replaceStatement(text: string, hide: readonly string[], misleading: boolean): string;
 /** Fill in a contest description. */
@@ -43,6 +45,8 @@ export declare class PresetStore {
         readonly included?: unknown;
     }): Topic;
     /** Make topics aliases of another one. */
+    /** Let new problems use some topics of a preset, or stop that. @returns the topics that changed. */
+    includeTopics(presetId: string, ids: unknown, included: unknown): Topic[];
     mergeTopics(from: unknown, into: unknown): Topic;
     /** Remove a topic the user added. */
     deleteTopic(id: unknown): Topic;

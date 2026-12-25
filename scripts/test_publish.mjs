@@ -632,6 +632,66 @@ test('Hydro：核对线上题目，确认差异后更新，不动没有写在本
   assert.match(failed.job.message, /更新中断.*备份在/)
 })
 
+test('批量发布：先核对，只新建与覆盖确认过的，编号重复时不发布', async (t) => {
+  const { home, service, connect } = workbench(t)
+  const oj = await hydro(t, home)
+  await connect({ kind: 'hydro', base: oj.base })
+  const spec = (name) => join(home, 'ws', name, 'spec.json')
+  for (const [name, pid] of [['pear', 'P2'], ['plum', 'P2'], ['fig', 'P4']]) {
+    cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+    writeFileSync(spec(name), readFileSync(spec(name), 'utf8').replace('P1001', pid))
+  }
+  const batch = async (action) => {
+    await service.act({ profileId: 'oj', ...action })
+    while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+    return service.batch.job
+  }
+  const dirs = ['apple', 'pear', 'plum', 'fig']
+  // 新建的题目不需要凭据就能核对，发布需要。
+  assert.equal((await batch({ kind: 'batch-publish-plan', dirs: ['apple'] })).items[0].plan.change, 'create')
+  assert.equal(oj.requests.length, 0)
+  await assert.rejects(service.act({ kind: 'batch-publish', profileId: 'oj', items: [{ dir: 'apple' }] }), /尚未设置/)
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+
+  const plan = await batch({ kind: 'batch-publish-plan', dirs })
+  assert.deepEqual(plan.items.map((item) => item.status), ['ok', 'ok', 'failed', 'ok'])
+  assert.match(plan.items[2].message, /编号 P2 与 pear 相同/)
+  const done = await batch({ kind: 'batch-publish', items: [{ dir: 'apple' }, { dir: 'pear' }] })
+  assert.deepEqual([done.status, done.done, ...done.items.map((item) => item.status)], ['done', 2, 'ok', 'ok'], JSON.stringify(done))
+  assert.deepEqual([...oj.problems.keys()], ['P1001', 'P2'])
+  assert.equal(oj.problems.get('P2').hidden, true)
+
+  revise(home)
+  const next = await batch({ kind: 'batch-publish-plan', dirs: ['apple', 'pear', 'fig'] })
+  assert.deepEqual(next.items.map((item) => item.plan.change), ['update', 'same', 'create'])
+  const { pid, expect, changes } = next.items[0].plan
+  assert.ok(changes.length > 0)
+  // 核对之后线上又变了，不能覆盖。
+  oj.problems.get('P1001').title = '别人改的'
+  const refused = await batch({ kind: 'batch-publish', items: [{ dir: 'apple', pid, expect }, { dir: 'fig' }] })
+  assert.deepEqual(refused.items.map((item) => item.status), ['failed', 'ok'], JSON.stringify(refused.items))
+  assert.equal(oj.problems.get('P1001').title, '别人改的')
+  const again = (await batch({ kind: 'batch-publish-plan', dirs: ['apple'] })).items[0].plan
+  assert.equal((await batch({ kind: 'batch-publish', items: [{ dir: 'apple', pid, expect: again.expect }] })).items[0].status, 'ok')
+  assert.equal(oj.problems.get('P1001').title, '果园分装')
+  assert.ok(!JSON.stringify(service.batch.job).includes(SECRET))
+})
+
+test('批量发布：连续三道失败后不再继续', async (t) => {
+  const { home, service, connect } = workbench(t)
+  const oj = await hydro(t, home, { importFails: true })
+  await connect({ kind: 'hydro', base: oj.base })
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: 'wrong' })
+  const dirs = ['a', 'b', 'c', 'd']
+  for (const name of dirs) cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+  await service.act({ kind: 'batch-publish', profileId: 'oj', items: dirs.map((dir) => ({ dir })) })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  const { status, message, items } = service.batch.job
+  assert.equal(status, 'failed')
+  assert.match(message, /连续 3 道失败/)
+  assert.deepEqual(items.map((item) => item.status), ['failed', 'failed', 'failed', 'skipped'])
+})
+
 test('HOJ：核对线上题目，更新时保留语言、代码模板与可见性', async (t) => {
   const { home, service, connect, publish } = workbench(t)
   const oj = await hoj(t)
