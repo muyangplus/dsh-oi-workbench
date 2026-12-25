@@ -83,6 +83,16 @@ function Diff(props: { readonly dir: string; readonly version?: string; readonly
   )
 }
 
+/** Files that `.gitignore` excludes. */
+function IgnoredFiles(props: { readonly files: readonly string[]; readonly total: number }): ReactElement {
+  return (
+    <ul className="aho-changes">
+      {props.files.map((file) => <li key={file}><span>忽略</span><code>{file}</code></li>)}
+      {props.total > props.files.length ? <li>另有 {props.total - props.files.length} 个文件</li> : null}
+    </ul>
+  )
+}
+
 /** Version tools of one problem. */
 export function GitSection(props: {
   readonly git: GitState | null
@@ -95,6 +105,8 @@ export function GitSection(props: {
   const { git, problem, active } = props
   const [message, setMessage] = useState('')
   const [withData, setWithData] = useState(false)
+  /** Number of ignored files the user was asked about. */
+  const [asked, setAsked] = useState(0)
   const [versions, setVersions] = useState<ApiResult<readonly GitVersion[]> | null>(null)
   const [pending, setPending] = useState<string | null>(null)
   const ready = git?.status === 'ready'
@@ -110,9 +122,15 @@ export function GitSection(props: {
   if (git === null || !ready || entry === undefined) return <GitSetup git={git} disabled={props.disabled} run={props.run} />
 
   const disabled = props.disabled || git.blocked !== undefined
+  const ignored = withData ? entry.ignored : 0
   const save = (): void => {
+    if (ignored > asked) {
+      setAsked(ignored)
+      return
+    }
+    setAsked(0)
     void props.run(`git-save:${problem.path}`, `保存版本 ${problem.name}`, {
-      kind: 'git-save', dir: problem.path, data: withData, ...(message.trim() === '' ? {} : { message: message.trim() }),
+      kind: 'git-save', dir: problem.path, data: withData, ignored, ...(message.trim() === '' ? {} : { message: message.trim() }),
     }).then((ok) => {
       if (!ok) return
       setMessage('')
@@ -147,9 +165,15 @@ export function GitSection(props: {
         {entry.data !== 'unsaved' ? null : (
           <p className={entry.generator ? 'aho-hint' : 'aho-hint aho-warn'}>
             {entry.generator
-              ? '测试数据没有保存，需要时用「重造数据」生成。手工编写的输入请放在 generator/manual/。'
-              : '这道题没有生成器，测试数据也没有保存，丢失后无法重造。请勾选「包含测试数据」，或另外备份 data/。'}
+              ? '有测试数据没有保存，需要时用「重造数据」生成。手工编写的输入请放在 generator/manual/。'
+              : '这道题没有生成器，又有测试数据没有保存，丢失后无法重造。请勾选「包含测试数据」，或另外备份 data/。'}
           </p>
+        )}
+        {ignored === 0 ? null : (
+          <>
+            <p className="aho-hint aho-warn">以下 {ignored} 个文件被 .gitignore 忽略，保存后会随推送上传到远程仓库：</p>
+            <IgnoredFiles files={entry.ignoredFiles} total={entry.ignored} />
+          </>
         )}
         {entry.changed === 0 && entry.data !== 'unsaved' ? null : (
           <div className="aho-fields">
@@ -158,13 +182,18 @@ export function GitSection(props: {
               <input className="aho-input" value={message} maxLength={200} onChange={(event) => setMessage(event.target.value)} placeholder={`更新 ${problem.name.split('/').at(-1)}`} />
             </label>
             {entry.data !== 'unsaved' ? null : (
-              <label className="aho-check" title="保存一次后，之后的版本都会包含测试数据">
-                <input type="checkbox" checked={withData} onChange={(event) => setWithData(event.target.checked)} />
+              <label className="aho-check" title="把 data/ 中还没有保存的文件加入这个版本">
+                <input type="checkbox" checked={withData} onChange={(event) => { setWithData(event.target.checked); setAsked(0) }} />
                 包含测试数据
               </label>
             )}
-            <button type="button" className="aho-btn primary" disabled={disabled || (entry.changed === 0 && !withData)} onClick={save}>
-              <CheckIcon size={13} />保存版本
+            <button
+              type="button"
+              className={asked > 0 && ignored > 0 ? 'aho-btn danger is-confirm' : 'aho-btn primary'}
+              disabled={disabled || (entry.changed === 0 && !withData)}
+              onClick={save}
+            >
+              <CheckIcon size={13} />{asked > 0 && ignored > 0 ? `确认提交 ${ignored} 个被忽略的文件？` : '保存版本'}
             </button>
           </div>
         )}
@@ -215,6 +244,7 @@ function PushSection(props: { readonly git: GitState; readonly disabled: boolean
   const { git, disabled, run } = props
   const [plan, setPlan] = useState<GitPushPlan | null>(null)
   const [accepted, setAccepted] = useState(false)
+  const [acceptedIgnored, setAcceptedIgnored] = useState(false)
   const { remote, outgoing = 0 } = git
   // A plan describes one moment; a new version or remote makes it wrong.
   useEffect(() => setPlan(null), [outgoing, remote?.url, git.branch])
@@ -232,6 +262,7 @@ function PushSection(props: { readonly git: GitState; readonly disabled: boolean
   const check = (): void => {
     setPlan(null)
     setAccepted(false)
+    setAcceptedIgnored(false)
     void run('git-push', '核对推送内容', { kind: 'git-push' }, (outcome) => { if (outcome.push !== undefined) setPlan(outcome.push) })
   }
   return (
@@ -254,6 +285,14 @@ function PushSection(props: { readonly git: GitState; readonly disabled: boolean
             <dd>{plan.versions} 个版本，涉及 {plan.files} 个文件</dd>
           </dl>
           <VisibilityNote plan={plan} />
+          {plan.ignored === 0 ? null : (
+            <>
+              <p className="aho-form-error">
+                其中 {plan.ignored} 个文件被 .gitignore 忽略，可能是误提交的测试数据。推送后很难从远程彻底删除；不该提交时，请先让 agent 把它们从还没推送的版本中去掉。
+              </p>
+              <IgnoredFiles files={plan.ignoredFiles} total={plan.ignored} />
+            </>
+          )}
           <div className="aho-form-actions">
             {!risky ? null : (
               <label className="aho-check">
@@ -261,11 +300,17 @@ function PushSection(props: { readonly git: GitState; readonly disabled: boolean
                 {plan.visibility === 'public' ? '这些题目可以公开' : '我已确认仓库不公开'}
               </label>
             )}
+            {plan.ignored === 0 ? null : (
+              <label className="aho-check">
+                <input type="checkbox" checked={acceptedIgnored} onChange={(event) => setAcceptedIgnored(event.target.checked)} />
+                确实要推送这些文件
+              </label>
+            )}
             <button
               type="button"
               className={plan.visibility === 'public' ? 'aho-btn danger' : 'aho-btn primary'}
-              disabled={disabled || (risky && !accepted)}
-              onClick={() => void run('git-push', `推送到 ${plan.remote}`, { kind: 'git-push', accept: plan.visibility })}
+              disabled={disabled || (risky && !accepted) || (plan.ignored > 0 && !acceptedIgnored)}
+              onClick={() => void run('git-push', `推送到 ${plan.remote}`, { kind: 'git-push', accept: plan.visibility, ignored: plan.ignored })}
             >
               <UploadIcon size={13} />确认推送
             </button>
@@ -324,7 +369,7 @@ export function GitPage(props: {
         )}
         {atRisk.length === 0 ? null : (
           <p className="aho-hint aho-warn">
-            {atRisk.slice(0, 5).map((entry) => entry.name).join('、')}{atRisk.length > 5 ? ` 等 ${atRisk.length} 道题` : ''}没有生成器，测试数据也没有保存。请在题目的「版本」中勾选「包含测试数据」，或另外备份。
+            {atRisk.slice(0, 5).map((entry) => entry.name).join('、')}{atRisk.length > 5 ? ` 等 ${atRisk.length} 道题` : ''}没有生成器，又有测试数据没有保存。请在题目的「版本」中勾选「包含测试数据」，或另外备份。
           </p>
         )}
       </section>
