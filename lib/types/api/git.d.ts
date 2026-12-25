@@ -15,12 +15,14 @@ export declare class ProblemHistory {
     /**
      * 保存一道或多道题的当前内容。
      * @param dirs - 题目目录的真实路径。
-     * @param options.data - 连同测试数据保存；保存过一次后总是包含。
+     * @param options.data - 连同测试数据保存。
+     * @param options.ignored - 用户看过并同意提交的、被 `.gitignore` 忽略的文件数；实际更多时拒绝。
      * @param options.all - 保存全部题目：不归这个仓库管理的跳过并说明，不影响其余题目。
      */
     save(dirs: readonly string[], options?: {
         readonly message?: string;
         readonly data?: boolean;
+        readonly ignored?: number;
         readonly all?: boolean;
     }): Promise<string>;
     /** 改动过这道题的版本，从新到旧。 */
@@ -34,8 +36,9 @@ export declare class ProblemHistory {
     /**
      * 推送当前分支，不强制覆盖。
      * @param accepted - 用户在核对时看到并同意的可见性。推送前重新检查，变得更公开时拒绝。
+     * @param ignored - 用户看过并同意推送的、被 `.gitignore` 忽略的文件数；实际更多时拒绝。
      */
-    push(accepted: GitVisibility): Promise<string>;
+    push(accepted: GitVisibility, ignored?: number): Promise<string>;
     private unavailable;
     private find;
     /**
@@ -52,11 +55,20 @@ export declare class ProblemHistory {
     private requireVersion;
     private tracked;
     private changes;
+    /** 测试数据，不含放在 `data/` 中的 checker 等源码与配置。 */
+    private isData;
     private keepsData;
-    /** 一道题中要保存的改动。测试数据保存过一次后总是包含，否则只在 `withData` 时包含。 */
+    /**
+     * 一道题中要保存的改动：已经保存过的文件，与没有被忽略的新文件。
+     * 新的测试数据只在以前保存过数据时包含；被忽略的文件从不包含，由 {@link unsavedData} 列出。
+     */
     private select;
+    /** `data/` 中既没有保存过、这次也不会保存的文件，以及其中被 `.gitignore` 忽略的。 */
+    private unsavedData;
+    /** 给出的文件中被 `.gitignore` 忽略的，不论是否已经提交。 */
+    private ignored;
     private saveFiles;
-    /** 只提交给出的文件，用户已经暂存的其他内容保持原样。没有变化时返回 false。 */
+    /** 只提交给出的文件，用户已经暂存的其他内容保持原样。没有变化时返回 false。只有 `force` 时才接受被忽略的新文件。 */
     private commit;
     /** 当前分支推送到的远程仓库；有多个又没有指定时为 undefined。 */
     private remote;
