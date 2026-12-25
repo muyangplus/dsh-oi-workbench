@@ -54,13 +54,15 @@ Agent names are `claude`, `codex`, `cursor`, `gemini`, `copilot`, and `opencode`
 | `check-update` | `on`, `off`: check for updates once a day | `on` |
 | `auto-update` | `on`, `off`: install a new version automatically when found. Has no effect if checking is off | `on` |
 | `update-channel` | `stable` (stable versions only), `beta` (beta versions too) | `stable` |
-| `update-source` | `auto` (try in order), `npm-config` (your npm configuration), `npm` (official registry), `npmmirror`, `github`, or the address of an npm registry starting with `https://` | `auto` |
-| `update-mirror` | Download route when the source is `github`: `auto` (direct first, then mirrors), `direct`, `gh-proxy.com`, `github.ednovas.xyz`, `ghfast.top`, or the address of a mirror starting with `https://` | `auto` |
+| `update-source` | `auto` (use the fastest), `npm`, `github` | `auto` |
+| `update-mirror` | Mirror of the chosen source: `auto` (use the fastest), `direct`, the code of a mirror (such as `registry.npmmirror.com` or `gh-proxy.com`, as listed in the Updates tab), or the address of a mirror starting with `https://`. For `npm` also `npm-config` (your npm configuration) | `auto` |
 | `update-proxy` | Proxy address starting with `http://`, `https://`, or `socks5://`. `none` uses your npm configuration and environment variables | `none` |
 
-A custom mirror must work by putting the full GitHub address after the mirror address, for example `https://<mirror>/https://github.com/…`.
+Set the source first, then the mirror. Changing the source resets the mirror to `auto`. The forms used by 0.7.0 and earlier, `update-source npmmirror`, `update-source npm-config`, and `update-source <npm registry address>`, still work and mean the source `npm` with that mirror.
 
-Source, mirror, and proxy addresses cannot contain an account or password. Put registries that need a login in your npm configuration, and proxies that need a login in the environment variable `HTTPS_PROXY`.
+A custom GitHub mirror must work by putting the full GitHub address after the mirror address, for example `https://<mirror>/https://github.com/…`.
+
+Mirror and proxy addresses cannot contain an account or password. Put registries that need a login in your npm configuration, and proxies that need a login in the environment variable `HTTPS_PROXY`.
 
 `retest` and `retest-times` are not about updates, see [retesting after a timeout](checking.md#retesting-after-a-timeout). For `limit-factor` and `standard-ms`, see [how timeouts are decided](checking.md#how-timeouts-are-decided). For `on-timeout` and `wide-factor`, see [unexpected timeouts](checking.md#unexpected-timeouts). For `batch-jobs`, see [batch checking](checking.md#batch-checking).
 

@@ -1,8 +1,9 @@
 /**
  * 更新来源：查询最新版本，下载安装包，并确认它就是 npm 上发布的那一份。
  *
- * 来源分两类。npm 源直接提供版本信息与安装包。GitHub 源从本项目的 Release 下载两个附件：
- * `algohone-update.tgz`（版本、npm 的签名与各版本日志）和安装包本身，可以直连，也可以经过第三方镜像。
+ * 来源是安装包发布的地方，有 npm 与 GitHub 两个，内容相同；镜像是从哪里下载，每个来源各有一组，由线路清单给出，见 `lines.ts`。
+ * npm 及其镜像直接提供版本信息与安装包。GitHub 从本项目的 Release 下载两个附件：
+ * `algohone-update.tgz`（版本、npm 的签名与各版本日志）和安装包本身。
  *
  * 镜像不可信，所以 GitHub 源的安装包必须通过 npm 官方签名的校验，公钥内置在本文件中，
  * 不向镜像索取。签名覆盖包名、版本与安装包的摘要：镜像可以不提供新版本，但不能篡改内容。
@@ -18,25 +19,14 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { ReleaseNote, UpdateSettings } from './contract.js'
+import type { Lines } from './lines.js'
+import { chooseWays, isMirrorCode, waysOf } from './lines.js'
 import { compareVersions, EnvironmentError, isObject, PACKAGE_NAME, parseObject } from './environments.js'
 
-const GITHUB_RELEASES = 'https://github.com/muyangplus/algohone/releases'
+/** 两个来源的原地址。 */
+export const UPSTREAM = { npm: 'https://registry.npmjs.org/', github: 'https://github.com/muyangplus/algohone/releases/' }
 /** Release 中说明最新版本的附件，由 `tools/release_assets.mjs` 生成。改名前的版本找的是 `update.tgz`，它们不认新包名的签名，所以不能同名。 */
 export const UPDATE_ASSET = 'algohone-update.tgz'
-
-/** 可以用名字选择的 npm 源；`npm-config` 不指定源，由用户的 npm 配置决定。 */
-export const NPM_SOURCES: Record<string, { readonly label: string; readonly registry?: string }> = {
-  'npm-config': { label: 'npm 配置的源' },
-  npm: { label: 'npm 官方源', registry: 'https://registry.npmjs.org/' },
-  npmmirror: { label: 'npmmirror 镜像源', registry: 'https://registry.npmmirror.com/' },
-}
-
-/** 可以用名字选择的 GitHub 镜像，按自动尝试的顺序排列。用法都是把完整的 GitHub 地址接在后面。 */
-export const GITHUB_MIRRORS: Record<string, string> = {
-  'gh-proxy.com': 'https://gh-proxy.com/',
-  'github.ednovas.xyz': 'https://github.ednovas.xyz/',
-  'ghfast.top': 'https://ghfast.top/',
-}
 
 /** npm 官方源的签名公钥，来自 registry.npmjs.org/-/npm/v1/keys。 */
 export const NPM_KEYS: { readonly keyid: string; readonly key: string }[] = [{
@@ -58,10 +48,13 @@ const BETA = /^\d+\.\d+\.\d+-beta\.\d+$/
 /** 测试版的 Release 只有一个，标签固定，每次发布时整个替换。 */
 const BETA_TAG = 'beta'
 
-/** 一个可以尝试的来源。`prefix` 是 GitHub 地址前面的镜像地址，直连时为空。 */
+/**
+ * 一条可以尝试的线路。`id` 与线路清单一致，例如 `npm`、`github/gh-proxy.com`；`trusted` 表示用户自己指定的 npm 源。
+ * GitHub 线路的 `releases` 是替代 {@link UPSTREAM} 中 Release 地址的部分。
+ */
 export type Origin =
-  | { readonly kind: 'npm'; readonly label: string; readonly registry?: string }
-  | { readonly kind: 'github'; readonly label: string; readonly prefix: string }
+  | { readonly kind: 'npm'; readonly id: string; readonly label: string; readonly registry?: string; readonly trusted?: boolean }
+  | { readonly kind: 'github'; readonly id: string; readonly label: string; readonly releases: string }
 
 /** 一次查询的结果。 */
 export interface Release {
@@ -85,18 +78,48 @@ function normalizeUrl(input: string, what: string, names: readonly string[]): st
   return `${url.origin}${url.pathname.replace(/\/*$/, '/')}`
 }
 
-/** 校验更新来源：`auto`、`github`、npm 源的名称，或 npm 源地址。 */
-export function normalizeSource(input: string): string {
-  const value = input.trim()
-  const names = ['auto', 'github', ...Object.keys(NPM_SOURCES)]
-  return names.includes(value) ? value : normalizeUrl(value, '更新来源', names)
+/** 更新来源：`auto` 在各来源之间自动选择。 */
+export const UPDATE_SOURCES = ['auto', 'npm', 'github'] as const
+export type UpdateSource = typeof UPDATE_SOURCES[number]
+
+/** 来源与它的镜像。镜像属于所选的来源；来源为 `auto` 时镜像也只能是 `auto`。 */
+export type Route = Pick<UpdateSettings, 'source' | 'mirror'>
+
+export function isUpdateSource(value: unknown): value is UpdateSource {
+  return (UPDATE_SOURCES as readonly unknown[]).includes(value)
 }
 
-/** 校验 GitHub 镜像：`auto`、`direct`、镜像名称，或镜像地址。 */
-export function normalizeMirror(input: string): string {
+/** 0.7.0 及更早的版本里 npmmirror 的名称，现在用它在清单中的代号。 */
+const NPMMIRROR = 'registry.npmmirror.com'
+
+/** 校验镜像：`auto`、`direct`、镜像代号或镜像地址，来源为 npm 时还有 `npm-config`。代号是否存在由线路清单决定。 */
+export function normalizeMirror(source: UpdateSource, input: string): string {
   const value = input.trim()
-  const names = ['auto', 'direct', ...Object.keys(GITHUB_MIRRORS)]
-  return names.includes(value) ? value : normalizeUrl(value, 'GitHub 镜像', names)
+  if (value === 'auto') return value
+  if (source === 'auto') throw new EnvironmentError('来源为 auto 时镜像也自动选择。要指定镜像，请先把来源设为 npm 或 github')
+  if (source === 'npm' && value === 'npmmirror') return NPMMIRROR
+  if (value === 'npm-config' ? source === 'npm' : isMirrorCode(value)) return value
+  return normalizeUrl(value, source === 'npm' ? 'npm 镜像' : 'GitHub 镜像', ['auto', 'direct', ...(source === 'npm' ? ['npm-config'] : []), '镜像代号'])
+}
+
+/**
+ * 解析命令行给出的来源。0.7.0 及更早的版本把 npm 的各个镜像也当作来源，这些写法仍然接受，
+ * 换成来源 npm 与对应的镜像。
+ */
+export function parseSource(input: string): { readonly source: UpdateSource; readonly mirror?: string } {
+  const value = input.trim()
+  if (isUpdateSource(value)) return { source: value }
+  if (value !== 'npmmirror' && value !== 'npm-config' && !value.includes('://')) throw new EnvironmentError(`更新来源应为 ${UPDATE_SOURCES.join(' / ')}`)
+  return { source: 'npm', mirror: normalizeMirror('npm', value) }
+}
+
+/** 把 0.7.0 及更早的版本保存的设置换成来源与镜像，保持原来的下载地址不变。 */
+export function upgradeRoute(source: string, mirror: string): Route {
+  if (source === 'npm') return { source, mirror: 'direct' }
+  // 以前内置的这个镜像不一定在线路清单里，改存它的地址。
+  if (source === 'github') return { source, mirror: mirror === 'github.ednovas.xyz' ? `https://${mirror}/` : normalizeMirror(source, mirror) }
+  // 来源不是 GitHub 时，旧设置里的镜像没有生效过。
+  return { mirror: 'auto', ...parseSource(source) }
 }
 
 /** 校验代理地址；空字符串表示沿用 npm 配置与系统环境变量。 */
@@ -111,20 +134,44 @@ export function normalizeProxy(input: string): string {
   return `${url.protocol}//${url.host}`
 }
 
+/** 某个来源可以选择的镜像。 */
+export function mirrorsOf(lines: Lines, source: keyof typeof UPSTREAM): { readonly id: string; readonly name: string }[] {
+  return waysOf(lines, { [source]: UPSTREAM[source] }).slice(1).map(({ id, name }) => ({ id: id.slice(source.length + 1), name }))
+}
+
 /**
- * 按设置列出要依次尝试的来源。
- * 自动选择只使用 npm 与 GitHub 自己的服务和 npmmirror；第三方 GitHub 镜像在用户选择 GitHub 后才会使用。
+ * 按设置列出可以使用的线路，直连在前。自动选择时，用户 npm 配置里的源放在最后，供只能使用内部源的网络使用。
+ * 指定了一条线路时只使用它；它已经不在清单里时报错，不自行更换。
  */
-export function originsOf({ source, mirror }: UpdateSettings): Origin[] {
-  const npm = (name: string): Origin => ({ kind: 'npm', ...NPM_SOURCES[name]! })
-  const direct: Origin = { kind: 'github', label: 'GitHub', prefix: '' }
-  if (source === 'auto') return [...Object.keys(NPM_SOURCES).map(npm), direct]
-  if (Object.hasOwn(NPM_SOURCES, source)) return [npm(source)]
-  if (source !== 'github') return [{ kind: 'npm', label: source, registry: source }]
-  const via = (name: string, prefix: string): Origin => ({ kind: 'github', label: `GitHub 镜像 ${name}`, prefix })
-  if (mirror === 'direct') return [direct]
-  if (mirror === 'auto') return [direct, ...Object.entries(GITHUB_MIRRORS).map(([name, prefix]) => via(name, prefix))]
-  return [via(mirror, Object.hasOwn(GITHUB_MIRRORS, mirror) ? GITHUB_MIRRORS[mirror]! : mirror)]
+export function originsOf({ source, mirror }: Route, lines: Lines): Origin[] {
+  const configured: Origin = { kind: 'npm', id: 'npm-config', label: 'npm 配置的源', trusted: true }
+  if (mirror === 'npm-config') return [configured]
+  if (mirror.includes('://')) {
+    return [source === 'npm'
+      ? { kind: 'npm', id: 'custom', label: mirror, registry: mirror, trusted: true }
+      : { kind: 'github', id: 'custom', label: `GitHub 镜像 ${mirror}`, releases: `${mirror}${UPSTREAM.github}` }]
+  }
+  const ways = chooseWays(waysOf(lines, UPSTREAM), source, mirror)
+  if (ways.length === 0) throw new EnvironmentError(`所选的镜像 ${mirror} 已不在镜像清单中，请在更新设置中把镜像改为自动`)
+  const origins = ways.map(({ id, name, url }): Origin => {
+    const direct = !id.includes('/')
+    return id.split('/')[0] === 'npm'
+      ? { kind: 'npm', id, label: direct ? 'npm 官方源' : `npm 镜像 ${name}`, registry: url }
+      : { kind: 'github', id, label: direct ? 'GitHub' : `GitHub 镜像 ${name}`, releases: url }
+  })
+  // 直连的版本信息最新，npm 的查询又比 GitHub 轻，所以先直连，同等时先用 npm。
+  const rank = ({ id, kind }: Origin): number => (id.includes('/') ? 2 : 0) + (kind === 'npm' ? 0 : 1)
+  const sorted = origins.sort((left, right) => rank(left) - rank(right))
+  return mirror === 'auto' && source !== 'github' ? [...sorted, configured] : sorted
+}
+
+/** 一个版本的安装包在 Release 中的位置。 */
+const releasePackage = (version: string): string => `download/${BETA.test(version) ? BETA_TAG : `v${version}`}/algohone-${version}.tgz`
+
+/** 安装包在一条线路上的地址，用于测速；由 npm 配置决定的源没有固定地址。 */
+export function packageUrl(origin: Origin, version: string): string | undefined {
+  if (origin.kind === 'github') return `${origin.releases}${releasePackage(version)}`
+  return origin.registry === undefined ? undefined : `${origin.registry}${PACKAGE_NAME}/-/${PACKAGE_NAME.slice(scope.length + 1)}-${version}.tgz`
 }
 
 export interface RunResult {
@@ -255,7 +302,7 @@ export class SourceClient {
     const flags = probe ? PROBE_FLAGS : []
     if (origin.kind === 'github') {
       const read = async (path: string, format: RegExp): Promise<{ readonly release: Release; readonly notes: unknown }> => {
-        const manifest = packedManifest(await this.pack(`${origin.prefix}${GITHUB_RELEASES}/${path}/${UPDATE_ASSET}`, flags, timeout))
+        const manifest = packedManifest(await this.pack(`${origin.releases}${path}/${UPDATE_ASSET}`, flags, timeout))
         return { release: await this.release(manifest.release, true, format), notes: manifest.notes }
       }
       const stable = await read('latest/download', STABLE)
@@ -270,11 +317,13 @@ export class SourceClient {
     }
     const view = (spec: string, ...fields: string[]): Promise<unknown> => this.view(spec, fields, [...this.registryFlags(origin), ...flags], timeout)
     const found = await view('latest', 'version', 'dist', 'dist-tags')
-    const stable = await this.release(found, false, STABLE)
+    // 清单里的镜像必须有官方签名或与官方源一致；官方源与用户自己指定的源不强求。
+    const strict = origin.trusted !== true && origin.id !== 'npm'
+    const stable = await this.release(found, strict, STABLE)
     const tags = isObject(found) ? found['dist-tags'] : undefined
     const tag = this.settings.channel === 'beta' && isObject(tags) ? tags.beta : undefined
     const beta = typeof tag === 'string' && BETA.test(tag) && compareVersions(tag, stable.version) > 0
-      ? await this.release(await view(tag, 'version', 'dist'), false, BETA)
+      ? await this.release(await view(tag, 'version', 'dist'), strict, BETA)
       : undefined
     const release = beta ?? stable
     const oldest = since(release.version)
@@ -291,7 +340,7 @@ export class SourceClient {
   async download(origin: Origin, { version, integrity }: Release): Promise<Buffer> {
     const [spec, flags] = origin.kind === 'npm'
       ? [`${PACKAGE_NAME}@${version}`, this.registryFlags(origin)] as const
-      : [`${origin.prefix}${GITHUB_RELEASES}/download/${BETA.test(version) ? BETA_TAG : `v${version}`}/algohone-${version}.tgz`, []] as const
+      : [`${origin.releases}${releasePackage(version)}`, []] as const
     const data = await this.pack(spec, flags, DOWNLOAD_TIMEOUT_MS)
     if (!matches(data, integrity)) throw new Error('下载的安装包与 npm 上发布的不一致，已丢弃')
     return data
@@ -305,9 +354,9 @@ export class SourceClient {
     if (!isObject(dist) || typeof integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)) throw new Error('来源没有返回安装包的摘要')
     if (checkSignature(version, integrity, dist.signatures)) return { version, integrity, verified: true }
     if (!strict) return { version, integrity, verified: false }
-    // npm 更换签名公钥后，旧版本程序认不出新的签名，改为直接向官方源核对，不经过镜像。
-    const official = await this.view(version, ['dist.integrity'], [...this.registryFlags(NPM_SOURCES.npm!), ...PROBE_FLAGS], PROBE_TIMEOUT_MS).catch(() => undefined)
-    if (official !== integrity) throw new Error('无法确认安装包来自 npm 官方发布，已拒绝')
+    // 镜像没有转发签名，或 npm 更换签名公钥后旧版本程序认不出新的签名时，直接向官方源核对，不经过镜像。
+    const official = await this.view(version, ['dist.integrity'], [...this.registryFlags({ registry: UPSTREAM.npm }), ...PROBE_FLAGS], PROBE_TIMEOUT_MS).catch(() => undefined)
+    if (official !== integrity) throw new Error('无法确认安装包来自 npm 官方发布，已拒绝。镜像没有提供官方签名，也连不上 npm 官方源核对时，请把下载来源改为自动或 GitHub')
     return { version, integrity, verified: true }
   }
 

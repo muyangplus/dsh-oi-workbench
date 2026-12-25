@@ -78,6 +78,7 @@ import { readGuide, readMachine, saveGuide } from './guide.js'
 import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
 import { compareWith, speedAdvice, speedText } from './speed.js'
 import { isRetestTimes, readRetest, saveRetest } from './retest.js'
+import { isUpdateSource, UPDATE_SOURCES } from './update-source.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
@@ -2140,7 +2141,8 @@ export class WorkbenchService {
         const { check, auto, channel, source, mirror, proxy } = isRecord(action.settings) ? action.settings as Record<string, unknown> : {}
         for (const flag of [check, auto]) if (flag !== undefined && typeof flag !== 'boolean') throw new BadRequestError('更新开关必须是布尔值')
         if (channel !== undefined && channel !== 'stable' && channel !== 'beta') throw new BadRequestError('更新通道应为 stable 或 beta')
-        for (const text of [source, mirror, proxy]) if (text !== undefined && typeof text !== 'string') throw new BadRequestError('更新来源、镜像与代理必须是字符串')
+        if (source !== undefined && !isUpdateSource(source)) throw new BadRequestError(`更新来源应为 ${UPDATE_SOURCES.join(' / ')}`)
+        for (const text of [mirror, proxy]) if (text !== undefined && typeof text !== 'string') throw new BadRequestError('镜像与代理必须是字符串')
         this.updater.configure({ check, auto, channel, source, mirror, proxy } as Partial<UpdateSettings>)
       } else {
         message = updateSummary(action.kind === 'update-check' ? await this.updater.check() : await this.updater.install())

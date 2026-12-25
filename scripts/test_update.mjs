@@ -9,10 +9,12 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
+import { connect, createServer as createTcpServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { bestLines, chooseWays, fetchBytes, measureAll, orderWays, readLines, RULES, waysOf } from '../lib/api/lines.js'
 import { releaseNotes } from '../tools/release_notes.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -36,13 +38,16 @@ let broken = false
 /** 临时替换模拟镜像返回的附件；键是文件名。 */
 let replaced = {}
 let downloads = []
+/** 官网清单的内容与被读取的次数；内容为 undefined 时返回 404。 */
+let siteLines
+let linesRead = 0
 const signing = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 const signature = (version, integrity) => ({ keyid: 'test', sig: sign('sha256', Buffer.from(`${NAME}@${version}:${integrity}`), signing.privateKey).toString('base64') })
 
 /** 用当前构建产物做出一个更高版本的安装包。 */
 function pack(version) {
   const dir = join(work, version)
-  for (const path of ['lib', 'skills', 'panels']) cpSync(join(ROOT, path), join(dir, path), { recursive: true })
+  for (const path of ['lib', 'skills', 'panels', 'lines.json']) cpSync(join(ROOT, path), join(dir, path), { recursive: true })
   const { devDependencies: _dev, scripts: _scripts, ...published } = manifest
   const next = { ...published, version, releaseNotes: `# v${version}\n\n- 说明 ${version}` }
   writeFileSync(join(dir, 'package.json'), JSON.stringify(next))
@@ -61,13 +66,22 @@ function updateAsset(version, dist, notes = []) {
   return readFileSync(join(dir, `algohone-update-${version}.tgz`))
 }
 
+/** 模拟的镜像清单。直连都不可用，每个来源有一个可用的镜像；`npm` 是另外加入的 npm 镜像。 */
+function linesText(version = 1001, npm = []) {
+  const mirror = (id, kind, url) => ({ id, name: id, urls: { [kind]: url } })
+  return JSON.stringify({ schema: 1, version, sources: [
+    { id: 'github', name: 'GitHub', bases: { release: `${base}down/` }, mirrors: [mirror('gh-proxy.com', 'release', `${base}gh/{url}`)] },
+    { id: 'npm', name: 'npm', bases: { package: `${base}down/` }, mirrors: [...npm.map(([id, path]) => mirror(id, 'package', `${base}${path}{path}`)), mirror('registry.npmmirror.com', 'package', `${base}{path}`)] },
+  ] })
+}
+
 before(async () => {
   work = realpathSync(mkdtempSync(join(tmpdir(), 'aho-registry-')))
   const packages = new Map()
   const assets = new Map()
   registry = createServer((req, res) => {
     if (broken) return res.writeHead(500).end()
-    const asset = /^\/gh\/https:\/\/github\.com\/muyangplus\/algohone\/releases\/(?:latest\/download|download\/(?:v[\d.]+|beta))\/(.+)$/.exec(req.url)?.[1]
+    const asset = /^\/gh\/http:\/\/[^/]+\/down\/releases\/(?:latest\/download|download\/(?:v[\d.]+|beta))\/(.+)$/.exec(req.url)?.[1]
     if (asset !== undefined) {
       // 与 GitHub 一样，latest 会跳转到具体的版本。
       if (req.url.includes('/latest/')) return res.writeHead(302, { location: req.url.replace('latest/download', 'download/v99.1.0') }).end()
@@ -75,13 +89,23 @@ before(async () => {
       const data = replaced[asset] ?? assets.get(req.url.includes('/download/beta/') ? `beta/${asset}` : asset)
       return data === undefined ? res.writeHead(404).end() : res.end(data)
     }
+    if (req.url === '/lines.json') {
+      linesRead += 1
+      if (siteLines === undefined) return res.writeHead(404).end()
+      if (req.headers['if-none-match'] === '"1"') return res.writeHead(304).end()
+      return res.writeHead(200, { etag: '"1"' }).end(siteLines)
+    }
+    // 能连上、但还没有同步到新版本的镜像。
+    if (req.url.startsWith('/late/') && req.url.endsWith('.tgz')) return res.writeHead(404).end()
+    // 没有转发签名的镜像。
+    const bare = req.url.startsWith('/bare/')
     if (req.url.startsWith('/down/')) return res.writeHead(503).end()
     if (/\.tgz$/.test(req.url)) downloads.push(req.url)
     const tarball = packages.get(/(\d+\.\d+\.\d+(?:-beta\.\d+)?)\.tgz$/.exec(req.url)?.[1])
     if (tarball !== undefined) return res.end(tarball.data)
-    if (!decodeURIComponent(req.url).startsWith(`/${NAME}`)) return res.writeHead(404).end('{}')
+    if (!decodeURIComponent(req.url).replace(/^\/(?:late|bare)/, '').startsWith(`/${NAME}`)) return res.writeHead(404).end('{}')
     res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify({ name: NAME, 'dist-tags': { latest: '99.1.0', beta: BETA }, versions: Object.fromEntries([...packages].map(([version, item]) => [version, item.manifest])) }))
+    res.end(JSON.stringify({ name: NAME, 'dist-tags': { latest: '99.1.0', beta: BETA }, versions: Object.fromEntries([...packages].map(([version, item]) => [version, bare ? { ...item.manifest, dist: { ...item.manifest.dist, signatures: undefined } } : item.manifest])) }))
   })
   base = `http://127.0.0.1:${await listen(registry)}/`
   for (const version of ['99.0.0', '99.1.0', BETA]) packages.set(version, pack(version))
@@ -97,14 +121,20 @@ before(async () => {
     import { existsSync } from 'node:fs'
     import { dirname, join } from 'node:path'
     import { pathToFileURL } from 'node:url'
-    const file = join(dirname(process.argv[1] ?? '.'), 'api/update-source.js')
-    if (existsSync(file)) {
-      const { GITHUB_MIRRORS, NPM_KEYS, NPM_SOURCES } = await import(pathToFileURL(file))
+    const dir = join(dirname(process.argv[1] ?? '.'), 'api')
+    if (existsSync(join(dir, 'lines.js'))) {
+      const { NPM_KEYS, UPSTREAM } = await import(pathToFileURL(join(dir, 'update-source.js')))
+      const { LINES, RULES } = await import(pathToFileURL(join(dir, 'lines.js')))
       NPM_KEYS.push({ keyid: 'test', key: '${signing.publicKey.export({ format: 'der', type: 'spki' }).toString('base64')}' })
-      NPM_SOURCES.npm.registry = '${base}down/'
-      NPM_SOURCES.npmmirror.registry = '${base}'
-      GITHUB_MIRRORS['gh-proxy.com'] = '${base}gh/'
+      UPSTREAM.npm = '${base}down/'
+      UPSTREAM.github = '${base}down/releases/'
+      LINES.url = '${base}lines.json'
+      RULES.base = /^http:\\/\\/([^/]+)\\/.*$/
+      RULES.mirror = /^http:\\/\\/([^/]+)\\/.*\\{(?:url|path)\\}$/
+      RULES.host = /./
+      RULES.protocols = ['http:']
     }`)
+  siteLines = linesText()
   proxy = createServer((req, res) => {
     proxied += 1
     req.pipe(request(req.url, { method: req.method, headers: req.headers }, (reply) => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res) }))
@@ -133,6 +163,9 @@ function sandbox(t) {
     child.stderr.on('data', (chunk) => { err += chunk })
     child.on('close', (code) => done({ code, out, err }))
   })
+  // 与取得过清单、但已经过期的状态相同，检查更新时会重新读取。
+  mkdirSync(join(home, '.algohone/cache'), { recursive: true })
+  writeFileSync(join(home, '.algohone/cache/lines.json'), JSON.stringify({ text: siteLines }))
   const app = join(home, '.algohone/app')
   return {
     home, env, app,
@@ -156,9 +189,12 @@ test('设置：默认全开，可以更换来源与代理，拒绝不安全的�
   const { home, run } = sandbox(t)
   const defaults = (await run('config')).out
   for (const line of [/check-update\s+on/, /auto-update\s+on/, /update-channel\s+stable/, /update-source\s+auto/, /update-mirror\s+auto/, /update-proxy\s+none/]) assert.match(defaults, line)
-  assert.match((await run('config', 'update-source', 'npmmirror')).out, /update-source\s+npmmirror/)
-  assert.match((await run('config', 'update-source', 'https://npm.example.com/repo')).out, /https:\/\/npm\.example\.com\/repo\/\n/)
-  assert.match((await run('config', 'update-source', 'github')).out, /update-source\s+github/)
+  assert.match((await run('config', 'update-source', 'npm')).out, /update-source\s+npm\nupdate-mirror\s+auto\n/)
+  for (const mirror of ['direct', 'registry.npmmirror.com', 'npm-config']) assert.match((await run('config', 'update-mirror', mirror)).out, new RegExp(`update-source\\s+npm\\nupdate-mirror\\s+${mirror}\\n`))
+  // 0.7.0 及更早的写法仍然接受。
+  assert.match((await run('config', 'update-source', 'npmmirror')).out, /update-source\s+npm\nupdate-mirror\s+registry\.npmmirror\.com\n/)
+  assert.match((await run('config', 'update-source', 'https://npm.example.com/repo')).out, /update-source\s+npm\nupdate-mirror\s+https:\/\/npm\.example\.com\/repo\/\n/)
+  assert.match((await run('config', 'update-source', 'github')).out, /update-source\s+github\nupdate-mirror\s+auto\n/, '更换来源后镜像恢复为自动')
   assert.match((await run('config', 'update-mirror', 'gh-proxy.com')).out, /update-mirror\s+gh-proxy\.com/)
   assert.match((await run('config', 'update-mirror', 'https://mirror.example.com')).out, /update-mirror\s+https:\/\/mirror\.example\.com\/\n/)
   assert.match((await run('config', 'update-proxy', 'socks5://127.0.0.1:1080')).out, /socks5:\/\/127\.0\.0\.1:1080/)
@@ -179,13 +215,49 @@ test('设置：默认全开，可以更换来源与代理，拒绝不安全的�
   for (const args of [
     ['retest', 'yes'], ['retest-times', '0'], ['retest-percent', '10'], ['limit-factor', '0.5'], ['on-timeout', 'other'], ['wide-factor', '11'], ['limit-factor', 'none'], ['standard-ms', '5'],
     ['update-source', 'http://npm.example.com'], ['update-source', 'https://u:p@npm.example.com'], ['update-source', 'https://npm.example.com/?a=%PATH%'],
-    ['update-source', 'toString'], ['update-mirror', 'http://mirror.example.com'], ['update-mirror', 'https://mirror.example.com/?u='], ['update-proxy', 'http://u:p@127.0.0.1:1'], ['update-proxy', 'ftp://127.0.0.1'], ['auto-update', 'yes'], ['update-channel', 'nightly'], ['nope', 'on'], ['auto-update'],
+    ['update-source', 'toString'], ['update-source', 'official'], ['update-mirror', 'npm-config'], ['update-mirror', 'gone.example.com'], ['update-mirror', 'http://mirror.example.com'], ['update-mirror', 'https://mirror.example.com/?u='], ['update-proxy', 'http://u:p@127.0.0.1:1'], ['update-proxy', 'ftp://127.0.0.1'], ['auto-update', 'yes'], ['update-channel', 'nightly'], ['nope', 'on'], ['auto-update'],
   ]) {
     const { code, err } = await run('config', ...args)
     assert.equal(code, 2, args.join(' '))
     assert.match(err, /^\[ERROR\]/)
   }
   assert.equal(readFileSync(join(home, '.algohone/update.json'), 'utf8'), before, '被拒绝的设置不应写入')
+  await run('config', 'update-source', 'auto')
+  const { code, err } = await run('config', 'update-mirror', 'gh-proxy.com')
+  assert.equal(code, 2)
+  assert.match(err, /请先把来源设为 npm 或 github/)
+})
+
+test('设置：旧版本保存的来源换成来源与镜像，下载地址不变', async (t) => {
+  const { home, run } = sandbox(t)
+  const file = join(home, '.algohone/update.json')
+  mkdirSync(dirname(file), { recursive: true })
+  const shown = async () => /update-source\s+(\S+)\nupdate-mirror\s+(\S+)\n/.exec((await run('config')).out).slice(1)
+  for (const [source, mirror, expected] of [
+    ['auto', 'auto', ['auto', 'auto']],
+    ['auto', 'gh-proxy.com', ['auto', 'auto']],
+    ['npm', 'auto', ['npm', 'direct']],
+    ['npmmirror', 'gh-proxy.com', ['npm', 'registry.npmmirror.com']],
+    ['npm-config', 'auto', ['npm', 'npm-config']],
+    ['https://npm.example.com/', 'auto', ['npm', 'https://npm.example.com/']],
+    ['github', 'auto', ['github', 'auto']],
+    ['github', 'direct', ['github', 'direct']],
+    ['github', 'ghfast.top', ['github', 'ghfast.top']],
+    ['github', 'github.ednovas.xyz', ['github', 'https://github.ednovas.xyz/']],
+    ['github', '无效', ['github', 'auto']],
+    ['无效', 'auto', ['auto', 'auto']],
+  ]) {
+    writeFileSync(file, JSON.stringify({ check: true, auto: false, channel: 'beta', source, mirror, proxy: '' }))
+    assert.deepEqual(await shown(), expected, `${source} ${mirror}`)
+    // 改动其他设置后按新格式保存，含义不变。
+    assert.match((await run('config', 'check-update', 'off')).out, /auto-update\s+off\nupdate-channel\s+beta\n/)
+    assert.equal(json(file).format, 2)
+    assert.deepEqual(await shown(), expected, `${source} ${mirror} 保存后`)
+  }
+  for (const [source, mirror, expected] of [['npm', '无效', ['npm', 'auto']], ['auto', 'gh-proxy.com', ['auto', 'auto']], ['npmmirror', 'auto', ['auto', 'auto']]]) {
+    writeFileSync(file, JSON.stringify({ format: 2, source, mirror }))
+    assert.deepEqual(await shown(), expected, `新格式 ${source} ${mirror}`)
+  }
 })
 
 test('检查更新：经代理读取所选的源，显示每个新版本的日志，不安装', async (t) => {
@@ -262,9 +334,9 @@ test('npm 12：从 npm 与 GitHub 都能检查更新', { skip: windows }, async 
   `, { mode: 0o755 })
   env.PATH = `${bin}:${env.PATH}`
   await run('install', '-a', 'codex')
-  await run('config', 'update-mirror', 'gh-proxy.com')
-  for (const source of ['npmmirror', 'github']) {
+  for (const [source, mirror] of [['npm', 'npmmirror'], ['github', 'gh-proxy.com']]) {
     await run('config', 'update-source', source)
+    await run('config', 'update-mirror', mirror)
     const { code, out, err } = await run('update', '--check')
     assert.equal(code, 0, `${source}：${err}`)
     assert.match(out, /99\.1\.0/, source)
@@ -294,13 +366,139 @@ test('GitHub 源：拒绝被篡改、没有签名或签名不符的内容', asyn
   assert.deepEqual(readdirSync(join(home, '.algohone/cache/update')), [], '不应留下没有通过校验的文件')
 })
 
+test('镜像清单：通用的例子', () => {
+  const cases = json(join(ROOT, 'scripts/lines_cases.json'))
+  for (const { list, urls, ways, 说明: name } of cases.ways) {
+    assert.deepEqual(waysOf(readLines(JSON.stringify(list)), urls).map(({ id, url }) => ({ id, url })), ways, name)
+  }
+  const [{ list, urls }] = cases.ways
+  const ways = waysOf(readLines(JSON.stringify(list)), urls)
+  // 例子用 null 表示报错；这里返回空，由调用方给出说明。
+  for (const { source, mirror, ids } of cases.choose) assert.deepEqual(chooseWays(ways, source, mirror).map(({ id }) => id), ids ?? [], `${source} ${mirror}`)
+  for (const item of cases.refuse) assert.throws(() => readLines(JSON.stringify(item)))
+  for (const { told, ...expected } of cases.probe) {
+    const { probe } = readLines(JSON.stringify({ schema: 1, version: 1, sources: [], probe: told }))
+    for (const [key, value] of Object.entries(expected)) assert.equal(probe[key], value, key)
+  }
+  const text = (version) => version === null ? undefined : JSON.stringify({ schema: 1, version, sources: [] })
+  for (const item of cases.best) assert.equal(bestLines(text(item.fetched), [text(item.saved), text(item.built_in)]).version, item.version, item.说明)
+  for (const { speeds, order, 说明: name } of cases.order) assert.deepEqual(orderWays(ways, speeds).map(({ id }) => id), order, name)
+  assert.deepEqual(bestLines('坏的', [undefined, '{}']).sources, [], '全都不能用时只剩直连')
+  assert.ok(readLines(readFileSync(join(ROOT, 'lines.json'), 'utf8')).sources.some(({ id }) => id === 'npm'), '内置的清单可以识别')
+})
+
+test('镜像清单：只访问 https，经 HTTP 与 SOCKS5 代理访问，测速不采用报错页面', async (t) => {
+  await assert.rejects(fetchBytes(base, { limit: 1, timeout: 1_000, proxyFor: () => undefined }), /https/)
+  // 代理收到的目标地址；连到哪里都由本机的服务应答。
+  const targets = []
+  const answer = (socket, reply, first) => {
+    socket.write(reply)
+    const upstream = connect(Number(new URL(base).port), '127.0.0.1')
+    if (first?.length > 0) upstream.write(first)
+    socket.pipe(upstream).pipe(socket)
+    for (const [one, other] of [[socket, upstream], [upstream, socket]]) one.on('error', () => other.destroy()).on('close', () => other.destroy())
+  }
+  const http = createServer().on('connect', (req, socket) => { targets.push(req.url); answer(socket, 'HTTP/1.1 200 OK\r\n\r\n') })
+  const socks = createTcpServer((socket) => {
+    socket.once('data', () => {
+      socket.write(Buffer.from([5, 0]))
+      socket.once('data', (data) => {
+        targets.push(`${data.subarray(5, 5 + data[4])}:${data.readUInt16BE(5 + data[4])}`)
+        answer(socket, Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]))
+      })
+    })
+  })
+  t.after(() => { http.close(); http.closeAllConnections(); socks.close() })
+  const protocols = [...RULES.protocols]
+  RULES.protocols.push('http:')
+  t.after(() => { RULES.protocols = protocols })
+  for (const proxy of [`http://127.0.0.1:${await listen(http)}`, `socks5://127.0.0.1:${await listen(socks)}`]) {
+    const { status, body } = await fetchBytes('http://lines.example.com/lines.json', { limit: 20, timeout: 5_000, proxyFor: () => proxy })
+    assert.equal(status, 200)
+    assert.equal(body.toString(), siteLines.slice(0, 20), proxy)
+  }
+  assert.deepEqual(targets, ['lines.example.com:80', 'lines.example.com:80'])
+  const { probe } = readLines('{"schema":1,"version":1,"sources":[]}')
+  const speeds = await measureAll([{ id: 'good', url: `${base}99.1.0.tgz` }, { id: 'page', url: `${base}lines.json` }, { id: 'missing', url: `${base}none` }, { id: 'down', url: `${base}down/` }], probe, () => undefined)
+  assert.ok(speeds.good > 0)
+  assert.deepEqual([speeds.page, speeds.missing, speeds.down], [0, 0, 0])
+  // 到时间没有下完时按已经下到的计算；一个字节都没有或中途断开算不通。
+  const slow = createServer((req, res) => {
+    if (req.url === '/silent') return
+    res.writeHead(200)
+    res.write(Buffer.from([0x1f, 0x8b, ...Array(998).fill(0)]))
+    if (req.url === '/broken') setTimeout(() => res.destroy(), 100)
+  })
+  t.after(() => { slow.close(); slow.closeAllConnections() })
+  const slowUrl = `http://127.0.0.1:${await listen(slow)}`
+  const partial = await measureAll(['slow', 'silent', 'broken'].map((id) => ({ id, url: `${slowUrl}/${id}` })), { ...probe, timeout_ms: 1_000 }, () => undefined)
+  assert.ok(partial.slow > 500 && partial.slow <= 1_000, String(partial.slow))
+  assert.deepEqual([partial.silent, partial.broken], [0, 0])
+})
+
+test('连不上 npm 官方源：镜像没有提供签名时，用 GitHub 附件里的签名核对，不跳过校验', async (t) => {
+  t.after(() => { siteLines = linesText() })
+  siteLines = linesText(1002, [['bare.example.com', 'bare/']])
+  const { run, runApp, app, version } = sandbox(t)
+  await run('install', '-a', 'cursor')
+  await run('config', 'update-source', 'npm')
+  await run('config', 'update-mirror', 'bare.example.com')
+  const refused = await runApp('update', '--check')
+  assert.equal(refused.code, 2)
+  assert.match(refused.err, /无法确认安装包来自 npm 官方发布，已拒绝/)
+  siteLines = siteLines.replace(/,\{"id":"registry\.npmmirror\.com".*?\}\}/, '')
+  assert.doesNotMatch(siteLines, /npmmirror/)
+  writeFileSync(join(app, '../cache/lines.json'), JSON.stringify({ text: siteLines }))
+  await run('config', 'update-source', 'auto')
+  const checked = await runApp('update', '--check')
+  assert.match(checked.out, /来源：GitHub 镜像 gh-proxy\.com（已通过 npm 官方签名校验）/, checked.err)
+  const { code, err } = await runApp('update')
+  assert.equal(code, 0, err)
+  assert.equal(version(app), '99.1.0')
+})
+
+test('镜像清单：6 小时内只取一次；镜像没有同步新版本时换下一条；所选镜像不在清单中时说明', async (t) => {
+  t.after(() => { siteLines = linesText() })
+  siteLines = linesText(1002, [['late.example.com', 'late/']])
+  const { home, run, runApp, app, version } = sandbox(t)
+  await run('install', '-a', 'cursor')
+  await run('config', 'update-source', 'npm')
+  linesRead = 0
+  const checked = await runApp('update', '--check')
+  assert.equal(checked.code, 0, checked.err)
+  assert.match(checked.out, /来源：npm 镜像 late\.example\.com（已通过 npm 官方签名校验）/)
+  const { code, err } = await runApp('update')
+  assert.equal(code, 0, err)
+  assert.equal(version(app), '99.1.0')
+  assert.equal(linesRead, 1)
+  const { speeds } = json(join(home, '.algohone/cache/line-speeds.json'))
+  assert.ok(speeds['npm/registry.npmmirror.com'] > 0)
+  assert.equal(speeds['npm/late.example.com'], 0)
+  assert.equal((await run('config', 'update-mirror', 'late.example.com')).code, 0)
+  // 过期后重新读取；内容没有变化时继续使用保存的一份。
+  const file = join(home, '.algohone/cache/lines.json')
+  writeFileSync(file, JSON.stringify({ ...json(file), at: '2020-01-01T00:00:00Z' }))
+  assert.equal((await run('update', '--check')).code, 0)
+  assert.equal(linesRead, 2)
+  assert.equal(JSON.parse(json(file).text).version, 1002)
+  writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), text: linesText(1003) }))
+  const gone = await run('update', '--check')
+  assert.equal(gone.code, 2)
+  assert.match(gone.err, /late\.example\.com 已不在镜像清单中/)
+  // 不使用镜像时不需要清单。
+  rmSync(file)
+  await run('config', 'update-mirror', base)
+  assert.equal((await run('update', '--check')).code, 0)
+  assert.equal(linesRead, 2)
+})
+
 test('自动选择：前面的来源不可用时换下一个；下载好的安装包使用前重新核对', async (t) => {
   const { home, run, runApp, app, version } = sandbox(t)
   await run('install', '-a', 'cursor')
   writeFileSync(join(home, '.npmrc'), `registry=${base}down/\n`)
   const checked = await runApp('update', '--check')
   assert.equal(checked.code, 0, checked.err)
-  assert.match(checked.out, /来源：npmmirror 镜像源（已通过 npm 官方签名校验）/)
+  assert.match(checked.out, /来源：npm 镜像 registry\.npmmirror\.com（已通过 npm 官方签名校验）/)
   mkdirSync(join(home, '.algohone/cache/update'), { recursive: true })
   writeFileSync(join(home, '.algohone/cache/update/99.1.0.tgz'), 'broken')
   const { code, err } = await runApp('update')
@@ -313,7 +511,7 @@ test('测试版通道：默认收不到测试版；开启后从 npm 与 GitHub �
     const { run, runApp, app, skill, version } = sandbox(t)
     await run('install', '-a', 'cursor')
     await run('config', 'update-source', source)
-    await run('config', 'update-mirror', 'gh-proxy.com')
+    if (source === 'github') await run('config', 'update-mirror', 'gh-proxy.com')
     assert.match((await runApp('update', '--check')).out, /有新版本 v99\.1\.0/)
     assert.match((await run('config', 'update-channel', 'beta')).out, /update-channel\s+beta/)
     const checked = await runApp('update', '--check')

@@ -9,13 +9,15 @@ export declare class Updater {
     private readonly manager;
     private readonly settingsFile;
     private readonly savedFile;
+    private readonly linesFile;
+    private readonly speedsFile;
     private readonly lockDir;
     private readonly downloadDir;
     private active;
     constructor(options?: UpdaterOptions);
     /** 当前设置；文件缺失、损坏或个别字段无效时使用默认值。 */
     settings(): UpdateSettings;
-    /** 修改设置。更换通道、来源、镜像或代理后，之前的检查结果作废。 */
+    /** 修改设置。只更换来源时，镜像恢复为自动。更换通道、来源、镜像或代理后，之前的检查结果作废。 */
     configure(change: {
         readonly [Key in keyof UpdateSettings]?: UpdateSettings[Key] | undefined;
     }): UpdateSettings;
@@ -40,6 +42,21 @@ export declare class Updater {
     private release;
     /** 取得校验过的安装包。先用上次成功的来源；已下载的文件每次使用前都重新核对。 */
     private download;
+    /** 按设置可以使用的线路。需要用到清单中的镜像时，先更新线路清单。 */
+    private origins;
+    /** 本机现有的线路清单，不联网。 */
+    private lines;
+    /** 从官网更新线路清单，6 小时内取过就不再取。取不到时使用上次保存的或内置的。 */
+    private refreshLines;
+    /** 把最快的线路排在前面。测速结果在换网络、下载失败或过期之前一直沿用。 */
+    private fastest;
+    /** 下载失败的线路暂停使用一段时间，并在下次重新测速。 */
+    private rest;
+    private speeds;
+    /** 当前网络的特征：本机地址与代理设置。 */
+    private network;
+    /** 与 npm 一致的代理：更新设置、环境变量，最后是 npm 配置。 */
+    private proxyFor;
     private client;
     private installLatest;
     private oldest;

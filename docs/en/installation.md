@@ -130,7 +130,7 @@ Checks run while the panel, the MCP server, or the DeepSeek Harness plugin is ru
 | DeepSeek Harness, from GitHub | No | Install again with the original command |
 | Claude Code plugin marketplace, Gemini CLI extension | Managed by the environment | Use the environment's own plugin or extension updates |
 
-In the Updates (更新) tab of the panel you can read the changelog, turn off automatic updates, and choose the update source and download route. There are also commands:
+In the Updates (更新) tab of the panel you can read the changelog, turn off automatic updates, and choose the source and mirror. There are also commands:
 
 ```bash
 npx @muyangplus/algohone update --check
@@ -148,20 +148,28 @@ Once the matching stable version is released, you are moved to it automatically.
 
 ### Update sources
 
-| Source | Notes |
-|---|---|
-| Automatic (default) | Tries the registry in your npm configuration, the official npm registry, npmmirror, and GitHub in that order, and uses the first that works |
-| GitHub | Downloads from GitHub Releases. You can choose a direct connection, a mirror in China, or a custom mirror. By default it connects directly first and then tries the mirrors |
-| Official npm registry, npmmirror, npm configuration, custom | Uses only that npm registry |
+The source is where the package was published, and the mirror is where it is downloaded from. Both are automatic by default: the fastest working route is used, and the next one is tried if a download fails.
 
-The built-in GitHub mirrors are `gh-proxy.com`, `github.ednovas.xyz`, and `ghfast.top`. They are run by third parties unrelated to this project and may limit speed or stop working at any time.
-If one stops working, switch to another or enter a custom mirror. They are contacted only when you choose GitHub as the source.
+| Download source | Mirror | Routes used |
+|---|---|---|
+| Automatic (default) | Nothing to choose | The fastest of npm, GitHub, and their mirrors. If none works, the registry in your npm configuration |
+| npm, GitHub | Automatic (default) | The fastest of this source and its mirrors |
+| npm, GitHub | Direct, one mirror, or a custom address | Only this route. If it does not work an error is shown, and it is not replaced automatically |
+| npm | npm configuration | Only the registry in your npm configuration |
+
+The author maintains the list of mirrors on their website. It is read when mirrors may be used, at most once every 6 hours. If it cannot be read, the last saved list or the one included in the program is used.
+The list only decides where to download from. Mirrors are run by third parties unrelated to this project and may limit speed or stop working at any time.
+
+To compare speeds, the first 256 KB of the package is downloaded. The result is kept for 24 hours and measured again after you change networks or a download fails.
+
+Settings saved by 0.7.0 and earlier are converted automatically and keep the same download address. For example, the former source npmmirror is now the source npm with the mirror npmmirror.
 
 **Package verification**: npm signs every published package, and the workbench includes the corresponding public key.
 
 - When downloading from GitHub or a mirror, both the signature and the package must pass verification, or the installation is refused. A mirror cannot tamper with the package, but it may keep offering an old version.
+- The same applies to the npm mirrors on the list. If a mirror does not provide the signature, the digest is compared with the official npm registry. If that cannot be reached either, the mirror is not used. With the automatic source, the signature in the GitHub assets is used instead.
 - The changelog shown before installation comes from the mirror and is not covered by the signature. Rely on the one in the installed version.
-- When downloading from an npm registry, the signature is verified if there is one, and a mismatch is refused. A self-hosted registry may not provide signatures. Then only the digest it gives is checked, and the Updates tab says so.
+- When downloading from the official npm registry or a registry you specified, the signature is verified if there is one, and a mismatch is refused. A self-hosted registry may not provide signatures. Then only the digest it gives is checked, and the Updates tab says so.
 
 Updating replaces the whole skill directory, so do not keep your own files in it. Put a custom knowledge base and reference problems in `~/.algohone/`,
 see the [authoring guide](authoring.md#custom-knowledge-base-and-reference-problems).

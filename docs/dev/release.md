@@ -61,7 +61,9 @@ gh workflow run release.yml --ref dev -f channel=beta
 - 脚本等到 npm 上能查到新版本，再取回同一份安装包与 npm 的签名，最多等 20 分钟。
 - 正式版附在标签 `v<版本>` 的 Release 上。测试版只保留一个标签为 `beta` 的预发布，每次整个替换。
 - npm 更换签名公钥时脚本会报错，需要先更新 `src/api/update-source.ts` 中的 `NPM_KEYS`。
-- 内置镜像失效时，在同一文件的 `GITHUB_MIRRORS` 中替换，并同步修改面板与文档。
+
+**镜像清单**：`lines.json` 是程序内置的镜像清单，与官网发布的是同一份，不要手工修改。每次发布前先运行 `npm run build:all`，
+再运行 `node tools/update_lines.mjs` 换成最新的并提交；取不到时继续使用现有的一份，不影响发布。
 
 **Release 说明**：正式版与测试版的说明都取自该版本的更新日志，由 `tools/release_notes.mjs` 生成。它接回手动折行的句子，
 并把相对链接改为指向该版本的地址。预览用 `node tools/release_notes.mjs <版本>`。
