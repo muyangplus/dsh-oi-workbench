@@ -75,7 +75,7 @@ export function VerifySection(props: {
       </div>
       <label className="aho-check" title="适用于这台电脑上的全部题目，下次验题与评测时生效">
         <input type="checkbox" checked={props.retest.enabled} disabled={props.disabled || active} onChange={(event) => props.onRetest(event.target.checked)} />
-        超时不到 {props.retest.percent}% 时自动重测，最多 {props.retest.times} 次
+        超时后自动重测，最多 {props.retest.times} 次，有一次没有超时就算通过
       </label>
       <JudgingRule settings={props.judging} disabled={props.disabled || active} onSave={props.onJudging} />
       {active ? null : <StaleNote check={record} />}

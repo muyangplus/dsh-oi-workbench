@@ -29,8 +29,9 @@ IO 与评测模式从 spec.json 读取（约定见 spec_support.py / templates/p
       退出码 0 = AC，否则 WA（checker 源码放 data/ 或 checker/ 下）。
     - 计分：traditional 逐点；acm 全部通过才得分；subtask 按 type 取最低（min，默认）、求和（sum）
       或最高（max），依赖的 subtask 全部通过才计分。
-    - 重测：用时只比时限多一点（缺省 10% 以内）的测试点自动重测，最多 10 次，有一次在时限内就按那一次的结果，
-      并注明是压线通过；超得多的直接判 TLE。开关、范围与次数见 retest_rule。
+    - 超时：用时达到判断超时的界限就终止，判 TLE，不再测超过多少。界限见 benchmark.py。
+    - 重测：超时的测试点自动重测，最多 10 次，每次都用同一条界限，有一次没有超时就按那一次的结果，并注明是压线通过。
+      有一个测试点每次都超时，说明程序确实太慢，之后的不重测。开关与次数见 retest_rule。
     - 内存：峰值超过限制判 MLE；Windows 上不检查内存。
     - 输出比较：全文比较（过滤行末空格及文末换行）。
 """
@@ -239,14 +240,14 @@ class HelperBuild(threading.Thread):
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_limited.py")
 
 
-# 超过时限后再等多久才终止，(时限的倍数, 另加的秒数)：测出实际用时，或者不需要知道超过多少。
+# 运行到什么时候终止，(界限的倍数, 另加的秒数)。缺省到界限就终止，多出的 50ms 只留给启动与调度；MEASURE 用来测出实际用时。
 MEASURE, STOP = (1.5, 0.5), (1, 0.05)
 
 
 class Limits:
     """运行选手程序的时间与内存限制。"""
 
-    def __init__(self, time_ms, memory_mb, folder, wait=MEASURE):
+    def __init__(self, time_ms, memory_mb, folder, wait=STOP):
         self.time_ms, self.memory_mb, self.folder = time_ms, memory_mb, folder
         self.timeout = max(0.05, time_ms / 1000.0 * wait[0] + wait[1])
         self.measured = os.name != "nt"
@@ -528,23 +529,25 @@ def subtask_result(spec, subtask, verdicts):
 class CaseResult:
     """一个测试点的结果。elapsed_ms 为 None 表示没有测到用时，例如超时后被终止；at_least_ms 是已知至少用了多久。
 
-    retests 是超时一点点后重测了几次，first_ms 是重测之前的用时。
+    stuck 表示交互题没有用完 CPU 时间却一直不结束，多半在互相等待。retests 是超时后重测了几次。
     """
 
     def __init__(self, name, verdict, detail, elapsed_ms=None):
         self.name, self.verdict, self.detail, self.elapsed_ms = name, verdict, detail, elapsed_ms
         self.at_least_ms = elapsed_ms or 0
-        self.retests, self.first_ms = 0, None
+        self.retests, self.stuck = 0, False
 
     @property
     def squeezed(self):
-        """重测后才在时限内通过。"""
+        """重测后才没有超时。"""
         return self.retests > 0 and self.verdict == "AC"
 
 
-# 超时一点点时自动重测：开关、最多几次、超过时限百分之几以内才重测。
-RETEST = {"enabled": True, "times": 10, "percent": 10}
-RETEST_RANGES = {"times": (1, 100), "percent": (1, 50)}
+# 超时后自动重测：开关、最多几次。
+RETEST = {"enabled": True, "times": 10}
+RETEST_TIMES = (1, 100)
+# 用时达到界限的这么多倍，就不是用时波动造成的，不必重测。
+FAR = 1.3
 
 
 def retest_rule():
@@ -557,9 +560,8 @@ def retest_rule():
     rule = dict(RETEST)
     if isinstance(saved, dict):
         rule["enabled"] = saved.get("enabled") is not False
-        for name, (low, high) in RETEST_RANGES.items():
-            if type(saved.get(name)) is int and low <= saved[name] <= high:
-                rule[name] = saved[name]
+        if type(saved.get("times")) is int and RETEST_TIMES[0] <= saved["times"] <= RETEST_TIMES[1]:
+            rule["times"] = saved["times"]
     return rule
 
 
@@ -622,7 +624,7 @@ class Evaluator:
         """这份源码的时限，毫秒。"""
         return scaled_time(self.time_ms, self.factor_of(source))
 
-    def limits_of(self, program, relax=1, wait=MEASURE):
+    def limits_of(self, program, relax=1, wait=STOP):
         """program 是编译得到的 languages.Command；relax 是时限再放宽几倍。"""
         time_ms = scaled_time(self.time_ms, time_factor(self.factors, program.language))
         return Limits(round(time_ms * relax), self.memory_mb, self.folder, wait)
@@ -719,10 +721,10 @@ class Evaluator:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def run(self, program, names=None, relax=1, wait=MEASURE):
+    def run(self, program, names=None, relax=1, wait=STOP):
         """逐点评测一份程序，依次给出 CaseResult。全部编译完成后才开始运行，避免影响计时。
 
-        names 是要评测的测试点，缺省为全部；relax 是时限再放宽几倍；wait 是超时后再等多久才终止。
+        names 是要评测的测试点，缺省为全部；relax 是时限再放宽几倍；wait 是运行到什么时候终止。
         """
         interactor_exe, checker_exe = self._helper("interactor"), self._helper("checker")
         self._warm_up(program)
@@ -739,27 +741,26 @@ class Evaluator:
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
 
-    def barely_late(self, case, limit_ms):
-        """这个测试点是否只比时限慢一点，值得重测。checker 超时不算。"""
-        rule = self.retest_rule
-        return (rule["enabled"] and case.verdict == "TLE" and case.elapsed_ms is not None
-                and limit_ms < case.elapsed_ms <= limit_ms * (1 + rule["percent"] / 100))
+    def retestable(self, case, limit_ms):
+        """这个测试点超时以后是否值得重测。checker 超时、互相等待，以及已经知道慢三成以上的不算。
+
+        通常到界限就终止，不知道超过多少；只有测实际用时或机器正忙而多等时才知道。
+        """
+        return (self.retest_rule["enabled"] and case.verdict == "TLE" and not case.stuck
+                and (case.elapsed_ms is None or case.elapsed_ms > limit_ms)
+                and case.at_least_ms <= limit_ms * FAR + STOP[1] * 1000)
 
     def retest(self, program, first, relax=1):
-        """重测只慢了一点的测试点，有一次没有超时就停止，返回那一次的结果；每次都超时时返回最快的一次。"""
-        times, best = 0, first
+        """重测超时的测试点，有一次没有超时就停止，返回那一次的结果；每次都超时时仍是超时。"""
+        times, last = 0, first
         for case in self.run(program, [first.name] * self.retest_rule["times"], relax):
             times += 1
+            last = case
             if case.verdict != "TLE":
-                best = case
                 break
-            if case.elapsed_ms is not None and case.elapsed_ms < best.elapsed_ms:
-                best = case
-        note = "首次 %.1fms，" % first.elapsed_ms
-        note += "重测 %d 次都超时" % times if best.verdict == "TLE" else "第 %d 次重测%s" % (times, "压线通过" if best.verdict == "AC" else "没有超时")
-        result = CaseResult(first.name, best.verdict, "%s，%s" % (best.detail, note), best.elapsed_ms)
-        result.retests, result.first_ms = times, first.elapsed_ms
-        return result
+        note = "重测 %d 次都超时" % times if last.verdict == "TLE" else "首次超时，第 %d 次重测%s" % (times, "压线通过" if last.verdict == "AC" else "没有超时")
+        last.detail, last.retests = "%s，%s" % (last.detail, note), times
+        return last
 
     def _run_case(self, program, limits, interactor_exe, checker_exe, in_name, out_name, workdir):
         file_io = self.file_io
@@ -772,8 +773,10 @@ class Evaluator:
         try:
             if interactor_exe:
                 # 交互题的输入属于 interactor，不能直接交给选手程序。
-                return CaseResult(in_name, *run_interactive(program, interactor_exe, in_path, exp_path,
+                case = CaseResult(in_name, *run_interactive(program, interactor_exe, in_path, exp_path,
                                                             os.path.join(workdir, "participant.out"), workdir, limits))
+                case.stuck = case.verdict == "TLE" and case.elapsed_ms is None
+                return case
             actual_path = os.path.join(workdir, file_io[1] if file_io else "actual.out")
             err_path = os.path.join(workdir, "program.err")
             if file_io:
@@ -804,7 +807,7 @@ class Evaluator:
             same = same_output(actual_path, exp_path, self.judge.get("compare") or "both")
             return result("AC" if same else "WA", "%.1fms" % elapsed_ms)
         except subprocess.TimeoutExpired:
-            return result("TLE", ">= %.0fms" % (limits.timeout * 1000))
+            return result("TLE", "超过 %dms，已终止" % limits.time_ms)
         except Exception as e:
             return result("RE", str(e)[-200:])
 
@@ -862,10 +865,11 @@ def main():
         relax, reason = relaxation([evaluator.measure()])
         limit_ms = evaluator.limits_of(program, relax).time_ms
         print("[speed] 按 %dms 判断是否超时，%s" % (limit_ms, reason))
-        verdicts, times, squeezed = {}, [], []
+        verdicts, times, squeezed, too_slow = {}, [], [], False
         for idx, case in enumerate(evaluator.run(program, relax=relax), 1):
-            if evaluator.barely_late(case, limit_ms):
+            if not too_slow and evaluator.retestable(case, limit_ms):
                 case = evaluator.retest(program, case, relax)
+                too_slow = case.verdict == "TLE"
             if case.squeezed:
                 squeezed.append(case.name)
             verdicts[case.name] = case.verdict

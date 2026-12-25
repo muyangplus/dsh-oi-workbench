@@ -14,7 +14,7 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone install --agent <name>` | Connect an agent: install the skill and register the MCP server, plus the built-in panel for OpenCode |
 | `algohone uninstall --agent <name>` | Disconnect an agent |
 | `algohone update [--project <directory>]` | Update to the latest version and show the changelog |
-| `algohone config [<name> <value>]` | View or change the [update settings](#update-settings) and the [retest settings](checking.md#retesting-when-only-slightly-over-the-limit) |
+| `algohone config [<name> <value>]` | View or change the [update settings](#update-settings) and the [retest settings](checking.md#retesting-after-a-timeout) |
 | `algohone list [--project <directory>]` | Show what is connected |
 | `algohone status [--root <directory>] [--json]` | Show the progress and next step of each problem |
 | `algohone check <problem> [--json]` | Check whether a problem is complete |
@@ -62,7 +62,7 @@ A custom mirror must work by putting the full GitHub address after the mirror ad
 
 Source, mirror, and proxy addresses cannot contain an account or password. Put registries that need a login in your npm configuration, and proxies that need a login in the environment variable `HTTPS_PROXY`.
 
-`retest`, `retest-times`, and `retest-percent` are not about updates, see [retesting when only slightly over the limit](checking.md#retesting-when-only-slightly-over-the-limit). For `limit-factor` and `standard-ms`, see [how timeouts are decided](checking.md#how-timeouts-are-decided).
+`retest` and `retest-times` are not about updates, see [retesting after a timeout](checking.md#retesting-after-a-timeout). For `limit-factor` and `standard-ms`, see [how timeouts are decided](checking.md#how-timeouts-are-decided).
 
 ## MCP tools
 

@@ -1125,7 +1125,7 @@ test('记住验题与发布的结果，之后有改动时提示重做，核对�
   const { solutions, ...config } = JSON.parse(readFileSync(spec, 'utf8'))
   writeFileSync(spec, JSON.stringify(config))
 
-  assert.deepEqual((await service.state()).retest, { enabled: true, times: 10, percent: 10 })
+  assert.deepEqual((await service.state()).retest, { enabled: true, times: 10 })
   assert.equal((await service.act({ kind: 'retest-save', settings: { enabled: false } })).state.retest.enabled, false)
   assert.equal((await service.act({ kind: 'retest-save', settings: { enabled: true } })).state.retest.enabled, true)
   await assert.rejects(service.act({ kind: 'retest-save', settings: { times: 0 } }), /1 到 100/)

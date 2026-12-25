@@ -294,7 +294,7 @@ export declare class WorkbenchService {
     private contestSolutions;
     /** Connect or disconnect one agent environment. */
     private changeEnvironment;
-    /** Change whether test cases slightly over the time limit are judged again. */
+    /** Change whether test cases that time out are judged again. */
     private saveRetest;
     /** Change how local judging decides that a solution is too slow. */
     private saveJudging;

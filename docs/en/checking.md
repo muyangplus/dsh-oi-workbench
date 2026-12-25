@@ -174,24 +174,23 @@ This requires a small-data generator, `generator/gen_small.py`. A solution that 
 ### Stopping early
 
 Once a wrong solution has exceeded the time limit and the remaining tests cannot make its score too high, the remaining tests are skipped and the score is shown as "不超过 N 分" (at most N points).
-A brute-force solution without `score` runs on all tests but is stopped as soon as it exceeds the time limit, without measuring its actual time.
-To run everything, pass `--full` to `verify_solutions.py`.
+A test that times out is stopped at the [limit for timeouts](#how-timeouts-are-decided), without measuring its actual time.
+To run everything and measure actual times, pass `--full` to `verify_solutions.py`. You then also get a reminder if a wrong solution is less than 30% over that limit.
 
-### Retesting when only slightly over the limit
+### Retesting after a timeout
 
-Times vary, and the same code is sometimes just over the limit. A test that is over the [limit for timeouts](#how-timeouts-are-decided) by at most 10% is run again, up to 10 times, and the first run within the limit counts. Tests further over the limit fail at once.
+Times vary, and the same code is sometimes just over the limit. A test that times out is run again, up to 10 times. Every run uses the same [limit for timeouts](#how-timeouts-are-decided) and is stopped there, and the first run within it counts.
+If one test times out every time, the solution is really too slow, and the others are not run again.
 
 - The result shows how many times a test was run again, and a reminder lists the tests that only just passed. It means the time limit is tight and the judge may report a timeout, so relax the limit or use smaller data.
 - Verification only runs a test again if passing it decides whether the solution matches the expectation, as for the model solution. A wrong solution that is too slow is supposed to time out, so it is not run again and cannot pass by luck.
-  You get a reminder if it is so close to the limit that a slightly faster judge would give it too high a score.
-- If the [computer is busy](#when-the-computer-is-busy), an uncertain timeout is marked "待复测" first. It is run again this way only if it is still slightly over the limit when the computer is idle.
+- If the [computer is busy](#when-the-computer-is-busy), an uncertain timeout is marked "待复测" first. It is run again this way only if it still times out when the computer is idle.
 - Both verification and [local judging](#local-judging) do this. It is on by default, and you can turn it off below the button of 「一键验题」 (verify) in the panel. The setting applies to all problems on this computer.
-  Change the number of runs and the range with commands:
+  Change the number of runs with a command:
 
 ```bash
-algohone config retest off          # turn off; on turns it on
-algohone config retest-times 5      # run again at most 5 times
-algohone config retest-percent 20   # when over the limit by at most 20%
+algohone config retest off       # turn off; on turns it on
+algohone config retest-times 5   # run again at most 5 times
 ```
 
 ### When the computer is busy
@@ -209,7 +208,7 @@ If the computer is slower but steady, for example to save power or because it is
 
 The time limit is meant for the machine that judges officially, and your computer may be slower. Verification, batch checking, and local judging use one of two rules, and the result says which:
 
-- **Without a standard environment**, the default: a test times out when its local time exceeds 1.2 times the limit. You can change the factor. It does not depend on the speed of your computer, so results may be too strict on a slow one.
+- **Without a standard environment**, the default: a test is stopped and times out when its local time exceeds 1.2 times the limit. You can change the factor. It does not depend on the speed of your computer, so results may be too strict on a slow one.
 - **With a standard environment**: local times are converted to times on that machine, and a test times out when the converted time exceeds the limit. The factor is not used. On a faster computer the limit is not tightened.
 
 The standard environment is the machine that judges officially. Submit `<skill-dir>/generator/benchmark.cpp` to your judge, in a problem with no input and a 10-second limit, and enter the number of milliseconds it shows. When the benchmark program changes, a time you entered before is no longer used, and the panel and the results ask you to enter it again.

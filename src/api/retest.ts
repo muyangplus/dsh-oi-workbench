@@ -1,5 +1,5 @@
 /**
- * Whether test cases that are only slightly over the time limit are judged again.
+ * Whether test cases that time out are judged again.
  * One setting for this computer; `retest_rule` in `generator/local_judge.py` reads the same file.
  *
  * @module @muyangplus/algohone/api/retest
@@ -9,14 +9,13 @@ import { join } from 'node:path'
 
 import type { RetestSettings } from './contract.js'
 
-const DEFAULTS: RetestSettings = { enabled: true, times: 10, percent: 10 }
-/** Smallest and largest value allowed. */
-export const RETEST_RANGES = { times: [1, 100], percent: [1, 50] } as const
+const DEFAULTS: RetestSettings = { enabled: true, times: 10 }
+/** Smallest and largest number of times allowed. */
+export const RETEST_TIMES = [1, 100] as const
 
-/** Whether a value can be saved for one of the numbers. */
-export function isRetestNumber(field: keyof typeof RETEST_RANGES, value: unknown): value is number {
-  const [low, high] = RETEST_RANGES[field]
-  return Number.isInteger(value) && (value as number) >= low && (value as number) <= high
+/** Whether a value can be saved as the number of times. */
+export function isRetestTimes(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= RETEST_TIMES[0] && (value as number) <= RETEST_TIMES[1]
 }
 
 /** The saved setting; anything missing or invalid gets its default. */
@@ -28,8 +27,7 @@ export function readRetest(homeDir: string): RetestSettings {
   } catch { /* never changed, or damaged */ }
   return {
     enabled: saved.enabled !== false,
-    times: isRetestNumber('times', saved.times) ? saved.times : DEFAULTS.times,
-    percent: isRetestNumber('percent', saved.percent) ? saved.percent : DEFAULTS.percent,
+    times: isRetestTimes(saved.times) ? saved.times : DEFAULTS.times,
   }
 }
 

@@ -73,7 +73,7 @@
 | `host` | `dsh` / `standalone` | 面板由谁提供 |
 | `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本 |
 | `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
-| `retest` | 对象 | 超时一点点时的重测设置：`enabled`、`times`、`percent` |
+| `retest` | 对象 | 超时后的重测设置：`enabled`、`times` |
 | `judging` | 对象 | 判断超时的设置：`limitFactor`，`standardMs`（没有标准环境时为 `null`），`standardOutdated`（以前填写的用时来自旧版基准程序，需要重新填写时为 `true`） |
 
 ### 3.2 GET /algohone/api/problems
@@ -183,7 +183,7 @@
 | `batch-contest-build` | `ids` | 批量构建比赛 | 逐场同 `contest-build` |
 | `batch-stop` | 无 | 停止正在进行的批量任务，保留已经完成的结果 | 无 |
 | `batch-view` | `view`：`bar` 或 `page` | 批量操作显示在底部还是右侧，默认 `bar` | 无 |
-| `retest-save` | `settings`：`enabled`、`times`（1 到 100）、`percent`（1 到 50）中的若干项 | 超时一点点时是否自动重测，适用于这台电脑上的全部题目 | `algohone config retest` |
+| `retest-save` | `settings`：`enabled`、`times`（1 到 100）中的若干项 | 超时后是否自动重测，适用于这台电脑上的全部题目 | `algohone config retest` |
 | `judging-save` | `settings`：`limitFactor`（1 到 10）、`standardMs`（100 到 60000，`null` 表示清除）中的若干项 | 怎样判断超时，适用于这台电脑上的全部题目 | `algohone config limit-factor`、`standard-ms` |
 | `speed-check` | 无 | 比对这台电脑与内置标准环境的速度，返回 `speed`：`ratio`（慢几倍）、`low`、`high`、`parts` 与 `busy`；结果保存在数据目录的 `guide.json` | `algohone speed` |
 | `guide-done` | 无 | 记下引导已经走完或跳过，之后打开面板时不自动显示 | 无 |
