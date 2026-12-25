@@ -291,6 +291,11 @@ function Workbench(): ReactElement {
     setConnecting(null)
     setTab(next)
   }
+  /** Kept the same between renders, so that the rows of a long list are not drawn again. */
+  const selectProblem = useCallback((name: string): void => {
+    setProblemView(null)
+    setProblemName(name)
+  }, [])
   const openProblem = (name: string, view: ProblemView | null = null): void => {
     setProblemView(view)
     setProblemName(name)
@@ -332,7 +337,7 @@ function Workbench(): ReactElement {
         view={problemView}
         onView={setProblemView}
         startOpen={problemName !== null}
-        onSelect={openProblem}
+        onSelect={selectProblem}
         onImport={(file) => void importFile(file)}
         onConnect={connect}
         output={inlineLog ? logPanel : null}

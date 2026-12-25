@@ -140,16 +140,15 @@ export function ProblemsTab(props: {
   }
 
   const { profiles } = props.state.oj
-  const groupOf = (entry: ProblemEntry): ProblemFilter => FILTER_OF[nextStep(entry, profiles)]
-  const groups = problems.map(groupOf)
+  const groups = problems.map((entry) => FILTER_OF[nextStep(entry, profiles)])
   const words = query.trim().toLowerCase()
-  const shown = problems.filter((entry) => entry.name.toLowerCase().includes(words)
-    && (filter === 'all' || groupOf(entry) === filter))
-  const filters: readonly { readonly key: ProblemFilter; readonly label: string }[] = [
-    { key: 'all', label: `全部 ${problems.length}` },
-    { key: 'wip', label: `制作中 ${groups.filter((group) => group === 'wip').length}` },
-    { key: 'ready', label: `待发布 ${groups.filter((group) => group === 'ready').length}` },
-    { key: 'done', label: `已发布 ${groups.filter((group) => group === 'done').length}` },
+  const shown = problems.filter((entry, index) => entry.name.toLowerCase().includes(words)
+    && (filter === 'all' || groups[index] === filter))
+  const filters: readonly { readonly key: ProblemFilter; readonly label: string; readonly count: number }[] = [
+    { key: 'all', label: '全部', count: problems.length },
+    { key: 'wip', label: '制作中', count: groups.filter((group) => group === 'wip').length },
+    { key: 'ready', label: '待发布', count: groups.filter((group) => group === 'ready').length },
+    { key: 'done', label: '已发布', count: groups.filter((group) => group === 'done').length },
   ]
 
   return (
@@ -178,7 +177,7 @@ export function ProblemsTab(props: {
                 aria-pressed={entry.key === filter}
                 onClick={() => setFilter(entry.key)}
               >
-                {entry.label}
+                {entry.label}<span>{entry.count}</span>
               </button>
             ))}
             <Highlight />
