@@ -102,7 +102,9 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `HYDRO_PASSWORD`, `HYDRO_COOKIE` | Credentials for publishing to Hydro |
 | `HOJ_PASSWORD`, `HOJ_TOKEN` | Credentials for publishing to HOJ |
 | `SYNCOJ_TOKEN` | Access token for publishing to SyncOJ |
+| `SYNCOJ_PASSWORD` | Password of a SyncOJ administrator, only used by the panel to issue an access token |
 | `DOMJUDGE_PASSWORD`, `QDUOJ_PASSWORD`, `UOJ_PASSWORD` | Passwords for publishing to DOMjudge, QDUOJ, and UOJ |
+| `DOMJUDGE_COOKIE`, `QDUOJ_COOKIE`, `UOJ_COOKIE` | The same, with the cookie from a browser login |
 
 ## Data locations
 

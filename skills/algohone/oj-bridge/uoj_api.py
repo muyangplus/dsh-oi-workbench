@@ -37,9 +37,11 @@ class Uoj:
     ASSIGNS_ID = True
     CONTEST_TEXT = False
 
-    def __init__(self, base, user, password):
+    def __init__(self, base, user, password, cookie=""):
         self.http = Session(self.LABEL, base)
-        self.user, self.password = user, password
+        self.user, self.password, self.by_cookie = user, password, bool(cookie)
+        if cookie:
+            self.http.adopt(cookie)
         self.token = ""
 
     # ---------- 网页 ----------
@@ -64,6 +66,20 @@ class Uoj:
         return reply.text
 
     def login(self):
+        if not self.by_cookie:
+            self._sign_in()
+        text = self.page("/problems")
+        if "submit-new_problem" not in text:
+            raise OjError("UOJ 登录状态已失效，或者这个账号不是超级管理员，不能新建题目" if self.by_cookie
+                          else "账号 %s 不是超级管理员，不能新建题目" % self.user)
+        token = re.search(r"<input[^>]*name=\"_token\"[^>]*value=\"(\w+)\"", text)
+        if token:
+            self.token = token.group(1)
+        elif self.by_cookie:
+            raise OjError("UOJ 的题库页与预期不同，无法使用 Cookie 登录，请改用账号密码")
+        return "已登录，可以新建题目" if self.by_cookie else "已登录 %s，可以新建题目" % self.user
+
+    def _sign_in(self):
         text = self.page("/login")
         token = re.search(r"_token\s*:\s*[\"'](\w+)[\"']", text)
         salt = re.search(r"md5\([^,]*,\s*[\"']([^\"']*)[\"']\)", text)
@@ -76,9 +92,6 @@ class Uoj:
         if answer != "ok":
             reason = {"failed": "用户名或密码错误", "banned": "账号已被封停", "expired": "页面会话已过期，请重试"}
             raise OjError("UOJ 登录失败：%s" % reason.get(answer, "没有得到预期的回应"))
-        if "submit-new_problem" not in self.page("/problems"):
-            raise OjError("账号 %s 不是超级管理员，不能新建题目" % self.user)
-        return "已登录 %s，可以新建题目" % self.user
 
     # ---------- 题目 ----------
 

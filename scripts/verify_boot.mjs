@@ -182,12 +182,14 @@ await checkAsync('OJ credentials live in the DSH credential service', async () =
   const name = 'AHO_BOOT_CHECK'
   await act({ kind: 'oj-save', profile: { id: 'boot', kind: 'hydro', name: '', base: 'http://127.0.0.1:1', user: 'u', credentialEnv: name } })
   const { state } = await act({ kind: 'oj-credential-set', id: 'boot', value: 'boot-secret' })
-  assert(state.credentials[name].configured === true, 'credential not reported as configured')
+  assert(state.credentials.boot.configured === true, 'credential not reported as configured')
   assert(!JSON.stringify(state).includes('boot-secret'), 'state leaks the credential')
   assert((await ctx.get('credentials').resolve(name))?.value === 'boot-secret', 'credential did not reach the DSH service')
+  const signedIn = await act({ kind: 'oj-credential-set', id: 'boot', value: 'boot-cookie', token: true })
+  assert(signedIn.state.credentials.boot.signedIn === true && signedIn.state.credentials.boot.source !== 'memory', 'login did not reach the DSH service')
   const cleared = await act({ kind: 'oj-credential-clear', id: 'boot' })
-  assert(cleared.state.credentials[name].configured === false, 'credential not cleared')
-  return `source=${state.credentials[name].source}`
+  assert(cleared.state.credentials.boot.configured === false, 'credential not cleared')
+  return `source=${state.credentials.boot.source}`
 })
 
 await checkAsync('skill registry lists algohone', async () => {

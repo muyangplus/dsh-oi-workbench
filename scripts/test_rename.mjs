@@ -187,7 +187,8 @@ test('以前的检查结果搬到新目录后仍然有效，不必重新验题',
   const { home, env } = sandbox(t)
   const load = (name) => import(pathToFileURL(join(ROOT, 'lib/api', name)).href)
   const [{ verifiedState, publicationsOf }, { WorkbenchService }] = await Promise.all([load('flow.js'), load('service.js')])
-  const python = (script, ...args) => spawnSync('python3', [join(ROOT, 'skills/algohone', script), ...args], { encoding: 'utf8', env })
+  // 其他检查可能同时运行，不让机器正忙影响验题的结论。
+  const python = (script, ...args) => spawnSync('python3', [join(ROOT, 'skills/algohone', script), ...args], { encoding: 'utf8', env: { ...env, AHO_IGNORE_BUSY: '1' } })
   const dir = join(home, 'apple')
   cpSync(join(ROOT, 'skills/algohone/examples/demo'), dir, { recursive: true })
   const checked = python('generator/verify_solutions.py', dir)

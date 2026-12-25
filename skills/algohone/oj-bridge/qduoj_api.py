@@ -12,7 +12,7 @@ import zipfile
 from datetime import timezone
 from html.parser import HTMLParser
 
-from oj_session import OjError, Session
+from oj_session import EXPIRED, OjError, Session
 from remote_problem import Online, Side  # 同时把 generator/ 加入模块路径
 import markdown_html
 
@@ -58,10 +58,12 @@ class Qduoj:
     ASSIGNS_ID = False
     CONTEST_TEXT = True
 
-    def __init__(self, base, user, password):
+    def __init__(self, base, user, password, cookie=""):
         self.http = Session(self.LABEL, base)
         self.http.headers["Referer"] = self.http.base + "/"
-        self.user, self.password = user, password
+        self.user, self.password, self.by_cookie = user, password, bool(cookie)
+        if cookie:
+            self.http.adopt(cookie)
 
     def call(self, method, path, **options):
         headers = {"X-CSRFToken": self.http.cookie("csrftoken")}
@@ -76,22 +78,30 @@ class Qduoj:
         return data.get("data")
 
     def login(self):
-        self.call("GET", "/profile")  # 取得 CSRF Cookie
+        profile = self.call("GET", "/profile")  # 同时取得 CSRF Cookie
+        if not self.by_cookie:
+            self._sign_in()
+            profile = self.call("GET", "/profile")
+        elif not profile:
+            raise OjError("QDUOJ 登录失败：" + EXPIRED)
+        user = (profile or {}).get("user") or {}
+        name = user.get("username") or self.user
+        if user.get("admin_type") not in ("Admin", "Super Admin") or user.get("problem_permission") == "None":
+            raise OjError("账号 %s 不能管理题目，需要管理员账号，并且题目权限不是 None" % name)
+        return "已登录 %s，可以管理题目" % name
+
+    def _sign_in(self):
         try:
             self.call("POST", "/login", body={"username": self.user, "password": self.password})
         except OjError as err:
             text = str(err)
             if "tfa_required" in text:
-                raise OjError("QDUOJ 账号开启了两步验证，请换用没有开启的管理员账号") from None
+                raise OjError("QDUOJ 账号开启了两步验证，请改为填写网页登录后的 Cookie") from None
             if "Invalid username or password" in text:
                 raise OjError("QDUOJ 登录失败：用户名或密码错误") from None
             if "disabled" in text:
                 raise OjError("QDUOJ 登录失败：账号已被禁用") from None
             raise
-        user = (self.call("GET", "/profile") or {}).get("user") or {}
-        if user.get("admin_type") not in ("Admin", "Super Admin") or user.get("problem_permission") == "None":
-            raise OjError("账号 %s 不能管理题目，需要管理员账号，并且题目权限不是 None" % self.user)
-        return "已登录 %s，可以管理题目" % self.user
 
     @staticmethod
     def check(problem, files, pid):

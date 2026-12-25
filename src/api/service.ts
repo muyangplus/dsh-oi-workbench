@@ -74,6 +74,7 @@ import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
 import { listProblemFiles, readProblemFile } from './files.js'
+import { readLogin } from './login-text.js'
 import { renderStatement } from './statement.js'
 
 /** Package root, resolved from `lib/api/service.js`. */
@@ -143,12 +144,18 @@ const WRITABLE_CREDENTIAL = /^(?:HYDRO|HOJ|SYNCOJ|DOMJUDGE|QDUOJ|UOJ|AHO)_[A-Z0-
 const BRIDGES: Readonly<Record<OjKind, { readonly dir: string; readonly password: string; readonly token: string }>> = {
   hydro: { dir: 'hydro-bridge', password: 'HYDRO_PASSWORD', token: 'HYDRO_COOKIE' },
   hoj: { dir: 'hoj-bridge', password: 'HOJ_PASSWORD', token: 'HOJ_TOKEN' },
-  // SyncOJ only takes access tokens.
-  syncoj: { dir: 'syncoj-bridge', password: 'SYNCOJ_TOKEN', token: 'SYNCOJ_TOKEN' },
-  // These only take a user name and a password.
-  domjudge: { dir: 'oj-bridge', password: 'DOMJUDGE_PASSWORD', token: 'DOMJUDGE_PASSWORD' },
-  qduoj: { dir: 'oj-bridge', password: 'QDUOJ_PASSWORD', token: 'QDUOJ_PASSWORD' },
-  uoj: { dir: 'oj-bridge', password: 'UOJ_PASSWORD', token: 'UOJ_PASSWORD' },
+  // The password only serves to issue an access token.
+  syncoj: { dir: 'syncoj-bridge', password: 'SYNCOJ_PASSWORD', token: 'SYNCOJ_TOKEN' },
+  domjudge: { dir: 'oj-bridge', password: 'DOMJUDGE_PASSWORD', token: 'DOMJUDGE_COOKIE' },
+  qduoj: { dir: 'oj-bridge', password: 'QDUOJ_PASSWORD', token: 'QDUOJ_COOKIE' },
+  uoj: { dir: 'oj-bridge', password: 'UOJ_PASSWORD', token: 'UOJ_COOKIE' },
+}
+
+/** A credential handed to a script. */
+interface Secret {
+  readonly value: string
+  /** A cookie or token rather than a password. */
+  readonly token: boolean
 }
 
 /** Credential variables the publish scripts read; only the one in use is passed on. */
@@ -356,6 +363,8 @@ export class WorkbenchService {
   private readonly history: ProblemHistory
   private readonly scoreStore: ScoreStore
   private readonly credentials: CredentialStore
+  /** DOMjudge passwords by {@link tokenName}, in memory only: its sessions end too soon to keep one instead. */
+  private readonly passwords = new Map<string, string>()
   private job: PublishJob | null = null
   /** Settles when the publication in {@link job} has ended. */
   private jobDone: Promise<void> = Promise.resolve()
@@ -628,6 +637,7 @@ export class WorkbenchService {
       case 'oj-set-active': return configTurn(() => this.ojSetActive(action))
       case 'oj-test': return this.ojTest(action)
       case 'oj-login': return this.ojLogin(action)
+      case 'oj-sign-in': return this.ojSignIn(action)
       case 'oj-credential-set':
       case 'oj-credential-clear': return this.changeCredential(action)
       case 'publish': return this.publish(action)
@@ -1244,6 +1254,9 @@ export class WorkbenchService {
     const oj = await this.readOjConfig()
     const profiles = [...oj.profiles]
     const index = profiles.findIndex((entry) => entry.id === profile.id)
+    const before = profiles[index]
+    // A cookie or token belongs to one account on one server.
+    if (before !== undefined && tokenName(before) !== tokenName(profile)) await this.forgetLogin(before)
     if (index >= 0) profiles[index] = profile
     else profiles.push(profile)
     await this.writeOjConfig({ profiles, activeProfileId: oj.activeProfileId === '' ? profile.id : oj.activeProfileId })
@@ -1259,7 +1272,9 @@ export class WorkbenchService {
     const id = requireString(action.id, 'id')
     const oj = await this.readOjConfig()
     const profiles = oj.profiles.filter((entry) => entry.id !== id)
-    if (profiles.length === oj.profiles.length) throw new BadRequestError(`未找到 OJ 配置: ${id}`)
+    const removed = oj.profiles.find((entry) => entry.id === id)
+    if (removed === undefined) throw new BadRequestError(`未找到 OJ 配置: ${id}`)
+    await this.forgetLogin(removed)
     const activeProfileId = oj.activeProfileId === id ? (profiles[0]?.id ?? '') : oj.activeProfileId
     await this.writeOjConfig({ profiles, activeProfileId })
     return { ok: true, message: `已删除 OJ 配置：${id}`, state: await this.state() }
@@ -1308,22 +1323,45 @@ export class WorkbenchService {
     return { ok: command.ok, message: resultLine(command, `${profile.name || profile.id} 登录失败`), command }
   }
 
+  /** Sign in with a password and keep what the OJ hands out for it, so that the password itself is not stored. */
+  private async ojSignIn(action: Extract<WorkbenchAction, { kind: 'oj-sign-in' }>): Promise<ActionOutcome> {
+    const profile = await this.requireOjProfile(action.id)
+    profileUrl(profile)
+    if (profile.user === '') throw new BadRequestError('请先填写用户名')
+    const password = requireCredential(action.password, 'password')
+    const [login, command] = takeReport<{ readonly token: string }>(
+      await this.runPublisher(profile, ['--check-login', '--print-login'], { value: password, token: false }), 'login')
+    const failed = `${profile.name || profile.id} 登录失败`
+    if (!command.ok) return { ok: false, message: resultLine(command, failed), command }
+    if (profile.kind !== 'domjudge' && !login?.token) return { ok: false, message: `${failed}：没有取得登录状态`, command }
+    await this.forgetLogin(profile)
+    if (profile.kind === 'domjudge') this.passwords.set(tokenName(profile), password)
+    else await this.credentials.set(tokenName(profile), login!.token)
+    return { ok: true, message: resultLine(command, failed), command, state: await this.state() }
+  }
+
   /** Store or forget the credential of one OJ profile. */
   private async changeCredential(
     action: Extract<WorkbenchAction, { kind: 'oj-credential-set' | 'oj-credential-clear' }>,
   ): Promise<ActionOutcome> {
-    const { credentialEnv: name } = await this.requireOjProfile(action.id)
-    if (!WRITABLE_CREDENTIAL.test(name) && !isLegacyCredential(name)) {
-      throw new BadRequestError(`面板只能管理以 OJ 名（如 HYDRO_、QDUOJ_）或 AHO_ 开头的大写凭据名，当前是「${name}」；请修改凭据名，或自行设置该环境变量`)
-    }
-    if (action.kind === 'oj-credential-set') {
-      const value = requireString(action.value, 'value').trim()
-      if (/[\r\n]/.test(value)) throw new BadRequestError('凭据不能包含换行')
-      await this.credentials.set(name, value)
+    const profile = await this.requireOjProfile(action.id)
+    const name = profile.credentialEnv
+    if (action.kind === 'oj-credential-clear') {
+      await this.forgetLogin(profile)
+      if (isWritable(name)) await this.credentials.unset(name)
     } else {
-      await this.credentials.unset(name)
+      if (action.token === true) {
+        const login = findLogin(profile.kind, requireString(action.value, 'value'))
+        this.passwords.delete(tokenName(profile))
+        await this.credentials.set(tokenName(profile), login)
+      } else {
+        const value = requireCredential(action.value, 'value').trim()
+        requireWritable(name)
+        await this.credentials.set(name, value)
+        await this.forgetLogin(profile)
+      }
     }
-    return { ok: true, message: `${action.kind === 'oj-credential-set' ? '已保存' : '已清除'}凭据 ${name}`, state: await this.state() }
+    return { ok: true, message: `${action.kind === 'oj-credential-set' ? '已保存' : '已清除'} ${profile.name || profile.id} 的凭据`, state: await this.state() }
   }
 
   /**
@@ -1737,7 +1775,7 @@ export class WorkbenchService {
     name: PublishScript,
     profile: OjProfile,
     args: readonly string[],
-    secret: string,
+    secret: Secret,
   ): Promise<PublishJob> {
     let step = job.step
     const onStdout = stepListener((current, steps, message) => {
@@ -1758,7 +1796,7 @@ export class WorkbenchService {
   private async runPublisher(
     profile: OjProfile,
     args: readonly string[],
-    secret?: string,
+    secret?: Secret,
     options: Pick<RunOptions, 'timeoutMs' | 'onStdout'> = {},
     name: PublishScript | 'fetch_results.py' = 'publish_problem.py',
   ): Promise<CommandResult> {
@@ -1766,17 +1804,18 @@ export class WorkbenchService {
     const script = this.requireScript(join(this.skillsDir, bridge.dir, name))
     const env: NodeJS.ProcessEnv = Object.fromEntries(SCRIPT_CREDENTIALS.map((name) => [name, undefined]))
     if (secret !== undefined) {
-      env[profile.user !== '' ? bridge.password : bridge.token] = secret
+      env[secret.token ? bridge.token : bridge.password] = secret.value
     }
     const command = await this.runPython(script, [
       ...(isBasicOj(profile.kind) ? ['--oj', profile.kind] : []),
       '--base', profile.base,
-      ...(profile.user === '' || profile.kind === 'syncoj' ? [] : ['--user', profile.user]),
+      // SyncOJ tokens carry their own account.
+      ...(profile.user === '' || (profile.kind === 'syncoj' && secret?.token !== false) ? [] : ['--user', profile.user]),
       ...args,
     ], { ...options, env })
     if (secret === undefined) return command
     // An OJ error page may echo the request back.
-    const redact = (text: string): string => text.split(secret).join('***')
+    const redact = (text: string): string => text.split(secret.value).join('***')
     return { ...command, stdout: redact(command.stdout), stderr: redact(command.stderr) }
   }
 
@@ -2127,19 +2166,31 @@ export class WorkbenchService {
     return profile
   }
 
-  /** Resolve the credential of one OJ profile. */
-  private async requireSecret(profile: OjProfile): Promise<string> {
+  /** Resolve the credential of one OJ profile. What was entered in the panel goes before the environment. */
+  private async requireSecret(profile: OjProfile): Promise<Secret> {
+    const password = this.passwords.get(tokenName(profile))
+    if (password !== undefined) return { value: password, token: false }
+    const entered = await this.credentials.resolve(tokenName(profile))
+    if (entered !== undefined) return { value: entered, token: true }
     const name = profile.credentialEnv
-    if (name === '') throw new BadRequestError(`连接 ${profile.name || profile.id} 没有设置凭据名`)
-    const secret = await this.credentials.resolve(name)
-    if (secret === undefined) throw new BadRequestError(`凭据 ${name} 尚未设置，请在 OJ 页填写，或设置同名环境变量后重启`)
-    return secret
+    const value = name === '' ? undefined : await this.credentials.resolve(name)
+    if (value === undefined) throw new BadRequestError(`${profile.name || profile.id} 还没有登录，请在 OJ 页登录${name === '' ? '' : `，或设置环境变量 ${name} 后重启`}`)
+    return { value, token: profile.user === '' || profile.kind === 'syncoj' }
   }
 
-  /** Availability of every credential the profiles refer to. */
+  /** Drop what signing in from the panel left behind. */
+  private async forgetLogin(profile: OjProfile): Promise<void> {
+    this.passwords.delete(tokenName(profile))
+    await this.credentials.unset(tokenName(profile))
+  }
+
+  /** Whether each OJ profile has a credential. */
   private async describeCredentials(oj: OjConfig): Promise<Record<string, CredentialStatus>> {
-    const names = [...new Set(oj.profiles.map((profile) => profile.credentialEnv).filter((name) => name !== ''))]
-    return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await this.credentials.describe(name)] as const)))
+    return Object.fromEntries(await Promise.all(oj.profiles.map(async (profile) => {
+      const entered = this.passwords.has(tokenName(profile)) ? { configured: true, source: 'memory' } : await this.credentials.describe(tokenName(profile))
+      if (entered.configured) return [profile.id, { ...entered, signedIn: true }] as const
+      return [profile.id, profile.credentialEnv === '' ? { configured: false } : await this.credentials.describe(profile.credentialEnv)] as const
+    })))
   }
 
   // ── persistence ───────────────────────────────────────────────────────────
@@ -2390,9 +2441,40 @@ function normalizeOjProfile(value: unknown): OjProfile {
     kind,
     name: typeof value.name === 'string' ? value.name.trim() : '',
     base,
-    user: typeof value.user === 'string' && kind !== 'syncoj' ? value.user.trim() : '',
+    user: typeof value.user === 'string' ? value.user.trim() : '',
     credentialEnv,
   }
+}
+
+/** Name a cookie or token entered in the panel is stored under. It changes with the server and the account, so it is never sent to another one. */
+function tokenName({ id, kind, base, user }: OjProfile): string {
+  return `AHO_LOGIN_${createHash('sha256').update(JSON.stringify([id, kind, base, user])).digest('hex').slice(0, 24).toUpperCase()}`
+}
+
+function isWritable(name: string): boolean {
+  return WRITABLE_CREDENTIAL.test(name) || isLegacyCredential(name)
+}
+
+function requireWritable(name: string): void {
+  if (!isWritable(name)) {
+    throw new BadRequestError(`面板只能管理以 OJ 名（如 HYDRO_、QDUOJ_）或 AHO_ 开头的大写凭据名，当前是「${name}」；请修改凭据名，或自行设置该环境变量`)
+  }
+}
+
+/** The cookie or token in text pasted into the panel. */
+function findLogin(kind: OjKind, pasted: string): string {
+  try {
+    return readLogin(kind, pasted)
+  } catch (error) {
+    throw new BadRequestError((error as Error).message)
+  }
+}
+
+/** A password, cookie or token typed into the panel. */
+function requireCredential(value: unknown, field: string): string {
+  const text = requireString(value, field)
+  if (/[\r\n]/.test(text)) throw new BadRequestError('凭据不能包含换行')
+  return text
 }
 
 /**

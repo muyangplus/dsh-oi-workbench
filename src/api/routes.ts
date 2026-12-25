@@ -137,6 +137,7 @@ function parseAction(text: string): WorkbenchAction {
     'oj-set-active',
     'oj-test',
     'oj-login',
+    'oj-sign-in',
     'oj-credential-set',
     'oj-credential-clear',
     'publish',
