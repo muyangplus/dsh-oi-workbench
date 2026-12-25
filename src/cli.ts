@@ -207,7 +207,7 @@ async function speed(service: WorkbenchService, { asJson, share }: { readonly as
   } else if (asJson) console.log(JSON.stringify({ ok, message, ...(report === undefined ? {} : { speed: report }) }))
   else {
     if (report !== undefined) console.log(`内置标准环境：${report.standard}`)
-    for (const part of report?.parts ?? []) console.log(`  ${part.label}：${speedText(part.ratio)}`)
+    for (const part of report?.busy === null ? report.parts : []) console.log(`  ${part.label}：${speedText(part.ratio)}`)
     console.log(message)
   }
   if (!ok) process.exitCode = 1

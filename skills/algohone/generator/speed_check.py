@@ -174,12 +174,13 @@ def main():
     if args.share:
         print(result.get("share") or args.read)
         return
-    print("[%s] 与内置标准环境相比：%s" % ("warn" if result["busy"] else "ok", describe(result["ratio"])))
+    if result["busy"]:
+        print("[warn] 机器正忙，%s，结果不可靠，请关闭占用资源的程序后重新测速" % result["busy"])
+        return
+    print("[ok] 与内置标准环境相比：%s" % describe(result["ratio"]))
     print("内置标准环境：%s" % result["standard"])
     for part in result["parts"]:
         print("  %s：%s" % (part["label"], describe(part["ratio"])))
-    if result["busy"]:
-        print("机器正忙，%s，结果不可靠，请关闭占用资源的程序后重新测速" % result["busy"])
 
 
 if __name__ == "__main__":
