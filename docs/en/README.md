@@ -108,6 +108,8 @@ Before publishing to a production site for the first time, try it with a problem
 To report a problem or suggest a feature, [open an issue](https://github.com/muyangplus/algohone/issues/new/choose).
 For what to include and how to contribute changes, see [Feedback and contributing](contributing.md).
 
+If AlgoHone saves you time, a star is welcome.
+
 ## License
 
 This project is licensed under the [Apache License 2.0](../../LICENSE). For third-party components, see [NOTICE.md](../../NOTICE.md).
