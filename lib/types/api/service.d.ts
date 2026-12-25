@@ -1,5 +1,6 @@
 import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemFiles, ProblemFileText, ProblemStatement, PublishJob, SavedCheck, ScoreBook, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
 import { type CredentialStore } from './credentials.js';
+import { Inbox } from './inbox.js';
 import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
 export declare class BadRequestError extends Error {
@@ -60,6 +61,8 @@ export declare class WorkbenchService {
     readonly host: PanelHost;
     /** Self-update of this system; the host decides whether it runs in the background. */
     readonly updater: Updater;
+    /** Instructions from the panel to an agent. */
+    readonly inbox: Inbox;
     private readonly environments;
     private readonly history;
     private readonly scoreStore;
@@ -259,6 +262,8 @@ export declare class WorkbenchService {
     private changeEnvironment;
     /** Change whether test cases slightly over the time limit are judged again. */
     private saveRetest;
+    /** Send an instruction to an agent, take it back, or change whether the panel asks first. */
+    private instruct;
     /** Check for, install, or configure updates of this system. */
     private update;
     /**

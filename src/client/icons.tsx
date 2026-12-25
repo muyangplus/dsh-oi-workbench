@@ -238,6 +238,15 @@ export function HomeIcon(props: GlyphProps): ReactElement {
   )
 }
 
+/** Paper plane: send to an agent. */
+export function SendIcon(props: GlyphProps): ReactElement {
+  return (
+    <Glyph {...props}>
+      <path d="M14 2 7.2 8.8M14 2l-4.4 12-2.4-5.2L2 6.4 14 2Z" />
+    </Glyph>
+  )
+}
+
 /** Publish to an OJ. */
 export function UploadIcon(props: GlyphProps): ReactElement {
   return (

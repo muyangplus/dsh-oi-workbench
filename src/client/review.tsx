@@ -11,32 +11,11 @@ import type { ProblemEntry, ReviewItem, ReviewKey, ReviewMistake, ReviewState, W
 import { runAction } from './api.js'
 import { localTime, StaleNote } from './checks.js'
 import { adoptPrompt, reviewPrompt } from './flow.js'
-import { TerminalIcon } from './icons.js'
 import { Dot } from './layout.js'
+import { SendPrompt } from './send.js'
 
 const MISTAKE_LABELS: Readonly<Record<NonNullable<ReviewMistake['status']>, string>> = {
   killed: '已被卡住', alive: '仍能得满分', weak: '没有按预期的方式出错', unknown: '需要重新验题', missing: '没有代码',
-}
-
-/** Button that copies a request for an agent. */
-export function CopyPrompt(props: { readonly text: string; readonly label?: string; readonly primary?: boolean; readonly disabled?: boolean }): ReactElement {
-  const { text } = props
-  // The text that was copied, so that the button changes back once the request does.
-  const [copied, setCopied] = useState<{ readonly text: string; readonly ok: boolean } | null>(null)
-  const latest = copied?.text === text ? copied : null
-  const copy = async (): Promise<void> => {
-    // There is no clipboard when the panel is opened over plain HTTP from another machine.
-    const ok = await Promise.resolve(navigator.clipboard?.writeText(text).then(() => true)).catch(() => false) === true
-    setCopied({ text, ok })
-  }
-  return (
-    <>
-      <button type="button" className={props.primary === true ? 'aho-btn primary' : 'aho-btn'} title={text} disabled={props.disabled} onClick={() => void copy()}>
-        <TerminalIcon size={13} />{latest?.ok === true ? '已复制，粘贴给 agent' : props.label ?? '复制给 agent 的提示词'}
-      </button>
-      {latest?.ok === false ? <p className="aho-prompt" role="status">浏览器不允许自动复制，请手动复制：{text}</p> : null}
-    </>
-  )
 }
 
 export function ReviewSection(props: {
@@ -74,7 +53,7 @@ export function ReviewSection(props: {
   return (
     <section className="aho-section">
       <h3>题目审查<span className="aho-optional">可选</span></h3>
-      <p className="aho-hint">选择要审查的项，把提示词交给 agent。审查只给建议，不改动题目，也不影响发布。结果保存后刷新面板查看。</p>
+      <p className="aho-hint">选择要审查的项，发送给 agent，也可以复制提示词。审查只给建议，不改动题目，也不影响发布。结果保存后刷新面板查看。</p>
       {items.length === 0 ? null : (
         <div className="aho-review-items">
           {items.map((item) => (
@@ -87,8 +66,8 @@ export function ReviewSection(props: {
       )}
       {error === null ? null : <p className="aho-form-error">{error}</p>}
       <div className="aho-review-actions">
-        <CopyPrompt text={reviewPrompt(problem, chosen)} label={reviewed.length === 0 ? '复制审查提示词' : '复制重新审查的提示词'} disabled={chosen.length === 0} />
-        {adoptable.length === 0 ? null : <CopyPrompt text={adoptPrompt(problem, adoptable)} label="复制修改提示词" />}
+        <SendPrompt label={`审查 ${problem.name}`} about={problem.name} text={reviewPrompt(problem, chosen)} action={reviewed.length === 0 ? '让 agent 审查' : '让 agent 重新审查'} disabled={chosen.length === 0} />
+        {adoptable.length === 0 ? null : <SendPrompt label={`按审查意见修改 ${problem.name}`} about={problem.name} text={adoptPrompt(problem, adoptable)} action="让 agent 按意见修改" />}
       </div>
       {reviewed.length === 0 ? null : (
         <ul className="aho-verify">

@@ -11,6 +11,7 @@ import { missingFiles, nextStep, problemStatus, progressOf, STEP_LINKS } from '.
 import type { Step } from './flow.js'
 import { Dot, Ring } from './layout.js'
 import { presetOf } from './presets.js'
+import { InboxCard } from './send.js'
 import { contestStatus, splitName } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
 
@@ -129,6 +130,7 @@ export function OverviewTab(props: {
           </section>
         </div>
         <div className="aho-stack">
+          <InboxCard />
           {stageCounts.length === 0 ? null : (
             <section className="aho-card">
               <h2 className="aho-card-title">各阶段完成情况</h2>

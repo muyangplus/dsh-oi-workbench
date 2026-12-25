@@ -53,7 +53,31 @@ In the Problems (题目) tab, click New problem (新建题目), fill in the form
 - Search for topics by name, alias, or group, and choose with the arrow keys and Enter. Click a chosen topic to remove it. The list comes from the [template preset](presets.md) in use.
 - The panel creates `spec.json`, a statement template, an editorial template, and a skeleton of the model solution from the template preset in use. A template that has not been edited does not count as done, so the progress still shows it as missing.
 - For special judge and interactive problems, write `checker/checker.cpp` or `checker/interactor.cpp` yourself.
-- Create and copy prompt (新建并复制提示词) also copies a prompt for finishing the problem to the clipboard, including what you wrote under Ideas (想法).
+- Create and send to agent (新建并发送给 agent) also [sends an instruction](#send-instructions-to-an-agent) for writing the problem, including what you wrote under Ideas (想法).
+
+## Send instructions to an agent
+
+The panel can put instructions, such as completing files or reviewing a problem, into the agent conversation you already use. Replies and permission prompts stay in that conversation, and the panel only shows the status.
+
+1. Make the agent start receiving, as shown in the table below.
+2. Click Send to agent (发送给 agent) in the panel. A window shows the full instruction and who receives it. Confirm to send.
+3. The status goes from waiting (待取走) to in progress (进行中), then done (已完成) or not done (没有完成). The last two come with the result written by the agent.
+
+| Agent | How to start receiving | While waiting |
+|---|---|---|
+| DeepSeek Harness | Nothing to set up. Choose a conversation of the workbench directory when sending | The conversation is not affected |
+| OpenCode 2 | Nothing to set up if the [built-in panel](#opencode-built-in-panel) is installed. Instructions go to the open session | The conversation is not affected |
+| Claude Code | Say "开始接收算砚的指令" (start receiving AlgoHone instructions) once in the conversation. It runs a waiting command in the background | You can keep using the conversation |
+| Codex, Copilot CLI, OpenCode 1 | Say "开始接收算砚的指令" once in the conversation | The conversation is occupied. Press Esc to stop |
+| Cursor, Gemini CLI | Same as above, waiting at most 45 seconds at a time | The conversation is occupied and every wait uses quota, so send first and then ask it to fetch once |
+
+- The agent must be opened in the workbench directory, or in a directory above or below it, and must be [connected](installation.md).
+- You can also send when no agent is receiving, and the instruction waits to be fetched. You can withdraw it until then. After that, removing it only removes the record and does not stop the agent.
+- If no instruction arrives, the agent stops waiting after about one hour, or about four hours for Claude Code. Say the sentence again when you need it.
+- Tick "以后不再确认，直接发送" (send without asking from now on) to turn the confirmation off. Turn it on again under Instructions for agents (发给 agent 的指令) in the Overview tab.
+- If several agents are receiving, choose one in the confirmation window. With the confirmation off, DeepSeek Harness uses the most recent conversation, and otherwise the first agent to fetch the instruction gets it.
+- Instructions are kept on this computer in `~/.algohone/inbox/`, not in the problem directory, and are removed seven days after they are done.
+- If you cannot send, use Copy prompt (复制提示词) next to it and paste the text into the conversation.
 
 ## Problem details
 
@@ -74,7 +98,7 @@ The buttons next to the title are always available: [check the problem](checking
 
 | Next step | When it appears | What to do |
 |---|---|---|
-| Complete the files | The statement, model solution, data, or samples are missing | Copy the prompt for the agent, or write them yourself |
+| Complete the files | The statement, model solution, data, or samples are missing | [Send it to an agent](#send-instructions-to-an-agent), or write them yourself |
 | Verify | Never verified, failed, or changed since | Start verification directly |
 | Publish | Verified but not published | Do a dry run and confirm. The package is built automatically, so you do not need to build it first |
 | Update | Changed locally after publishing | Compare with the online problem, then confirm the update |

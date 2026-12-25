@@ -14,7 +14,7 @@
 | 标签页 | 展示 | 动作 |
 |---|---|---|
 | 总览 | 整体进度、各阶段完成情况、接下来要处理的题目、比赛、OJ 凭据与 agent 接入状态、工作台根目录与版本；`algohone` 技能未注册时给出提示 | 打开题目、构建整场 |
-| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的文件、下一步、各阶段状态与命令输出 | 查看文件与预览题面、检查、复制给 agent 的提示词、构建（Hydro、HOJ 与其他七种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
+| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的文件、下一步、各阶段状态与命令输出 | 查看文件与预览题面、检查、把指令发送给 agent 或复制提示词、构建（Hydro、HOJ 与其他七种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
 | OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、填写凭据、登录检查 |
 | 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、选择模板预设与封面文字、按条件选题、一键构建、一次发布还没有发布的题目、导出合并的题解、在 OJ 上创建比赛、赛后分析、多场分析 |
 | 模板 | 全部模板预设、每一项是否修改过、知识点与难度 | 使用、复制、重命名、删除预设，修改或恢复每一项；添加、改名、合并、停用知识点，调整难度等级 |
@@ -106,6 +106,11 @@
 数据保存在系统数据目录的 `scores/` 中，目录权限为 0700，文件为 0600，另有内容为 `*` 的 `.gitignore`。
 其中有姓名与用户名，因此只供面板使用，不提供对应的 MCP 工具，运行日志与提示信息也不写出姓名与用户名。
 
+### GET /algohone/api/inbox
+
+返回发送给 agent 的指令：`confirm`（发送前是否确认）、`listeners`（正在等待的 agent）、`items`（最近的在前，状态为 `waiting`、`running`、`done` 或 `failed`）。
+数据在系统数据目录的 `inbox/` 中，面板、MCP 服务与 `algohone inbox` 命令通过它交接。状态快照中的 `inbox` 内容相同。
+
 ### 3.7 POST /algohone/api/action
 
 请求体是一个动作对象，用 `kind` 判别：
@@ -125,6 +130,8 @@
 | `doctor` | 无 | 实际运行出题需要的程序，列出不能用的项与修复方法 | `python tools/doctor.py` |
 | `statement-save` | `dir`、`hide`、`misleading` | 选择题面显示哪些部分、样例解释是否误导向，写进 `spec.json` 的 `statement`，不改 `problem.md` | 无 |
 | `preset-use`、`preset-delete` | `id` | 切换正在使用的预设；删除自建的预设，用过它的比赛改为跟随正在使用的预设 | `algohone preset use/delete <预设>` |
+| `inbox-send` | `label`、`text`，可选 `about`、`to`、`direct` | 把指令放进队列等 agent 取走；`direct` 表示面板自己送进宿主的对话 | 无 |
+| `inbox-remove`、`inbox-confirm` | `id`；`confirm` | 撤回指令或移除记录；发送前是否确认 | 无 |
 | `preset-copy`、`preset-rename` | `id`、`name` | 复制或改名。内置预设只能复制 | `algohone preset copy/rename <预设> <名称>` |
 | `preset-save` | `id`、`item`、`value` | 修改一项，`value` 为 `null` 或空白时恢复默认。`item` 是 `rules`、`parts`、`cover`、`levels` 或文字模板 `code`、`editorial`、`statement`、`requirements`、`misleading`、`contest`。`rules` 中没有给出的字段保持不变。代码模板按预设的 C++ 标准检查能否编译，不通过也会保存。各项的用法见 `specs/user-content.md` §5 | `algohone template <模板> <文件 或 none>` |
 | `topic-save` | `preset`、`topic`（省略时新增）、`name`、`aliases`、`difficulty`、`included`、`retag` | 修改知识点。名称与别名对所有预设生效，难度与是否收录只对 `preset` 生效；改名后旧名成为别名。`retag` 是要一起改标签的题目目录 | 无 |

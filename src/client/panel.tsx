@@ -28,6 +28,7 @@ import { OverviewTab } from './overview.js'
 import { PresetsTab } from './presets.js'
 import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
+import { SendProvider } from './send.js'
 import { toMessage } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
 import { STYLES } from './styles.js'
@@ -378,48 +379,50 @@ function Workbench(): ReactElement {
   return (
     <section className="aho" data-aho-view="">
       <style>{STYLES}</style>
-      <div className="aho-shell">
-        <header className="aho-head">
-          <h1 className="aho-title">算砚 AlgoHone</h1>
-          <nav className="aho-tabs" aria-label="算砚导航">
-            {TABS.map((entry) => {
-              const badge = state === null ? undefined : tabBadge(entry.key, counts)
-              const Icon = entry.icon
-              return (
-                <button
-                  key={entry.key}
-                  type="button"
-                  className={entry.key === tab ? 'aho-tab is-active' : 'aho-tab'}
-                  title={entry.label}
-                  onClick={() => openTab(entry.key)}
-                  aria-current={entry.key === tab ? 'page' : undefined}
-                >
-                  <Icon size={16} /><span className="aho-tab-label">{entry.label}</span>
-                  {badge === undefined ? null : <span className="aho-tab-count">{badge}</span>}
-                  {entry.key === 'update' && state?.update?.available ? <span className="aho-tab-new">新</span> : null}
-                </button>
-              )
-            })}
-            <Highlight />
-          </nav>
-          <button type="button" className={loading ? 'aho-btn ghost aho-refresh is-loading' : 'aho-btn ghost aho-refresh'} title="刷新" aria-label="刷新" onClick={() => void refresh()} disabled={loading}>
-            <RefreshIcon size={16} /><span className="aho-tab-label">刷新</span>
-          </button>
-        </header>
-        <div className="aho-main">
-          {busy === null ? null : <span className="aho-activity" aria-hidden="true" />}
-          <div className="aho-body">
-            {loadError !== null ? (
-              <div className="aho-banner is-error is-top" role="alert">
-                <span>刷新失败：{loadError}</span>
-                <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
-              </div>
-            ) : null}
-            {body}
+      <SendProvider state={state} onFinished={refresh}>
+        <div className="aho-shell">
+          <header className="aho-head">
+            <h1 className="aho-title">算砚 AlgoHone</h1>
+            <nav className="aho-tabs" aria-label="算砚导航">
+              {TABS.map((entry) => {
+                const badge = state === null ? undefined : tabBadge(entry.key, counts)
+                const Icon = entry.icon
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    className={entry.key === tab ? 'aho-tab is-active' : 'aho-tab'}
+                    title={entry.label}
+                    onClick={() => openTab(entry.key)}
+                    aria-current={entry.key === tab ? 'page' : undefined}
+                  >
+                    <Icon size={16} /><span className="aho-tab-label">{entry.label}</span>
+                    {badge === undefined ? null : <span className="aho-tab-count">{badge}</span>}
+                    {entry.key === 'update' && state?.update?.available ? <span className="aho-tab-new">新</span> : null}
+                  </button>
+                )
+              })}
+              <Highlight />
+            </nav>
+            <button type="button" className={loading ? 'aho-btn ghost aho-refresh is-loading' : 'aho-btn ghost aho-refresh'} title="刷新" aria-label="刷新" onClick={() => void refresh()} disabled={loading}>
+              <RefreshIcon size={16} /><span className="aho-tab-label">刷新</span>
+            </button>
+          </header>
+          <div className="aho-main">
+            {busy === null ? null : <span className="aho-activity" aria-hidden="true" />}
+            <div className="aho-body">
+              {loadError !== null ? (
+                <div className="aho-banner is-error is-top" role="alert">
+                  <span>刷新失败：{loadError}</span>
+                  <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
+                </div>
+              ) : null}
+              {body}
+            </div>
+            {inlineLog ? null : logPanel}
           </div>
-          {inlineLog ? null : logPanel}
         </div>
-      </div>
+      </SendProvider>
     </section>
   )
 }

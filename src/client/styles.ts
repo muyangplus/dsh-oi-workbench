@@ -1635,6 +1635,69 @@ export const STYLES = `
   background: var(--aho-hover);
 }
 
+/* --- instructions for an agent --------------------------------------------- */
+.aho-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid var(--aho-border);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-overlay, var(--aho-base));
+  color: var(--aho-text);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
+}
+.aho-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aho-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+.aho-dialog h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.aho-dialog p {
+  overflow-wrap: anywhere;
+}
+.aho-instruction {
+  min-height: 60px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--aho-border);
+  border-radius: 9px;
+  background: var(--aho-subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aho-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:is(ul.aho-inbox, .aho-inbox > ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aho-inbox-item strong {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.aho-inbox-actions {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+.aho-inbox-summary {
+  margin-left: 16px;
+  color: var(--aho-text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 /* --- banners / placeholders ------------------------------------------------ */
 .aho-banner {
   display: flex;

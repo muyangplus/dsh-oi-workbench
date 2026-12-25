@@ -1110,7 +1110,7 @@ test('错误输入给出提示并以 2 退出', (t) => {
 })
 
 /** 不经 SDK 直接按 stdio 协议通信，确认服务端不依赖同一份 SDK 的宽容行为。 */
-function mcpClient(t, { cwd, env, args = [], roots }) {
+function mcpClient(t, { cwd, env, args = [], roots, name: clientName = 'test' }) {
   const child = spawn(process.execPath, [CLI, 'mcp', ...args], { cwd, env, stdio: ['pipe', 'pipe', 'inherit'] })
   t.after(() => child.kill())
   const pending = new Map()
@@ -1133,7 +1133,7 @@ function mcpClient(t, { cwd, env, args = [], roots }) {
       const reply = await send('initialize', {
         protocolVersion: '2025-06-18',
         capabilities: roots === undefined ? {} : { roots: {} },
-        clientInfo: { name: 'test', version: '0' },
+        clientInfo: { name: clientName, version: '0' },
       })
       write({ method: 'notifications/initialized' })
       return reply.result
@@ -1384,7 +1384,7 @@ test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   assert.equal(info.serverInfo.version, version)
   const { result } = await client.send('tools/list')
   assert.deepEqual(result.tools.map((tool) => tool.name).sort(), [
-    'algohone_build', 'algohone_check', 'algohone_contest_build', 'algohone_contest_pick', 'algohone_contest_save', 'algohone_contest_solutions', 'algohone_doctor', 'algohone_generate', 'algohone_import', 'algohone_judge',
+    'algohone_build', 'algohone_check', 'algohone_contest_build', 'algohone_contest_pick', 'algohone_contest_save', 'algohone_contest_solutions', 'algohone_doctor', 'algohone_generate', 'algohone_import', 'algohone_inbox', 'algohone_inbox_done', 'algohone_judge',
     'algohone_oj_test', 'algohone_preset', 'algohone_review', 'algohone_similar', 'algohone_status', 'algohone_stress', 'algohone_validate', 'algohone_verify',
   ])
   const status = JSON.parse((await client.call('algohone_status')).text)
@@ -1556,6 +1556,8 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   const [job] = JSON.parse((await hit('/algohone/api/verify', { headers: { cookie } })).text).value
   assert.deepEqual([job.problem, job.status, job.step, job.steps], ['tiny', 'ok', 2, 2])
   assert.deepEqual(job.report.solutions.map((entry) => entry.cases['2.in'].verdict), ['AC', 'WA'])
+  const group = await hit('/algohone/api/action', { ...post, body: JSON.stringify({ kind: 'topic-group-save', name: '构造技巧', color: 'sky' }) })
+  assert.equal(JSON.parse(group.text).value?.ok, true, group.text)
   const body = JSON.stringify({ kind: 'env-install', agent: 'cursor', scope: 'user' })
   const action = (headers) => hit('/algohone/api/action', { method: 'POST', headers: { cookie, ...headers }, body })
   assert.equal((await action({})).status, 403)
@@ -1566,6 +1568,111 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   const installed = JSON.parse((await action({ origin: url.origin, 'content-type': 'application/json' })).text).value
   assert.equal(installed.ok, true, installed.message)
   assert.equal(installed.state.environments.find((entry) => entry.agent === 'cursor' && entry.scope === 'user').mcp.state, 'current')
+})
+
+test('面板发送指令：排队、只被取走一次、报告结果与撤回', async (t) => {
+  const { home, env } = sandbox(t)
+  const root = workspace(home)
+  const data = join(home, 'data')
+  const { WorkbenchService } = await import('../lib/api/service.js')
+  const service = new WorkbenchService({ rootDir: root, homeDir: data, python: 'python3' })
+  const act = (action) => service.act(action)
+  const send = (extra = {}) => act({ kind: 'inbox-send', label: '检查 apple', text: '检查 $(touch x) 题目', about: 'apple', ...extra })
+  const latest = () => service.inbox.state().items[0]
+
+  assert.deepEqual((await service.state()).inbox, { confirm: true, listeners: [], items: [] }, '默认发送前确认')
+  assert.equal((await act({ kind: 'inbox-confirm', confirm: false })).inbox.confirm, false)
+  assert.equal((await act({ kind: 'inbox-confirm', confirm: true })).inbox.confirm, true)
+  for (const bad of [{ text: ' ' }, { text: 'x'.repeat(20_001) }, { label: '' }, { about: 1 }, { to: {} }]) await assert.rejects(send(bad), /指令/)
+  await assert.rejects(act({ kind: 'inbox-confirm', confirm: 'no' }), /布尔值/)
+
+  // 同一条指令只交给一个 agent；指定了接收者的，其他 agent 取不到。
+  const { id } = await send({ to: 'Codex' })
+  assert.equal(latest().status, 'waiting')
+  assert.equal(service.inbox.take('Claude Code'), undefined)
+  const other = new WorkbenchService({ rootDir: join(root, 'apple'), homeDir: data, python: 'python3' })
+  const taken = [service.inbox.take('Codex'), other.inbox.take('Codex')]
+  assert.equal(taken.filter((entry) => entry !== undefined).length, 1)
+  assert.ok(taken[0].text.startsWith('检查 $(touch x) 题目') && taken[0].text.includes(id))
+  assert.deepEqual([latest().status, latest().agent], ['running', 'Codex'])
+  const elsewhere = new WorkbenchService({ rootDir: join(home, 'other'), homeDir: data, python: 'python3' })
+  assert.deepEqual([elsewhere.inbox.state().items.length, elsewhere.inbox.finish(id, true, '')], [0, false], '其他工作台看不到，也不能改')
+  assert.ok(service.inbox.finish(id, false, '缺少标程'))
+  assert.deepEqual([latest().status, latest().summary], ['failed', '缺少标程'])
+  for (const name of ['../oj', 'x', '']) assert.equal(service.inbox.finish(name, true, ''), false)
+
+  // 撤回以后不会再被取走。
+  const second = await send()
+  assert.match((await act({ kind: 'inbox-remove', id: second.id })).message, /已撤回/)
+  assert.equal(service.inbox.take('Codex'), undefined)
+  assert.match((await act({ kind: 'inbox-remove', id })).message, /已移除/)
+  assert.match((await act({ kind: 'inbox-remove', id })).message, /不在了/)
+
+  // 直接送进对话的指令不再排队，只等结果。
+  const direct = await send({ to: 'DeepSeek Harness', direct: true })
+  assert.ok(direct.delivery.includes(direct.id))
+  assert.equal(latest().status, 'running')
+  assert.equal(service.inbox.take('DeepSeek Harness'), undefined)
+  if (process.platform !== 'win32') assert.equal(lstatSync(join(data, 'inbox', `${direct.id}.json`)).mode & 0o077, 0, '只有当前用户能读')
+
+  // 命令行：等待时面板能看到它，收到后结束；--json 供插件读取。
+  const cli = (...args) => {
+    const child = spawn(process.execPath, [CLI, 'inbox', ...args, '--root', root], { cwd: root, env: { ...env, AHO_HOME: data }, stdio: ['ignore', 'pipe', 'inherit'] })
+    t.after(() => child.kill())
+    let out = ''
+    child.stdout.on('data', (chunk) => { out += chunk })
+    return { child, done: new Promise((done) => child.on('close', (code) => done({ code, out }))) }
+  }
+  const until = async (check) => { for (let left = 100; left > 0 && !check(); left -= 1) await new Promise((done) => setTimeout(done, 100)); assert.ok(check()) }
+  const waiting = cli('wait', '--agent', 'OpenCode', '--json')
+  await until(() => service.inbox.state().listeners.includes('OpenCode'))
+  const third = await send()
+  assert.equal(JSON.parse((await waiting.done).out).id, third.id)
+  assert.deepEqual(service.inbox.state().listeners, [])
+  assert.equal((await cli('done', third.id, '--summary', '通过').done).code, 0)
+  assert.deepEqual([latest().status, latest().agent, latest().summary], ['done', 'OpenCode', '通过'])
+  assert.deepEqual(JSON.parse((await cli('wait', '--timeout', '0', '--json').done).out), { id: null })
+  if (process.platform !== 'win32') {
+    const stopped = cli('wait', '--agent', 'OpenCode')
+    await until(() => service.inbox.state().listeners.length === 1)
+    stopped.child.kill()
+    await stopped.done
+    assert.deepEqual(service.inbox.state().listeners, [], '停止等待后不再显示为正在接收')
+  }
+})
+
+test('MCP：接收面板的指令，Claude Code 改用后台命令等待', async (t) => {
+  const { home, env } = sandbox(t)
+  const root = workspace(home)
+  const data = join(home, "da'ta")
+  const { Inbox } = await import('../lib/api/inbox.js')
+  const inbox = new Inbox(data, root)
+  const open = async (name) => {
+    const client = mcpClient(t, { cwd: root, env: { ...env, AHO_HOME: data }, name })
+    await client.open()
+    return client
+  }
+  const [codex, claude] = await Promise.all([open('codex-mcp-client'), open('claude-code')])
+  assert.match((await codex.call('algohone_inbox', { wait: false })).text, /没有等待处理的指令/)
+  const waiting = codex.call('algohone_inbox')
+  for (let left = 100; left > 0 && inbox.state().listeners.length === 0; left -= 1) await new Promise((done) => setTimeout(done, 100))
+  assert.deepEqual(inbox.state().listeners, ['Codex'])
+  const { id } = inbox.send({ label: '检查', text: '检查 apple' })
+  const received = await waiting
+  assert.ok(received.text.startsWith('检查 apple') && received.text.includes('再次调用 algohone_inbox'), received.text)
+  assert.equal((await codex.call('algohone_inbox_done', { id, ok: true, summary: '通过' })).isError, false)
+  assert.equal(inbox.state().items[0].status, 'done')
+  assert.equal((await codex.call('algohone_inbox_done', { id: 'nope', ok: true, summary: '' })).isError, true)
+
+  // 命令要带上数据目录，后台命令不继承 MCP 配置中的环境变量。
+  const { text } = await claude.call('algohone_inbox')
+  assert.match(text, /run_in_background/)
+  const command = text.split('\n').find((line) => line.includes('inbox wait'))
+  if (process.platform === 'win32') return
+  const next = inbox.send({ label: '检查', text: '再检查一次' })
+  const result = spawnSync('sh', ['-c', command], { cwd: home, env, encoding: 'utf8' })
+  assert.ok(result.status === 0 && result.stdout.startsWith('再检查一次') && result.stdout.includes(next.id), result.stdout + result.stderr)
+  assert.equal(inbox.state().items[0].agent, 'Claude Code')
 })
 
 test('题面预览：渲染公式与图片，不可信内容只显示为文字', async (t) => {

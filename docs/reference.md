@@ -26,6 +26,8 @@
 | `algohone pick <条件>… [--repeat] [--save <比赛标题>] [--root <目录>] [--json]` | [按条件选题](contests.md#按条件选题)组卷，可以保存为比赛计划 |
 | `algohone similar <题目目录> [--json]` | 检查查重文字是否脱敏，列出查重网站，不联网，见[原题查重](checking.md#原题查重) |
 | `algohone review <题目目录> [--json]` | 查看上次的审查结果，见[题目审查](checking.md#题目审查) |
+| `algohone inbox wait [--agent <名称>] [--timeout <秒>] [--json]` | 等待[面板发送的指令](panel.md#把指令发送给-agent)，收到后输出并结束，默认最多等 110 分钟 |
+| `algohone inbox done <编号> [--summary <结果>] [--failed]` | 报告一条指令的结果 |
 | `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib、其他解法语言与 XeLaTeX，并给出修复方法 |
 | `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](presets.md#模板预设) |
 | `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`misleading`、`contest` |
@@ -81,10 +83,12 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `algohone_contest_save` | 新建或覆盖比赛计划 |
 | `algohone_contest_build` | 构建整场交付物 |
 | `algohone_contest_solutions` | 把整场各题的题解合并成一份 |
+| `algohone_inbox` | 接收[面板发送的指令](panel.md#把指令发送给-agent)，没有时等待 |
+| `algohone_inbox_done` | 报告一条指令的结果，显示在面板中 |
 | `algohone_oj_test` | 测试 OJ 地址是否可达，不发送凭据 |
 
 - `algohone_status`、`algohone_check`、`algohone_judge` 与 `algohone_build` 可以在对话中显示[交互卡片](panel.md#对话内卡片)，不支持卡片的客户端只收到文本结果。
-- DeepSeek Harness 中只有 `algohone_status`，其余操作使用面板或脚本。
+- DeepSeek Harness 中只有 `algohone_status` 与 `algohone_inbox_done`，其余操作使用面板或脚本。
 - 没有发布与更新线上题目的工具，这些操作需要在面板中确认，或由你明确要求 agent 执行脚本。
 - 根目录依次取自 `--root` 或 `AHO_ROOT`、agent 声明的项目目录、当前目录。
 
@@ -113,6 +117,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/analysis/` | 各比赛计划最近一次赛后分析的结果，不含选手信息 |
 | `~/.algohone/scores/` | [多场分析](contests.md#多场分析)用的每个人的成绩与用户名对照表，主动开启后才有，只有当前用户能读取 |
 | `~/.algohone/backups/` | 更新已发布的题目之前，备份的线上内容，不会自动清理 |
+| `~/.algohone/inbox/`、`inbox.json` | 从面板[发送给 agent 的指令](panel.md#把指令发送给-agent)与结果，只有当前用户能读取，完成七天后清理；发送前是否确认 |
 | `~/.algohone/update.json` | 更新设置 |
 | `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |
 | `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](presets.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |

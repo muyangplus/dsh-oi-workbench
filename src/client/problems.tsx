@@ -22,7 +22,8 @@ import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.
 import type { SplitItem } from './layout.js'
 import { presetOf } from './presets.js'
 import { PublishForm } from './publish.js'
-import { CopyPrompt, ReviewSection } from './review.js'
+import { ReviewSection } from './review.js'
+import { ProblemInbox, SendPrompt } from './send.js'
 import { splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SimilarSection } from './similar.js'
@@ -279,7 +280,7 @@ function viewNote(view: ProblemView, problem: ProblemEntry, profiles: readonly O
 /** Heading and explanation of the next step. */
 function stepText(step: Step, problem: ProblemEntry, profiles: readonly OjProfile[]): readonly [string, string] {
   const missing = missingFiles(problem).filter((label) => label !== '题解')
-  if (step === 'write') return [`下一步：补齐${missing.join('、')}`, '可以把提示词交给 agent，也可以自己编写。补齐后检查一次。']
+  if (step === 'write') return [`下一步：补齐${missing.join('、')}`, '可以交给 agent，也可以自己编写。补齐后检查一次。']
   if (step === 'verify') {
     if (problem.verified === 'failed') return ['下一步：处理没有通过的解法', '不符合预期的解法与原因列在「验题」中，修正后重新验题。']
     if (problem.verified === 'pending') return ['下一步：复测', '上次验题时机器正忙，有的测试点不能确定是否超时。空闲后重新验题，只会重跑这些测试点。']
@@ -353,7 +354,7 @@ function ProblemDetail(props: {
             <h3>{heading}</h3>
             <p>{explanation}{step !== 'write' && missingFiles(problem).includes('题解') ? '题解还没有写，不影响这一步。' : ''}</p>
           </div>
-          {step === 'write' || problem.verified === 'failed' && step === 'verify' ? <CopyPrompt text={agentPrompt(problem)} primary /> : null}
+          {step === 'write' || problem.verified === 'failed' && step === 'verify' ? <SendPrompt label={`继续制作 ${problem.name}`} about={problem.name} text={agentPrompt(problem)} primary /> : null}
           {step === 'verify' ? (
             <button type="button" className={problem.verified === 'failed' ? 'aho-btn' : 'aho-btn primary'} disabled={disabled} onClick={verify}>
               <PlayIcon size={13} />{verifying ? '正在验题' : problem.verified === 'none' ? '开始验题' : '重新验题'}
@@ -365,6 +366,7 @@ function ProblemDetail(props: {
             </button>
           ) : null}
         </section>
+        <ProblemInbox name={problem.name} />
 
         <StepBar problem={problem} profiles={profiles} git={props.git} view={view} stale={stale} onView={props.onView} />
 

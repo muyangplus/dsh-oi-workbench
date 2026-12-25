@@ -60,6 +60,8 @@ export declare function ListIcon(props: GlyphProps): ReactElement;
 export declare function BackIcon(props: GlyphProps): ReactElement;
 /** Overview. */
 export declare function HomeIcon(props: GlyphProps): ReactElement;
+/** Paper plane: send to an agent. */
+export declare function SendIcon(props: GlyphProps): ReactElement;
 /** Publish to an OJ. */
 export declare function UploadIcon(props: GlyphProps): ReactElement;
 /** Software update. */

@@ -29,7 +29,7 @@ export function HelpTab(props: { readonly state: WorkbenchState }): ReactElement
       <section className="aho-card">
         <h2 className="aho-card-title">推荐工作流</h2>
         <ol className="aho-steps">
-          <li><strong>编写</strong>：补齐题面、标程、样例与题解，可以复制提示词交给 agent</li>
+          <li><strong>编写</strong>：补齐题面、标程、样例与题解，可以发送给 agent，或复制提示词</li>
           <li><strong>数据</strong>：生成并校验测试数据，与暴力对拍</li>
           <li><strong>验题</strong>：运行全部解法，确认数据强度与时限</li>
           <li><strong>发布</strong>：先预演核对，再确认发布，会自动打包；其他 OJ 导出题目包后自己上传</li>
