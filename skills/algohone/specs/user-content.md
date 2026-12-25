@@ -27,7 +27,8 @@
 │   └── preset.json                # 计分、封面、难度等级与知识点范围中修改过的部分
 ├── presets/preset-<N>/            # 其他自建的预设，结构与 templates/ 相同
 ├── presets.json                   # 正在使用的预设
-├── topics.json                    # 知识点的名称、别名与自己添加的知识点
+├── topics.json                    # 知识点的名称、别名、归类与自己添加的知识点
+├── topic-groups.json              # 改过或自己添加的知识点大类与颜色
 └── reference/                     # 用户参考题（与内置 reference/ 同构）
     ├── level-1-basic/<id>/{problem.md,spec.json,data,sample,std,brute.cpp,generator/}
     └── ...
@@ -110,7 +111,7 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
 
 - 读取用 `python generator/presets.py [--preset <预设>] [--topics] [--json]` 或 `algohone_status`、`algohone_preset`，不要自行拼路径。
 - 修改在面板「模板」页或用 `algohone preset`、`algohone template` 进行。agent 只在用户要求时修改。
-- **知识点**：`topics.json` 保存用户对名称与别名的修改和自己添加的知识点，所有预设共用；难度、是否收录与难度等级属于某一套预设。
+- **知识点**：`topics.json` 保存用户对名称、别名与归类的修改和自己添加的知识点，`topic-groups.json` 保存大类的名称与颜色，所有预设共用；难度、是否收录与难度等级属于某一套预设。
   改名或合并后旧名成为别名，组卷两种写法都认得。题目的 `tags` 与 `difficulty` 不会自动改动。
 
 ### 代码模板

@@ -11,7 +11,8 @@ presets.py —— 读取模板预设：新内容按哪一套默认值与模板�
   - 内置预设在技能目录的 presets/<id>/，只读；
   - 用户的预设在数据目录：「我的预设」是 templates/，其余是 presets/<id>/。其中只有改过的项目，
     没有的项目沿用 preset.json 的 base 指向的内置预设；
-  - 数据目录的 presets.json 记录正在使用哪一套，topics.json 记录改过或新增的知识点。
+  - 数据目录的 presets.json 记录正在使用哪一套，topics.json 记录改过或新增的知识点，
+    topic-groups.json 记录改过或新增的大类。
 """
 import argparse
 import json
@@ -120,19 +121,44 @@ class Preset:
         return next((level["name"] for level in self.levels if level["min"] <= difficulty <= level["max"]), None)
 
 
+# 收留大类被删除的知识点，与 src/api/presets.ts 中的一致。
+FALLBACK_GROUP = "其他"
+
+
 def fold(name):
     """比较知识点名称时忽略大小写与空白。"""
     return re.sub(r"\s+", "", name).lower()
+
+
+def group_names():
+    """知识点大类：{标识: 现在的名称}，已合并用户的改名、新增与删除。"""
+    edits = {entry["id"]: entry for entry in read_json(os.path.join(home_dir(), "topic-groups.json"), list)
+             if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    names = {group["name"]: group["name"] for group in read_json(os.path.join(SKILL, "knowledge-base", "topic-groups.json"), list)}
+    for key, edit in edits.items():
+        if edit.get("deleted") is True and key != FALLBACK_GROUP:
+            names.pop(key, None)
+        elif isinstance(edit.get("name"), str) and edit["name"].strip():
+            names[key] = edit["name"]
+    return names
 
 
 def all_topics():
     """全部知识点，已合并用户的改名、别名与新增。名称成为其他知识点别名的，视为已并入。"""
     edits = {entry["id"]: entry for entry in read_json(os.path.join(home_dir(), "topics.json"), list)
              if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    names = group_names()
+
+    def group_of(edit, standard):
+        chosen = edit.get("group")
+        chosen = chosen if isinstance(chosen, str) else None
+        return names.get(chosen) or names.get(standard) or names.get(FALLBACK_GROUP, FALLBACK_GROUP)
+
     topics = []
     for builtin in read_json(os.path.join(SKILL, "knowledge-base", "topics.json"), list):
-        topics.append({**builtin, **edits.pop(builtin["name"], {}), "id": builtin["name"]})
-    topics += [{"aliases": [], "group": "自己添加", **entry} for entry in edits.values() if "name" in entry and "difficulty" in entry]
+        edit = edits.pop(builtin["name"], {})
+        topics.append({**builtin, **edit, "group": group_of(edit, builtin["group"]), "id": builtin["name"]})
+    topics += [{"aliases": [], **entry, "group": group_of(entry, "自己添加")} for entry in edits.values() if "name" in entry and "difficulty" in entry]
     aliases = {fold(alias) for topic in topics for alias in topic["aliases"]}
     return [topic for topic in topics if fold(topic["name"]) not in aliases]
 

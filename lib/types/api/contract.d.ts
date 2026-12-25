@@ -834,12 +834,92 @@ export interface Preset {
     /** From the easiest. */
     readonly levels: readonly DifficultyLevel[];
 }
+/** Colors a group of knowledge points can have, with the hue the panel draws them in; gray has none. */
+export declare const GROUP_COLORS: {
+    readonly red: {
+        readonly label: "红";
+        readonly hue: 25;
+    };
+    readonly coral: {
+        readonly label: "橙红";
+        readonly hue: 40;
+    };
+    readonly orange: {
+        readonly label: "橙";
+        readonly hue: 58;
+    };
+    readonly amber: {
+        readonly label: "琥珀";
+        readonly hue: 78;
+    };
+    readonly yellow: {
+        readonly label: "黄";
+        readonly hue: 100;
+    };
+    readonly lime: {
+        readonly label: "黄绿";
+        readonly hue: 125;
+    };
+    readonly green: {
+        readonly label: "绿";
+        readonly hue: 150;
+    };
+    readonly teal: {
+        readonly label: "蓝绿";
+        readonly hue: 175;
+    };
+    readonly cyan: {
+        readonly label: "青";
+        readonly hue: 200;
+    };
+    readonly sky: {
+        readonly label: "天蓝";
+        readonly hue: 225;
+    };
+    readonly blue: {
+        readonly label: "蓝";
+        readonly hue: 255;
+    };
+    readonly indigo: {
+        readonly label: "靛蓝";
+        readonly hue: 280;
+    };
+    readonly violet: {
+        readonly label: "紫";
+        readonly hue: 300;
+    };
+    readonly magenta: {
+        readonly label: "洋红";
+        readonly hue: 325;
+    };
+    readonly rose: {
+        readonly label: "玫红";
+        readonly hue: 355;
+    };
+    readonly gray: {
+        readonly label: "灰";
+        readonly hue: null;
+    };
+};
+export type GroupColor = keyof typeof GROUP_COLORS;
+/** A group of knowledge points, shared by all presets. */
+export interface TopicGroup {
+    /** Stays the same when it is renamed. */
+    readonly id: string;
+    readonly name: string;
+    readonly color: GroupColor;
+    /** Added by the user. */
+    readonly custom: boolean;
+    /** Takes the topics of deleted groups, so it cannot be deleted itself. */
+    readonly fallback: boolean;
+}
 /** A knowledge point as one preset sees it. */
 export interface Topic {
     /** Stays the same when it is renamed. */
     readonly id: string;
     readonly name: string;
     readonly aliases: readonly string[];
+    /** Name of its {@link TopicGroup}. */
     readonly group: string;
     readonly difficulty: number;
     /** Whether new problems of this preset may use it. */
@@ -851,6 +931,7 @@ export interface Topic {
 export interface PresetDetail extends Preset {
     readonly texts: Readonly<Record<TemplateKind, UserTemplate>>;
     readonly topics: readonly Topic[];
+    readonly groups: readonly TopicGroup[];
 }
 /** Full snapshot the panel renders. */
 export interface WorkbenchState {
@@ -1101,7 +1182,7 @@ export type WorkbenchAction = {
     readonly item: PresetItem;
     readonly value: string | PresetRules | PresetParts | PresetCover | readonly DifficultyLevel[] | null;
 }
-/** Add a topic, or change one. Names and aliases apply to all presets, the rest to this one. */
+/** Add a topic, or change one. Names, aliases and groups apply to all presets, the rest to this one. */
  | {
     readonly kind: 'topic-save';
     readonly preset: string;
@@ -1111,6 +1192,8 @@ export type WorkbenchAction = {
     readonly aliases: readonly string[];
     readonly difficulty: number;
     readonly included?: boolean;
+    /** Id of its group; omitted to keep it. */
+    readonly group?: string;
     /** Problems whose tags are changed to the new name. */
     readonly retag?: readonly string[];
 }
@@ -1130,6 +1213,22 @@ export type WorkbenchAction = {
 } | {
     readonly kind: 'topic-delete';
     readonly topic: string;
+}
+/** Add a group of topics, or change one; `group` is the id of the one to change. */
+ | {
+    readonly kind: 'topic-group-save';
+    readonly group?: string;
+    readonly name: string;
+    readonly color: GroupColor;
+}
+/** Remove a group. Its topics return to the group they had before the user chose one, or go to the fallback group. */
+ | {
+    readonly kind: 'topic-group-delete';
+    readonly group: string;
+}
+/** Restore the built-in groups, their colors and which topic is in which. */
+ | {
+    readonly kind: 'topic-group-reset';
 } | {
     readonly kind: 'open';
     readonly dir: string;

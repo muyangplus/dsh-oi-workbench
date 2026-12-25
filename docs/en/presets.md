@@ -58,10 +58,13 @@ algohone template code none                   # restore the default
 
 ## Topics and difficulty
 
-Open Topics and difficulty (知识点与难度) of a preset in the Templates (模板) tab to add, rename, merge, or disable topics, give them aliases, and adjust their difficulty.
+Open Topics and difficulty (知识点与难度) of a preset in the Templates (模板) tab to add, rename, merge, or disable topics, give them aliases, move them between groups, and adjust their difficulty.
 
-- Names and aliases are shared by all presets. After a rename or merge, the old name becomes an alias, so picking problems by either name works.
+- Names, aliases, and groups are shared by all presets. After a rename or merge, the old name becomes an alias, so picking problems by either name works.
 - Difficulty, whether a topic can be used for new problems, and the names and ranges of difficulty levels are separate for each preset.
 - When you rename or merge a topic, the problems that use it are listed, and the ones you tick have their tags changed too. If a published problem's tags change, you are reminded to update the judge.
+- The group of a topic decides the color of its tag in the problem list. You can add, rename, recolor, and delete groups, and choose the group of a topic when you edit it.
+- Deleting a group keeps its topics. They return to the group they had before you moved them, or go to Other (其他) if that group is deleted too.
+- Restore defaults (恢复默认) deletes the groups you added and restores the names, colors, and topics of the built-in ones. Topics you added are kept.
 - A disabled topic cannot be used for new problems. Tags of existing problems stay the same, and you can still pick problems by it.
 - The difficulty of a problem is always the number from 1 to 10 in `spec.json`, and adjusting a topic's difficulty does not change it. A level is only a name for a range of numbers, so picking problems uses the new range as soon as you change it.

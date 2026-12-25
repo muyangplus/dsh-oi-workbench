@@ -692,6 +692,19 @@ test('批量发布：连续三道失败后不再继续', async (t) => {
   assert.deepEqual(items.map((item) => item.status), ['failed', 'failed', 'failed', 'skipped'])
 })
 
+test('批量发布：题目自身的问题不影响核对其余题目', async (t) => {
+  const { home, service, connect } = workbench(t)
+  await connect({ kind: 'hydro', base: 'http://127.0.0.1:9' })
+  const dirs = ['a', 'b', 'c', 'd']
+  for (const name of dirs) cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+  for (const name of dirs.slice(0, 3)) rmSync(join(home, 'ws', name, 'data/3.in'))
+  await service.act({ kind: 'batch-publish-plan', profileId: 'oj', dirs })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  const { status, items } = service.batch.job
+  assert.deepEqual([status, ...items.map((item) => item.status)], ['done', 'failed', 'failed', 'failed', 'ok'], JSON.stringify(items))
+  assert.ok(items.every((item) => !('local' in item)))
+})
+
 test('HOJ：核对线上题目，更新时保留语言、代码模板与可见性', async (t) => {
   const { home, service, connect, publish } = workbench(t)
   const oj = await hoj(t)

@@ -617,7 +617,10 @@ export class WorkbenchService {
       case 'topic-save':
       case 'topic-merge':
       case 'topics-include':
-      case 'topic-delete': return this.changePresets(action)
+      case 'topic-delete':
+      case 'topic-group-save':
+      case 'topic-group-delete':
+      case 'topic-group-reset': return this.changePresets(action)
       case 'open': return this.open(action)
       case 'import': return this.importPackage(resolve(this.rootDir, requireString(action.file, 'file').trim()))
       case 'oj-save': return configTurn(() => this.ojSave(action))
@@ -886,16 +889,17 @@ export class WorkbenchService {
       const published = known.get(name)
       if (published === undefined) {
         const result = await this.publish({ kind: 'publish', dir, profileId: profile.id, hidden: true, dryRun: true })
-        if (!result.ok) return { status: 'failed', message: failureText(result.command, result.message) }
+        // A dry run does not contact the OJ.
+        if (!result.ok) return { status: 'failed', message: failureText(result.command, result.message), local: true }
         const spec = await readJsonFile(join(dir, 'spec.json'))
         const pid = profile.kind === 'uoj' || !isRecord(spec) || !['string', 'number'].includes(typeof spec.pid) ? '' : String(spec.pid).trim()
         const other = pid === '' ? undefined : taken.get(pid)
-        if (other !== undefined) return { status: 'failed', message: `编号 ${pid} 与 ${other} 相同，请先改 spec.json` }
+        if (other !== undefined) return { status: 'failed', message: `编号 ${pid} 与 ${other} 相同，请先改 spec.json`, local: true }
         if (pid !== '') taken.set(pid, name)
         return { status: 'ok', message: pid === '' ? '新建，编号由 OJ 分配' : `新建，编号 ${pid}`, plan: { change: 'create', pid } }
       }
       const { ok, message, command, comparison } = await this.ojCompare({ kind: 'oj-compare', dir, profileId: profile.id, pid: published.pid })
-      if (!ok || comparison === undefined) return { status: 'failed', message: failureText(command, message) }
+      if (!ok || comparison === undefined) return { status: 'failed', message: failureText(command, message), local: command?.argv.some((arg) => arg.endsWith('check_problem.py')) === true }
       const { pid, same, fingerprint, changes, extras, extrasRemoved } = comparison
       if (same) return { status: 'skipped', message: `线上 ${pid} 与本地一致`, plan: { change: 'same', pid } }
       const warned = [...comparison.warnings, ...(extras.length === 0 ? [] : [`线上多出 ${extras.length} 个测试数据文件，更新时${extrasRemoved ? '会一并删除' : '保留'}`])]
@@ -1106,6 +1110,18 @@ export class WorkbenchService {
       case 'topic-delete': {
         const topic = asBadRequest(() => this.presets.deleteTopic(action.topic))
         return done(`已删除知识点：${topic.name}，题目中的标签不变`, topic.id)
+      }
+      case 'topic-group-save': {
+        const group = asBadRequest(() => this.presets.saveGroup(action))
+        return done(`已保存大类：${group.name}`, group.id)
+      }
+      case 'topic-group-delete': {
+        const group = asBadRequest(() => this.presets.deleteGroup(action.group))
+        return done(`已删除大类：${group.name}，其中的知识点还在`, group.id)
+      }
+      case 'topic-group-reset': {
+        asBadRequest(() => this.presets.resetGroups())
+        return done('已恢复默认的大类、颜色与归类', '')
       }
     }
   }

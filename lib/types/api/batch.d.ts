@@ -4,6 +4,8 @@ export interface BatchResult {
     readonly status: 'ok' | 'warn' | 'failed' | 'skipped';
     readonly message: string;
     readonly plan?: BatchPlan;
+    /** The failure is about this problem alone, so it says nothing about the next one. */
+    readonly local?: boolean;
 }
 /** The running or most recent batch of this workbench. */
 export declare class BatchRunner {

@@ -872,12 +872,34 @@ export interface Preset {
   readonly levels: readonly DifficultyLevel[]
 }
 
+/** Colors a group of knowledge points can have, with the hue the panel draws them in; gray has none. */
+export const GROUP_COLORS = {
+  red: { label: '红', hue: 25 }, coral: { label: '橙红', hue: 40 }, orange: { label: '橙', hue: 58 }, amber: { label: '琥珀', hue: 78 },
+  yellow: { label: '黄', hue: 100 }, lime: { label: '黄绿', hue: 125 }, green: { label: '绿', hue: 150 }, teal: { label: '蓝绿', hue: 175 },
+  cyan: { label: '青', hue: 200 }, sky: { label: '天蓝', hue: 225 }, blue: { label: '蓝', hue: 255 }, indigo: { label: '靛蓝', hue: 280 },
+  violet: { label: '紫', hue: 300 }, magenta: { label: '洋红', hue: 325 }, rose: { label: '玫红', hue: 355 }, gray: { label: '灰', hue: null },
+} as const
+export type GroupColor = keyof typeof GROUP_COLORS
+
+/** A group of knowledge points, shared by all presets. */
+export interface TopicGroup {
+  /** Stays the same when it is renamed. */
+  readonly id: string
+  readonly name: string
+  readonly color: GroupColor
+  /** Added by the user. */
+  readonly custom: boolean
+  /** Takes the topics of deleted groups, so it cannot be deleted itself. */
+  readonly fallback: boolean
+}
+
 /** A knowledge point as one preset sees it. */
 export interface Topic {
   /** Stays the same when it is renamed. */
   readonly id: string
   readonly name: string
   readonly aliases: readonly string[]
+  /** Name of its {@link TopicGroup}. */
   readonly group: string
   readonly difficulty: number
   /** Whether new problems of this preset may use it. */
@@ -890,6 +912,7 @@ export interface Topic {
 export interface PresetDetail extends Preset {
   readonly texts: Readonly<Record<TemplateKind, UserTemplate>>
   readonly topics: readonly Topic[]
+  readonly groups: readonly TopicGroup[]
 }
 
 /** Full snapshot the panel renders. */
@@ -1075,7 +1098,7 @@ export type WorkbenchAction =
     readonly item: PresetItem
     readonly value: string | PresetRules | PresetParts | PresetCover | readonly DifficultyLevel[] | null
   }
-  /** Add a topic, or change one. Names and aliases apply to all presets, the rest to this one. */
+  /** Add a topic, or change one. Names, aliases and groups apply to all presets, the rest to this one. */
   | {
     readonly kind: 'topic-save'
     readonly preset: string
@@ -1085,6 +1108,8 @@ export type WorkbenchAction =
     readonly aliases: readonly string[]
     readonly difficulty: number
     readonly included?: boolean
+    /** Id of its group; omitted to keep it. */
+    readonly group?: string
     /** Problems whose tags are changed to the new name. */
     readonly retag?: readonly string[]
   }
@@ -1093,6 +1118,12 @@ export type WorkbenchAction =
   /** Remove a topic the user added; the tags of problems stay. */
   | { readonly kind: 'topics-include'; readonly preset: string; readonly topics: readonly string[]; readonly included: boolean }
   | { readonly kind: 'topic-delete'; readonly topic: string }
+  /** Add a group of topics, or change one; `group` is the id of the one to change. */
+  | { readonly kind: 'topic-group-save'; readonly group?: string; readonly name: string; readonly color: GroupColor }
+  /** Remove a group. Its topics return to the group they had before the user chose one, or go to the fallback group. */
+  | { readonly kind: 'topic-group-delete'; readonly group: string }
+  /** Restore the built-in groups, their colors and which topic is in which. */
+  | { readonly kind: 'topic-group-reset' }
   | { readonly kind: 'open'; readonly dir: string }
   /** Turn a Hydro, HOJ or Polygon package into problem directories. The panel uploads the file to `POST /import` instead. */
   | { readonly kind: 'import'; /** Zip on this machine, absolute or relative to the root. */ readonly file: string }

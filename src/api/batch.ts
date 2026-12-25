@@ -19,6 +19,8 @@ export interface BatchResult {
   readonly status: 'ok' | 'warn' | 'failed' | 'skipped'
   readonly message: string
   readonly plan?: BatchPlan
+  /** The failure is about this problem alone, so it says nothing about the next one. */
+  readonly local?: boolean
 }
 
 /** The running or most recent batch of this workbench. */
@@ -81,10 +83,10 @@ export class BatchRunner {
     for (const { name } of this.current!.items) {
       if (this.stopper.signal.aborted) return undefined
       this.item(name, { status: 'running' })
-      const result = await run(name).catch((error: unknown): BatchResult => ({ status: 'failed', message: error instanceof Error ? error.message : String(error) }))
+      const { local = false, ...result } = await run(name).catch((error: unknown): BatchResult => ({ status: 'failed', message: error instanceof Error ? error.message : String(error) }))
       this.item(name, result)
       this.update({ done: this.current!.done + 1 })
-      failures = result.status === 'failed' ? failures + 1 : 0
+      if (!local) failures = result.status === 'failed' ? failures + 1 : 0
       if (giveUp && failures === MAX_FAILURES_IN_A_ROW) return `连续 ${failures} 道失败，其余的没有继续`
     }
     return undefined

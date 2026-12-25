@@ -377,9 +377,12 @@ function jobText(job: BatchJob): string {
     return `${job.title}${at === undefined ? '' : `：${job.step === undefined ? '' : `正在${BATCH_STEPS[job.step]} `}${itemTitle(job, at.name)}`}`
   }
   const count = (status: BatchItem['status']): number => job.items.filter((item) => item.status === status).length
+  const planned = job.op === 'publish-plan'
+  const unplanned = planned ? job.items.filter((item) => item.status === 'skipped' && item.plan === undefined).length : 0
   const parts = ([['ok', '道完成'], ['failed', '道没有通过'], ['warn', '道要留意'], ['skipped', '道没有做完']] as const)
-    .map(([status, label]) => [count(status), job.op === 'publish-plan' ? { ok: '道可以发布', failed: '道有问题', warn: '', skipped: '道不用更新' }[status] : job.op !== 'check' && status === 'failed' ? '道失败' : label] as const)
+    .map(([status, label]) => [count(status) - (status === 'skipped' ? unplanned : 0), planned ? { ok: '道可以发布', failed: '道有问题', warn: '', skipped: '道不用更新' }[status] : job.op !== 'check' && status === 'failed' ? '道失败' : label] as const)
     .filter(([number]) => number > 0).map(([number, label]) => `${number} ${job.op === 'contest-build' ? label.replace('道', '场') : label}`)
+  if (unplanned > 0) parts.push(`${unplanned} 道没有核对`)
   return `${job.title}${job.status === 'stopped' ? '，已停止' : ''}：${[job.message, parts.join('，')].filter((text) => text !== '').join('。')}`
 }
 
@@ -461,7 +464,7 @@ function PublishPlan({ job, state, disabled, run }: JobProps): ReactElement {
     </li>
   )
   const plain = (text?: string) => (item: BatchItem): ReactElement => (
-    <li key={item.name}><Dot tone={item.status === 'skipped' ? 'ok' : 'warn'} /><strong title={item.name}>{splitName(item.name).title}</strong><span className="aho-hint">{text ?? item.message}</span></li>
+    <li key={item.name}><Dot tone={item.plan?.change === 'same' ? 'ok' : 'warn'} /><strong title={item.name}>{splitName(item.name).title}</strong><span className="aho-hint">{text ?? item.message}</span></li>
   )
   const publish = (): void => {
     void run('batch', '批量发布', {
@@ -476,7 +479,8 @@ function PublishPlan({ job, state, disabled, run }: JobProps): ReactElement {
       <Rows title={`会覆盖线上 ${update.length} 道`} items={update} row={row}><p className="aho-hint">默认不勾选。覆盖前会备份线上内容，编号、可见性与提交记录不变。</p></Rows>
       <Rows title={`没有通过验题 ${held.length} 道`} items={held} row={plain('还没有验题，或结果没有通过、已过期')} />
       {held.length === 0 && !untested ? null : <label className="aho-check"><input type="checkbox" checked={untested} disabled={disabled} onChange={(event) => setUntested(event.target.checked)} />没有通过验题的也列入发布</label>}
-      <Rows title="不能发布" items={job.items.filter((item) => item.status === 'failed' || item.plan === undefined)} row={plain()} />
+      <Rows title="不能发布" items={job.items.filter((item) => item.status === 'failed')} row={plain()} />
+      <Rows title="没有核对" items={job.items.filter((item) => item.status === 'skipped' && item.plan === undefined)} row={plain('核对提前结束，请重新核对')} />
       <Rows title="与线上一致，不用更新" items={of('same')} row={plain()} />
       {create.length + update.length === 0 ? null : (
         <div className="aho-form-actions">
@@ -505,7 +509,7 @@ export function BatchJobBar(props: JobProps): ReactElement {
   const open = choice?.of === of ? choice.open : wanted
   return (
     <Dock label="批量操作的进度" onClose={() => setChoice({ of, open: false })} {...(open ? { popover: <><h3>{job.title}</h3><BatchDetail {...props} /></> } : {})}>
-      {isActive(job) ? <span className="aho-spinner" /> : <Dot tone={wanted && job.op !== 'publish-plan' ? 'warn' : 'ok'} />}
+      {isActive(job) ? <span className="aho-spinner" /> : <Dot tone={job.status === 'failed' || wanted && job.op !== 'publish-plan' ? 'warn' : 'ok'} />}
       <strong aria-live="polite" title={jobText(job)}>{jobText(job)}</strong>
       {isActive(job) ? <span className="aho-progress"><span className="aho-progress-bar"><span style={{ width: `${(job.done / job.total) * 100}%` }} /></span>{job.done}/{job.total}</span> : null}
       <button type="button" className="aho-btn" aria-expanded={open} onClick={() => setChoice({ of, open: !open })}>{open ? '收起' : '查看'}</button>

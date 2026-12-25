@@ -8,8 +8,8 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ContestRule, DifficultyLevel, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, StatementPartKey, TemplateKind, Topic, UserTemplate } from './contract.js'
-import { CPP_STANDARDS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, RELAXED_LANGUAGES, STATEMENT_PARTS, TEMPLATE_LABELS } from './contract.js'
+import type { ContestRule, DifficultyLevel, GroupColor, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, StatementPartKey, TemplateKind, Topic, TopicGroup, UserTemplate } from './contract.js'
+import { CPP_STANDARDS, GROUP_COLORS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, RELAXED_LANGUAGES, STATEMENT_PARTS, TEMPLATE_LABELS } from './contract.js'
 import { foldTopic, MAX_DIFFICULTY } from './pick.js'
 
 /** Read-only presets, in display order. */
@@ -63,10 +63,25 @@ interface TopicEdit {
   readonly aliases: readonly string[]
   /** Only for the user's own topics. */
   readonly difficulty?: number
+  /** Id of the group, when the user chose one. */
+  readonly group?: string
 }
+
+/** One line of the user's `topic-groups.json`: a change of a built-in group, or a group of their own. */
+interface GroupEdit {
+  readonly id: string
+  readonly name?: string
+  readonly color?: GroupColor
+  readonly deleted?: true
+}
+
+/** Group that takes the topics of deleted groups, and the one of new topics without a choice. */
+const FALLBACK_GROUP = '其他'
+const OWN_GROUP = '自己添加'
 
 const isRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isDifficulty = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= MAX_DIFFICULTY
+const isColor = (value: unknown): value is GroupColor => typeof value === 'string' && Object.hasOwn(GROUP_COLORS, value)
 const isBuiltin = (id: string): id is BuiltinId => (BUILTIN as readonly string[]).includes(id)
 
 function readText(path: string): string {
@@ -271,7 +286,7 @@ export class PresetStore {
       const inherited = kind === 'code' ? '' : builtin.text
       return { path: text !== '' || inherited === '' ? own : builtin.path, text: text === '' ? inherited : text, example: builtin.text }
     }
-    return { ...preset, texts: Object.fromEntries(TEMPLATE_KINDS.map((kind) => [kind, read(kind)])) as Record<TemplateKind, UserTemplate>, topics: this.topics(id) }
+    return { ...preset, texts: Object.fromEntries(TEMPLATE_KINDS.map((kind) => [kind, read(kind)])) as Record<TemplateKind, UserTemplate>, topics: this.topics(id), groups: this.groups() }
   }
 
   /** Every topic, with the difficulty and the selection of one preset. */
@@ -339,7 +354,7 @@ export class PresetStore {
    * Add a topic, or change one. The name and the aliases are shared by all presets; difficulty and selection belong to one.
    * A renamed topic keeps its old name as an alias, so that problems with the old tag are still found.
    */
-  saveTopic(presetId: string, change: { readonly topic?: string; readonly name: unknown; readonly aliases: unknown; readonly difficulty: unknown; readonly included?: unknown }): Topic {
+  saveTopic(presetId: string, change: { readonly topic?: string; readonly name: unknown; readonly aliases: unknown; readonly difficulty: unknown; readonly included?: unknown; readonly group?: unknown }): Topic {
     this.require(presetId)
     const topics = this.topics(presetId)
     const before = change.topic === undefined ? undefined : topics.find((topic) => topic.id === change.topic)
@@ -348,6 +363,7 @@ export class PresetStore {
     if (!Array.isArray(change.aliases)) throw new PresetError('别名必须是列表')
     if (!isDifficulty(change.difficulty)) throw new PresetError(`难度需为 0–${MAX_DIFFICULTY} 之间的数`)
     const { difficulty } = change
+    const group = change.group === undefined ? undefined : this.requireGroup(change.group).id
     const included = change.included !== false
     const aliases = [...new Map([...change.aliases.map((alias) => requireName(alias, '别名')), ...(before === undefined || foldTopic(before.name) === foldTopic(name) ? [] : [before.name])]
       .filter((alias) => foldTopic(alias) !== foldTopic(name)).map((alias) => [foldTopic(alias), alias])).values()]
@@ -363,7 +379,12 @@ export class PresetStore {
     const taken = new Set([...this.builtinTopics().map((topic) => topic.name), ...this.edits().map((edit) => edit.id)])
     let id = before?.id ?? name
     for (let index = 2; before === undefined && taken.has(id); index += 1) id = `${name} ${index}`
-    this.saveEdits([{ id, name, aliases, ...(before === undefined ? { difficulty } : before.custom ? { difficulty: this.allTopics().find((topic) => topic.id === id)!.difficulty } : {}) }])
+    const chosen = group ?? this.edits().find((edit) => edit.id === id)?.group
+    this.saveEdits([{
+      id, name, aliases,
+      ...(before === undefined ? { difficulty } : before.custom ? { difficulty: this.allTopics().find((topic) => topic.id === id)!.difficulty } : {}),
+      ...(chosen === undefined ? {} : { group: chosen }),
+    }])
     if (!builtin && before !== undefined) this.saveTopicChoice(presetId, id, difficulty, included)
     return this.topics(presetId).find((topic) => topic.id === id)!
   }
@@ -388,7 +409,7 @@ export class PresetStore {
     const gone = new Set(merged.map((topic) => topic.id))
     const own = this.edits().find((edit) => edit.id === target.id)
     // Changes of the merged topics go away with them; a built-in one is hidden because its name is an alias now.
-    this.saveEdits([{ id: target.id, name: target.name, aliases, ...(own?.difficulty === undefined ? {} : { difficulty: own.difficulty }) }], gone)
+    this.saveEdits([{ id: target.id, name: target.name, aliases, ...(own?.difficulty === undefined ? {} : { difficulty: own.difficulty }), ...(own?.group === undefined ? {} : { group: own.group }) }], gone)
     return this.topics().find((topic) => topic.id === target.id)!
   }
 
@@ -399,6 +420,86 @@ export class PresetStore {
     if (!topic.custom) throw new PresetError('内置的知识点不能删除，可以在预设中停用')
     this.saveEdits([], new Set([topic.id]))
     return topic
+  }
+
+  /** Every group of topics: the built-in ones with the user's changes, then the user's own. */
+  groups(): TopicGroup[] {
+    const edits = new Map(this.groupEdits().map((edit) => [edit.id, edit]))
+    const builtin = this.builtinGroups().flatMap(({ name: id, color }) => {
+      const edit = edits.get(id)
+      edits.delete(id)
+      return edit?.deleted ? [] : [{ id, name: edit?.name ?? id, color: edit?.color ?? color, custom: false, fallback: id === FALLBACK_GROUP }]
+    })
+    const own = [...edits.values()].filter((edit) => edit.name !== undefined && !edit.deleted)
+      .map(({ id, name, color }) => ({ id, name: name!, color: color ?? 'gray', custom: true, fallback: false }))
+    return [...builtin, ...own]
+  }
+
+  /** Add a group, or change one. @param change.group - id of the group to change. */
+  saveGroup(change: { readonly group?: unknown; readonly name: unknown; readonly color: unknown }): TopicGroup {
+    const before = change.group === undefined ? undefined : this.requireGroup(change.group)
+    const name = requireName(change.name, '大类名称')
+    if (!isColor(change.color)) throw new PresetError(`颜色应为 ${Object.keys(GROUP_COLORS).join('、')} 之一`)
+    if (this.groups().some((group) => group.id !== before?.id && foldTopic(group.name) === foldTopic(name))) throw new PresetError(`已经有名为「${name}」的大类`)
+    // An id must not meet that of a deleted built-in group, or its topics would come along.
+    const taken = new Set([...this.builtinGroups().map((group) => group.name), ...this.groupEdits().map((edit) => edit.id)])
+    let id = before?.id ?? name
+    for (let index = 2; before === undefined && taken.has(id); index += 1) id = `${name} ${index}`
+    this.saveGroupEdit({ id, name, color: change.color })
+    return this.requireGroup(id)
+  }
+
+  deleteGroup(id: unknown): TopicGroup {
+    const group = this.requireGroup(id)
+    if (group.fallback) throw new PresetError(`「${group.name}」用来收留没有大类的知识点，不能删除，可以改名`)
+    if (group.custom) this.writeGroups(this.groupEdits().filter((edit) => edit.id !== group.id))
+    else this.saveGroupEdit({ id: group.id, deleted: true })
+    // Without this, a new group of the same name would get the topics back.
+    this.dropChoices((chosen) => chosen === group.id)
+    return group
+  }
+
+  /** Forget every change of the groups and of which topic is in which. */
+  resetGroups(): void {
+    this.writeGroups([])
+    this.dropChoices(() => true)
+  }
+
+  private dropChoices(gone: (group: string) => boolean): void {
+    const edits = this.edits()
+    if (!edits.some((edit) => edit.group !== undefined && gone(edit.group))) return
+    this.saveEdits(edits.map(({ group, ...edit }) => (group === undefined || gone(group) ? edit : { ...edit, group })))
+  }
+
+  private requireGroup(id: unknown): TopicGroup {
+    const group = this.groups().find((entry) => entry.id === id)
+    if (group === undefined) throw new PresetError('没有找到这个大类，请刷新后重试')
+    return group
+  }
+
+  private builtinGroups(): { readonly name: string; readonly color: GroupColor }[] {
+    return (readJson(join(this.skillsDir, 'knowledge-base', 'topic-groups.json')) ?? []) as { name: string; color: GroupColor }[]
+  }
+
+  private groupEdits(): GroupEdit[] {
+    const value = readJson(join(this.homeDir, 'topic-groups.json'))
+    if (!Array.isArray(value)) return []
+    return value.filter((entry): entry is JsonRecord => isRecord(entry) && typeof entry.id === 'string').map(({ id, name, color, deleted }) => ({
+      id: id as string,
+      ...(typeof name === 'string' && name.trim() !== '' ? { name } : {}),
+      ...(isColor(color) ? { color } : {}),
+      ...(deleted === true && id !== FALLBACK_GROUP ? { deleted } : {}),
+    }))
+  }
+
+  private saveGroupEdit(edit: GroupEdit): void {
+    const edits = this.groupEdits()
+    // Replaced in place, so that the user's groups keep their order.
+    this.writeGroups(edits.some((other) => other.id === edit.id) ? edits.map((other) => (other.id === edit.id ? edit : other)) : [...edits, edit])
+  }
+
+  private writeGroups(edits: readonly GroupEdit[]): void {
+    writeJson(join(this.homeDir, 'topic-groups.json'), edits)
   }
 
   private require(id: string): string {
@@ -488,13 +589,16 @@ export class PresetStore {
   /** Built-in topics with the user's changes, then the user's own; `difficulty` is the one before any preset. */
   private allTopics(): Omit<Topic, 'included'>[] {
     const edits = new Map(this.edits().map((edit) => [edit.id, edit]))
+    const names = new Map(this.groups().map((group) => [group.id, group.name]))
+    const groupName = (chosen: string | undefined, standard: string): string => names.get(chosen ?? '') ?? names.get(standard) ?? names.get(FALLBACK_GROUP) ?? FALLBACK_GROUP
     const builtin = this.builtinTopics().map((topic) => {
-      const { name, aliases } = edits.get(topic.name) ?? topic
+      const edit = edits.get(topic.name)
+      const { name, aliases } = edit ?? topic
       edits.delete(topic.name)
-      return { id: topic.name, name, aliases, group: topic.group, difficulty: topic.difficulty, custom: false }
+      return { id: topic.name, name, aliases, group: groupName(edit?.group, topic.group), difficulty: topic.difficulty, custom: false }
     })
     const own = [...edits.values()].filter((edit) => isDifficulty(edit.difficulty))
-      .map(({ id, name, aliases, difficulty }) => ({ id, name, aliases, group: '自己添加', difficulty: difficulty!, custom: true }))
+      .map(({ id, name, aliases, difficulty, group }) => ({ id, name, aliases, group: groupName(group, OWN_GROUP), difficulty: difficulty!, custom: true }))
     const topics = [...builtin, ...own]
     // A topic whose name became an alias was merged; removing that alias brings it back.
     const aliases = new Set(topics.flatMap((topic) => topic.aliases.map(foldTopic)))
