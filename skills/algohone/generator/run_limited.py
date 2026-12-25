@@ -7,7 +7,7 @@ run_limited.py —— 运行一个程序，限制时间并测量峰值内存（l
     python run_limited.py <结果文件> <时限秒数> <地址空间上限字节，0 为不限制> <程序> [参数...]
 
 标准输入输出原样交给被测程序，结果以 JSON 写入结果文件：
-    {"returncode": 0, "elapsed_ms": 12.3, "peak_mb": 4.5, "timeout": false}
+    {"returncode": 0, "elapsed_ms": 12.3, "peak_mb": 4.5, "timeout": false, "cpu_ms": 11.8}
 
 单独用一个小进程来启动被测程序：系统统计的峰值内存包含启动它的进程在那一刻的占用，
 直接从评测脚本启动时，脚本自己读入的数据会被算进去。
@@ -59,8 +59,8 @@ def main():
     # macOS 以字节计，Linux 以 KiB 计。
     peak = usage.ru_maxrss / (1024.0 * 1024 if sys.platform == "darwin" else 1024.0)
     with open(report, "w", encoding="utf-8") as f:
-        f.write('{"returncode": %d, "elapsed_ms": %r, "peak_mb": %r, "timeout": %s}' % (
-            code, elapsed, peak, "true" if expired else "false"))
+        f.write('{"returncode": %d, "elapsed_ms": %r, "peak_mb": %r, "timeout": %s, "cpu_ms": %r}' % (
+            code, elapsed, peak, "true" if expired else "false", (usage.ru_utime + usage.ru_stime) * 1000))
 
 
 if __name__ == "__main__":
