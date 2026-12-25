@@ -212,7 +212,7 @@ The time limit is meant for the machine that judges officially, and your compute
 - **Without a standard environment**, the default: a test times out when its local time exceeds 1.2 times the limit. You can change the factor. It does not depend on the speed of your computer, so results may be too strict on a slow one.
 - **With a standard environment**: local times are converted to times on that machine, and a test times out when the converted time exceeds the limit. The factor is not used. On a faster computer the limit is not tightened.
 
-The standard environment is the machine that judges officially. Submit `<skill-dir>/generator/benchmark.cpp` to your judge, in a problem with no input and a 10-second limit, and enter the number of milliseconds it shows.
+The standard environment is the machine that judges officially. Submit `<skill-dir>/generator/benchmark.cpp` to your judge, in a problem with no input and a 10-second limit, and enter the number of milliseconds it shows. When the benchmark program changes, a time you entered before is no longer used, and the panel and the results ask you to enter it again.
 You can view, change, and clear it below the button of 「一键验题」 (verify) in the panel, or with commands:
 
 ```bash
@@ -221,7 +221,7 @@ algohone config standard-ms 1450    # set the standard environment
 algohone config standard-ms none    # clear it
 ```
 
-- The conversion is an estimate: how much slower one machine is depends on the program, and it can be off by a factor of two. If the time limit is tight, check again on the judge.
+- The conversion is an estimate: how much slower one machine is depends on the program. If the time limit is tight, check again on the judge.
 - For interactive problems, only the CPU time of the solution counts, not the time it waits for the interactor. Windows cannot measure this, so elapsed time is used there.
 
 ### Comparing the speed of your computer

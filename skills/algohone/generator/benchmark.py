@@ -15,6 +15,7 @@ benchmark.py —— 决定本机评测时按多少毫秒判断超时，并衡量
         换算用时 = 本机用时 × 标准环境跑一轮的用时 / 本机此刻跑一轮的用时
 标准环境是正式评测的机器：把 benchmark.cpp 当作普通程序提交到 OJ（没有输入，时限设为 10 秒），
 把 OJ 显示的毫秒数填给 --set-reference。换算只是估计，不同的程序快慢之比不同，时限很紧时以 OJ 为准。
+benchmark.cpp 的计算量变化后，以前填写的用时失效，按没有标准环境处理，并提示重新填写。
 设置保存在 ~/.algohone/benchmark.json，面板与 algohone config 也可以修改。
 
 本地评测在前后各跑一小段 benchmark.cpp，一键验题在每份解法前后各跑一小段，每次不到一秒。
@@ -38,12 +39,14 @@ from legacy import home_dir, setting
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "benchmark.cpp")
-# 提交到 OJ 时程序做的轮数。本机先热身几轮，再测几轮：处理器从空闲到全速需要一会儿，OJ 上连续跑 20 轮，几乎不受影响。
-FULL_ROUNDS, WARM_UP, SAMPLES = 20, 2, 3
+# 提交到 OJ 时程序做的轮数。本机先热身一轮，再测一轮：处理器从空闲到全速需要一会儿，OJ 上连续跑 10 轮，影响很小。
+FULL_ROUNDS, WARM_UP, SAMPLES = 10, 1, 1
+# benchmark.cpp 计算量的版本，与 src/api/judging.ts 相同。标准环境的用时是用别的版本测的，就不能与本机的用时比较。
+VERSION = 2
 # 没有标准环境时，超过时限的这么多倍算超时，以及允许设置的范围。
 LIMIT_FACTOR, FACTOR_RANGE, STANDARD_RANGE = 1.2, (1, 10), (100, 60000)
 # 不知道本机平时的速度时，用一台较慢的云服务器跑一轮的毫秒数估计正忙时慢了多少，只决定要不要复测。
-ORDINARY_MS = 75.0
+ORDINARY_MS = 190.0
 # 超过这些倍数就认为机器正忙。
 CPU_GAP, SLOWDOWN, BUSY_CORES = 1.2, 1.4, 0.5
 # 记住最近多少次测量，以及至少有多少次才能判断平时的速度。
@@ -76,8 +79,15 @@ def settings_path():
 
 
 def reference_ms():
-    """标准环境跑一轮的毫秒数；没有设置时返回 None。"""
-    return _positive(_read(settings_path()).get("referenceMs"))
+    """标准环境跑一轮的毫秒数；没有设置，或是用旧版基准程序测的时返回 None。"""
+    saved = _read(settings_path())
+    return _positive(saved.get("referenceMs")) if saved.get("referenceVersion") == VERSION else None
+
+
+def reference_outdated():
+    """是否设置过标准环境，但它的用时是用旧版基准程序测的。"""
+    saved = _read(settings_path())
+    return bool(_positive(saved.get("referenceMs"))) and saved.get("referenceVersion") != VERSION
 
 
 def limit_factor():
@@ -94,6 +104,8 @@ def rules():
 def rule_text():
     if reference_ms():
         return "超时按标准环境换算判断"
+    if reference_outdated():
+        return "超过时限的 %g 倍算超时，基准程序已更换，以前填写的标准环境用时不能使用，请重新提交 benchmark.cpp 并填写" % limit_factor()
     return "超过时限的 %g 倍算超时，没有设置标准环境，本机比正式评测的机器慢时结果可能偏严" % limit_factor()
 
 
@@ -255,7 +267,7 @@ def main():
     elif args.set_reference is not None:
         if not STANDARD_RANGE[0] <= args.set_reference <= STANDARD_RANGE[1]:
             sys.exit("[error] 用时应在 %d 到 %d 毫秒之间，请填写提交 benchmark.cpp 后 OJ 显示的毫秒数" % STANDARD_RANGE)
-        _write(settings_path(), {**_read(settings_path()), "referenceMs": args.set_reference / FULL_ROUNDS})
+        _write(settings_path(), {**_read(settings_path()), "referenceMs": args.set_reference / FULL_ROUNDS, "referenceVersion": VERSION})
         print("[ok] 已保存标准环境的用时")
     with tempfile.TemporaryDirectory(prefix="aho-benchmark-", ignore_cleanup_errors=True) as folder:
         machine = Machine(folder, DEFAULT_COMPILE)
