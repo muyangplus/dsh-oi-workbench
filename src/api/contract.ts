@@ -753,16 +753,16 @@ export type TimeoutRule = 'strict' | 'wide' | 'accept'
 /** Display text of each rule. */
 export const TIMEOUT_RULES: Readonly<Record<TimeoutRule, string>> = {
   strict: '按超时算，不符合预期',
-  wide: '放宽倍数后再判断',
+  wide: '放宽时限后再判断',
   accept: '错解与暴力只提醒',
 }
 
 /** How local judging decides that a solution is too slow. */
 export interface JudgingSettings {
   readonly onTimeout: TimeoutRule
-  /** With `wide`, those solutions are too slow only beyond this many times the limit. */
+  /** With `wide`, the limit of those solutions is this many times as long. */
   readonly wideFactor: number
-  /** Without a standard environment, a solution is too slow beyond this many times the limit. */
+  /** A solution is stopped at this many times the limit; one that ends between the limit and this can be judged again. */
   readonly limitFactor: number
   /** Milliseconds `benchmark.cpp` takes on the machine that judges officially, used to convert local times; `null` when not set. */
   readonly standardMs: number | null

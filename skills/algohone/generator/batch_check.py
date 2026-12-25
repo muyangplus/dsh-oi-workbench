@@ -328,6 +328,10 @@ def conclude(step, code, output, report):
         result["overscored"] = [{"source": one["source"], "score": one["score"], "limit": one["limit"], "message": one["stress"]["message"]}
                                 for one in report.get("overscored") or []]
         result["unfinished"] = bool(report.get("unfinished"))
+        again = [case for one in solutions for case in one["cases"].values() if case.get("retests")]
+        if again:
+            result["retested"] = {"cases": len(again), "saved": sum(case["verdict"] != "TLE" for case in again),
+                                  "seconds": round(sum(one.get("retestSeconds") or 0 for one in solutions), 1)}
         result["relied"] = {one["source"]: one["rule"] for one in solutions if one.get("relied")}
         result["timeouts"] = {one["source"]: one["choices"] for one in solutions if one.get("choices")}
         if code == PENDING_CODE:
@@ -410,6 +414,8 @@ def summarize(steps, names, results, older):
     section("这次没有做，但以前的结果需要处理：", ["%s：最近一次%s" % (name, "、".join(older[name])) for name in names if older.get(name)])
     section("得分过高的解法：", ["%s，%s：%d 分，上限 %d 分。%s" % (name, bad["source"], bad["score"], bad["limit"], bad["message"])
                           for name, _, one in found for bad in one.get("overscored", [])])
+    section("超时后重测：", ["%s：%d 个测试点，%d 个没有再超时，用时 %.0f 秒" % (name, one["retested"]["cases"], one["retested"]["saved"], one["retested"]["seconds"])
+                       for name, _, one in found if one.get("retested") and not one.get("reused")])
     missing = {}
     for name, step, one in found:
         if one["status"] == MISSING:

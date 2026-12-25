@@ -2105,7 +2105,7 @@ export class WorkbenchService {
       ...(onTimeout === undefined ? {} : { onTimeout }),
       ...(standardMs === undefined ? {} : { standardMs }),
     })
-    return { ok: true, message: rule.standardMs === null ? `已保存，超过时限的 ${rule.limitFactor} 倍算超时` : '已保存，超时按标准环境换算判断', state: await this.state() }
+    return { ok: true, message: `已保存，${rule.standardMs === null ? '' : '用时按标准环境换算，'}超过时限算超时，到 ${rule.limitFactor} 倍强制结束`, state: await this.state() }
   }
 
   /** Send an instruction to an agent, take it back, or change whether the panel asks first. */

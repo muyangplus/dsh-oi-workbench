@@ -80,9 +80,9 @@ class Solution:
     def on_timeout(self, choice=None):
         """超时后怎么办：choice 是用户为这份解法做的选择，没有时按偏好设置。预期就会超时的解法总是 strict。
 
-        strict  按平常的界限判断，超时就不符合预期
-        wide    放宽界限，按真实的对错判断；仍然超时就不符合预期
-        accept  按平常的界限判断，错解与暴力超时只提醒；标程仍不符合预期
+        strict  按平常的时限判断，超时就不符合预期
+        wide    放宽时限，按真实的对错判断；仍然超时就不符合预期
+        accept  按平常的时限判断，错解与暴力超时只提醒；标程仍不符合预期
         """
         if "TLE" in self.expect:
             return "strict"
@@ -111,11 +111,12 @@ class Solution:
 
 
 def score_text(report):
-    """验题报告中一份解法的得分。有测试点没有运行或待复测时，得分是一个范围。"""
+    """验题报告中一份解法的得分。有测试点待复测时只知道至少多少分，有测试点没有运行时只知道不超过多少分。"""
     low, high = report["score"], report.get("scoreMax")
     if high is None or high == low:
         return "%d 分" % low
-    return "%d 到 %d 分" % (low, high) if report.get("pending") else "不超过 %d 分" % high
+    pending = report.get("pending")
+    return "至少 %d 分，%d 个测试点未确定" % (low, len(pending)) if pending else "不超过 %d 分" % high
 
 
 def guess_role(source):

@@ -201,7 +201,7 @@ python generator/blind_review.py <路径>...
 - 时限：C 与 C++ 用 `time`，其他语言乘以 `timeFactors` 中的倍数，缺省都是 2；写了 `--time` 时各语言都用它。
   倍数在 Python 中计算，两种评测实现收到的时限相同
 - 超时：用时达到判断超时的界限就终止，判 TLE，界限见[怎样判断超时](#怎样判断超时benchmarkpy)
-- 重测：超时的测试点最多重测 10 次，每次都用同一条界限，有一次没有超时就按那一次的结果，并提醒压线通过。
+- 重测：超过时限、但在 1.2 倍以内跑完的测试点最多重测 10 次，有一次没有超过时限就按那一次的结果，并提醒压线通过；被强制结束的不重测。
   有一个测试点每次都超时，之后的跳过重测。开关与次数保存在数据目录的 `retest.json`，用 `algohone config retest` 与 `retest-times` 修改
 - 支持 stdio 与 `spec.json` 中的 `fileIO`
 - 输出比较：OI 全文比较（过滤行末空格及文末换行）
@@ -329,7 +329,7 @@ python generator/verify_solutions.py examples/demo --stress-seconds 60  # 每份
 - 错解出现超时，并且剩下的测试点不会让它得分过高时，跳过剩下的，因此看不到它们可能出现的其他结果。
   `--full` 运行全部测试点，并在超时后多等一会儿，测出实际用时。
 - 超时的测试点，通过与否会决定这份解法是否符合预期时才重测，因此太慢的错解不会靠重测通过。
-- 预期中没有 TLE 的解法超时后怎么办，由偏好设置决定：`strict`（缺省，算不符合预期）、`wide`（放宽到时限的 3 倍）或 `accept`（错解与暴力只提醒），
+- 预期中没有 TLE 的解法超时后怎么办，由偏好设置决定：`strict`（缺省，算不符合预期）、`wide`（时限放宽到 3 倍）或 `accept`（错解与暴力只提醒），
   用 `algohone config on-timeout`、`wide-factor` 修改。`--on-timeout wrong.cpp=wide` 只为一份解法选择，保存在 `.aho/timeouts.json`，`default` 为清除。
   题目没有改动时，放宽只重跑超时的测试点。是否放宽或接受由用户决定，不要替用户选择。
 - 机器正忙时，可能影响结论的超时记为“待复测”。题目没有改动时再次运行，只重跑这些测试点；`--rerun` 全部重做。
@@ -339,13 +339,15 @@ python generator/verify_solutions.py examples/demo --stress-seconds 60  # 每份
 
 ```bash
 python generator/benchmark.py                        # 显示现在的判断方式，并测一次本机速度，约一秒
-python generator/benchmark.py --limit-factor 1.5     # 没有标准环境时，超过时限的 1.5 倍算超时
+python generator/benchmark.py --limit-factor 1.5     # 到时限的 1.5 倍才强制结束
 python generator/benchmark.py --set-reference 1450   # 设置标准环境
 python generator/benchmark.py --reset                # 清除标准环境
 ```
 
-- 没有标准环境时（缺省），本机用时超过时限的 1.2 倍算超时，不按本机快慢换算。
-- 设置了标准环境时，按换算后的用时判断：本机更慢时，时限按同样的倍数放宽；更快时不收紧。倍数不起作用。
+- 用时超过时限就算超时。在时限的 1.2 倍以内跑完的可以重测，有一次没有超过时限就算通过；到 1.2 倍还没有跑完就强制结束，不重测。
+  倍数可以修改，只决定强制结束的时间与重测的范围，不放宽时限。
+- 没有标准环境时（缺省），用本机实测的用时，不按本机快慢换算。
+- 设置了标准环境时，按换算后的用时判断：本机更慢时，时限按同样的倍数放宽；更快时不收紧。上面的规则不变。
 - 标准环境是正式评测的机器：把 `benchmark.cpp` 当作普通程序提交到 OJ，时限设为 10 秒，再把显示的毫秒数填给 `--set-reference`。它的计算量变化后，以前填写的用时失效，按没有标准环境处理并提示重新填写。
 - 换算是估计值，两台机器的快慢之比因程序而异，结论仍以 OJ 为准。
 - 交互题按选手程序的 CPU 时间判断，等待 interactor 的时间不算，经过的时间不能超过时限的三倍再加一秒。Windows 上测不到 CPU 时间，用经过的时间。

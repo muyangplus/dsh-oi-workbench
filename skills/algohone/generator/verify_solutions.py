@@ -20,22 +20,22 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
     超时的测试点，除非用时远超时限，为此这时会多等一会儿才终止；还要这些测试点会改变结论，不影响的不必重测；
     标程用时超过时限三分之一的测试点，只重测用时。
 这时先马上复测一次，仍然忙就留到下次。题目没有改动时再次验题，只重跑待复测的测试点；要全部重做时加 --rerun。
-没有标准环境时，用时超过时限的 1.2 倍算超时，倍数可以修改；设置了标准环境时按换算后的用时判断，见 benchmark.py。
-达到这条界限就终止，判为超时，不测实际用了多久。
-超时的测试点如果通过与否会决定这份解法是否符合预期，就自动重测，最多 10 次，每次都用同一条界限，
-有一次没有超时就算通过，并提醒时限偏紧；有一个每次都超时，其他的不再重测。预期就会超时的解法不重测，不会因为碰巧压线通过而误判。
+用时超过时限就算超时，到时限的 1.2 倍还没有跑完就强制结束，倍数可以修改；设置了标准环境时用换算后的用时，见 benchmark.py。
+在时限与 1.2 倍之间跑完的测试点，如果通过与否会决定这份解法是否符合预期，就自动重测，最多 10 次，
+有一次没有超过时限就算通过，并提醒时限偏紧；有一个每次都超时，其他的不再重测。被强制结束的不重测。
+预期就会超时的解法不重测，不会因为碰巧压线通过而误判。
 仍待复测的测试点等机器空闲后再说，不在这时重测。开关与次数见 local_judge.retest_rule。
 
 不该超时的解法超时后怎么办，可以在偏好设置中选，也可以用 --on-timeout 为一份解法选，之后验题沿用：
-    strict   按平常的界限判断，超时就不符合预期，缺省
-    wide     放宽界限（缺省为时限的 3 倍），按真实的对错判断；题目没有改动时只重跑超时的测试点
+    strict   按平常的时限判断，超时就不符合预期，缺省
+    wide     放宽时限（缺省为 3 倍），按真实的对错判断；题目没有改动时只重跑超时的测试点
     accept   错解与暴力超时只提醒，不算不符合预期；标程不能选
     default  清除为这份解法做的选择，按偏好设置
 只写方式、不写源码时，用于上次验题中有测试点意外超时的全部解法。选择保存在 .aho/timeouts.json，只对这台电脑有效。
 
 为了节省时间：
     错解出现超时，并且剩下的测试点无论结果如何都不会让它得分过高时，不再运行剩下的，得分显示为“不超过 N 分”；
-加 --full 时全部运行，超时后多等一会儿，测出实际用时，并提醒哪些错解只比界限慢一点。
+加 --full 时全部运行，超时后多等一会儿，测出实际用时，并提醒哪些错解只比时限慢一点。
 
 全部符合预期时退出码为 0，有不符合的为 1，没有不符合、但还有待复测的为 3。[warn] 是需要留意的地方，不影响退出码。
 --json 把完整结果写入文件，管理面板用它显示表格。
@@ -48,11 +48,12 @@ import os
 import re
 import sys
 import tempfile
+import time
 
 from answer_bound import check_answer
-from benchmark import ON_TIMEOUT, busy_reason, conversion, limit_factor, relaxation, rules, wide_factor, widen
+from benchmark import ON_TIMEOUT, busy_reason, conversion, relaxation, rules, wide_factor, widen
 from check_state import TIMEOUTS, Recorder, changed_files, input_names, load_record, timeout_choices, tools_digest, write_record
-from local_judge import FAR, MEASURE, STOP, Evaluator, load_spec
+from local_judge import FAR, STOP_SLACK, Evaluator, load_spec, stop_at
 from solutions import KINDS, ROLES, UNLABELED_LIMIT, VERDICTS, SolutionError, load_solutions, score_text
 from stress_test import find_counterexample
 
@@ -60,7 +61,7 @@ from stress_test import find_counterexample
 TIME_RATIO = 3
 # 机器正忙时，用时超过时限乘以“慢的倍数”再乘以它，才确定是真的超时。
 BUSY_MARGIN = 1.25
-# 机器正忙时最多等到界限的几倍。
+# 机器正忙时最多等到时限的几倍。
 BUSY_WAIT = 3
 CHOICES = {"wide": "wide 放宽后重测", "accept": "accept 接受超时"}
 PENDING_CODE = 3
@@ -94,7 +95,7 @@ class Verification:
 
     report["cases"] 只含运行过的测试点。待复测的测试点列在 pending，因为得分已有定论而没有运行的列在 skipped。
     settled 为假表示结论还取决于待复测的测试点；retime 列出只需要重测用时的测试点。
-    close 列出重测后仍然超时，或者测到只比界限慢一点的测试点。
+    close 列出重测后仍然超时，或者测到只比时限慢一点的测试点。
     """
 
     def __init__(self, evaluator, solution, full, report=None, choice=None):
@@ -104,7 +105,7 @@ class Verification:
         rule = [self.mode, wide_factor() if self.mode == "wide" else None]
         before = (report or {}).get("rule", rule)
         self.changed = before != rule
-        # 以前放宽过，现在的界限不同：结果是按以前的界限得出的，全部重跑。
+        # 以前放宽过，现在的时限不同：结果是按以前的时限得出的，全部重跑。
         self.report = self.blank() if report is None or self.changed and before[0] == "wide" else report
         self.report.update(rule=rule, chosen=choice)
         self.limit = round(self.report["timeMs"] * self.relax([]))
@@ -118,7 +119,7 @@ class Verification:
             "declared": solution.declared, "kind": solution.kind, "keep": solution.keep, "score": None, "scoreMax": None,
             "maxMs": None, "convertedMs": None, "timeMs": evaluator.time_of(solution.source),
             "timeFactor": evaluator.factor_of(solution.source), "cases": {}, "pending": [], "skipped": [], "retime": [], "close": [],
-            "timeouts": [], "choices": [], "relied": False, "settled": True, "problems": [], "warnings": []}
+            "timeouts": [], "choices": [], "relied": False, "retestSeconds": 0, "settled": True, "problems": [], "warnings": []}
 
     def reconsider(self):
         """换了处理方式，沿用已有的结果重新下结论；放宽时要重跑超时的测试点。"""
@@ -192,10 +193,10 @@ class Verification:
         relax = self.relax([before])
         # 一定允许超时、也没有写预期得分的暴力，超过多少都不影响结论。
         harmless = solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect
-        wait = MEASURE if self.full else STOP
+        wait = stop_at(self.full)
         if not self.full and not harmless and before and busy_reason([before]):
-            # 只有这时到界限还不能确定是超时：多等到即使机器这么慢也应当结束的时候，否则一直忙就一直要复测。
-            wait = (min(BUSY_WAIT, max(1, before.slowest / relax) * BUSY_MARGIN), STOP[1])
+            # 只有这时被强制结束还不能确定是超时：多等到即使机器这么慢也应当结束的时候，否则一直忙就一直要复测。
+            wait = (max(wait[0], min(BUSY_WAIT, max(1, before.slowest / relax) * BUSY_MARGIN)), STOP_SLACK)
         may_stop = not self.full and solution.role != "std" and (solution.role == "wrong" or solution.kind is not None)
         limit = self.limit = round(self.report["timeMs"] * relax)
         results, uncertain, timed_out = {}, set(self.report["pending"]), False
@@ -212,15 +213,17 @@ class Verification:
         self.settle(results, [sample for sample in (before, after) if sample])
         late = [name for name, case in results.items() if name not in self.report["pending"] and machine.retestable(case, limit)]
         close = {name for name in self.report["close"] if name not in results}
-        close |= {name for name in late if results[name].elapsed_ms is not None and results[name].elapsed_ms <= limit * FAR}
+        close |= {name for name, case in results.items() if name not in self.report["pending"] and case.verdict == "TLE"
+                  and case.elapsed_ms is not None and limit < case.elapsed_ms <= limit * FAR}
         relax = self.relax([before, after])
-        retested = {}
+        retested, began = {}, time.monotonic()
         while late and self.improvable(late):
             case = machine.retest(program, results[late.pop(0)], relax)
             self.record(case)
             retested[case.name] = case
             if case.verdict == "TLE":
                 break
+        self.report["retestSeconds"] = round(time.monotonic() - began, 1)
         if retested:
             after, before = machine.measure(), after
             self.settle(retested, [sample for sample in (before, after) if sample])
@@ -298,9 +301,9 @@ class Verification:
         if report["timeouts"] and self.mode == "accept":
             warnings.append("%d 个测试点超时，按选择的方式只提醒：%s。它们按 0 分计，实际得分可能更高" % (len(report["timeouts"]), case_list(report["timeouts"])))
         slower = [name for name in self.names if self.mode == "wide" and name in cases and cases[name]["verdict"] != "TLE" and (
-            cases[name]["convertedMs"] > report["timeMs"] if cases[name].get("convertedMs") else (cases[name]["ms"] or 0) > report["timeMs"] * limit_factor())]
+            cases[name]["convertedMs"] > report["timeMs"] if cases[name].get("convertedMs") else (cases[name]["ms"] or 0) > report["timeMs"])]
         if slower:
-            warnings.append("%d 个测试点超过平常的界限，放宽后没有超时：%s" % (len(slower), case_list(slower)))
+            warnings.append("%d 个测试点超过了原来的时限，放宽后没有超时：%s" % (len(slower), case_list(slower)))
         report["relied"] = bool(slower or self.mode == "accept" and report["timeouts"])
         tight = self.tight()
         warnings += tight
@@ -318,7 +321,7 @@ class Verification:
 
 
     def tight(self):
-        """重测仍超时，或只比界限慢一点的测试点值得提醒的地方。"""
+        """重测仍超时，或只比时限慢一点的测试点值得提醒的地方。"""
         report, cases = self.report, self.report["cases"]
         tried = [name for name in report["close"] if cases[name].get("retests")]
         if tried:
@@ -345,6 +348,12 @@ def print_solution(report):
         names = [name for name, case in report["cases"].items() if case["verdict"] == verdict and name not in report["pending"]]
         if names:
             print("  %s %d 个：%s" % (verdict, len(names), case_list(sorted(names, key=natural_key))))
+    retested = {name: case for name, case in report["cases"].items() if case.get("retests")}
+    if retested:
+        saved = sum(case["verdict"] != "TLE" for case in retested.values())
+        print("  [retest] 重测 %d 个测试点，%d 个没有再超时，用时 %.1f 秒：%s" % (len(retested), saved, report["retestSeconds"], "，".join(
+            "%s（%s）" % (name[:-3], "%d 次都超时" % case["retests"] if case["verdict"] == "TLE" else "第 %d 次 %s" % (case["retests"], case["verdict"]))
+            for name, case in sorted(retested.items(), key=lambda one: natural_key(one[0])))))
     if report["skipped"]:
         print("  没有运行 %d 个，得分已有定论：%s" % (len(report["skipped"]), case_list(report["skipped"])))
     if report["pending"]:

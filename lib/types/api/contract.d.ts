@@ -723,9 +723,9 @@ export declare const TIMEOUT_RULES: Readonly<Record<TimeoutRule, string>>;
 /** How local judging decides that a solution is too slow. */
 export interface JudgingSettings {
     readonly onTimeout: TimeoutRule;
-    /** With `wide`, those solutions are too slow only beyond this many times the limit. */
+    /** With `wide`, the limit of those solutions is this many times as long. */
     readonly wideFactor: number;
-    /** Without a standard environment, a solution is too slow beyond this many times the limit. */
+    /** A solution is stopped at this many times the limit; one that ends between the limit and this can be judged again. */
     readonly limitFactor: number;
     /** Milliseconds `benchmark.cpp` takes on the machine that judges officially, used to convert local times; `null` when not set. */
     readonly standardMs: number | null;

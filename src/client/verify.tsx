@@ -80,7 +80,7 @@ export function VerifySection(props: {
       </div>
       <label className="aho-check" title="适用于这台电脑上的全部题目，下次验题与评测时生效">
         <input type="checkbox" checked={props.retest.enabled} disabled={props.disabled || active} onChange={(event) => props.onRetest(event.target.checked)} />
-        超时后自动重测，最多 {props.retest.times} 次，有一次没有超时就算通过
+        超过时限不多时自动重测，最多 {props.retest.times} 次，有一次没有超过时限就算通过
       </label>
       <JudgingRule settings={props.judging} disabled={props.disabled || active} onSave={props.onJudging} />
       {active ? null : <StaleNote check={record} />}
@@ -135,9 +135,9 @@ function JudgingRule(props: { readonly settings: JudgingSettings; readonly disab
       <div className="aho-row" title="适用于这台电脑上的全部题目，下次验题与评测时生效">
         <span className="aho-hint">
           {standardMs !== null
-            ? `超时按标准环境换算判断，它运行基准程序用 ${standardMs} ms`
-            : `超过时限的 ${limitFactor} 倍算超时，${standardOutdated === true ? '基准程序已更换，请重新提交并填写标准环境的用时' : '没有设置标准环境'}`}
-          {onTimeout === 'strict' ? '' : onTimeout === 'wide' ? `。不该超时的解法放宽到 ${wideFactor} 倍` : '。不该超时的错解与暴力超时只提醒'}
+            ? `超过时限算超时，到 ${limitFactor} 倍强制结束。用时按标准环境换算，它运行基准程序用 ${standardMs} ms`
+            : `超过时限算超时，到 ${limitFactor} 倍强制结束。${standardOutdated === true ? '基准程序已更换，请重新提交并填写标准环境的用时' : '没有设置标准环境'}`}
+          {onTimeout === 'strict' ? '' : onTimeout === 'wide' ? `。不该超时的解法，时限放宽到 ${wideFactor} 倍` : '。不该超时的错解与暴力超时只提醒'}
         </span>
         <button type="button" className="aho-btn" aria-expanded={open} disabled={props.disabled} onClick={toggle}>{open ? '取消' : '修改'}</button>
       </div>
@@ -145,7 +145,7 @@ function JudgingRule(props: { readonly settings: JudgingSettings; readonly disab
         <form className="aho-section" onSubmit={(event) => { event.preventDefault(); save() }}>
           <div className="aho-fields">
             <label className="aho-field">
-              <span>超过时限的几倍算超时</span>
+              <span>到时限的几倍强制结束</span>
               <input className="aho-input" type="number" min={1} max={10} step="any" required value={factor} onChange={(event) => setFactor(event.target.value)} />
             </label>
             <label className="aho-field">
@@ -156,7 +156,7 @@ function JudgingRule(props: { readonly settings: JudgingSettings; readonly disab
             </label>
             {rule !== 'wide' ? null : (
               <label className="aho-field">
-                <span>放宽到时限的几倍</span>
+                <span>时限放宽到几倍</span>
                 <input className="aho-input" type="number" min={1} max={10} step="any" required value={wide} onChange={(event) => setWide(event.target.value)} />
               </label>
             )}
@@ -165,8 +165,9 @@ function JudgingRule(props: { readonly settings: JudgingSettings; readonly disab
               <input className="aho-input" type="number" min={100} max={60000} step="any" value={standard} placeholder="留空表示没有" onChange={(event) => setStandard(event.target.value)} />
             </label>
           </div>
+          <span className="aho-hint">用时超过时限就算超时。超过时限、但在强制结束之前跑完的可以重测，有一次没有超过时限就算通过。</span>
           <span className="aho-hint">不该超时的解法，是预期结果中没有 TLE 的解法，例如标程和只会答错的错解。验题后也可以在结果旁为一份解法单独选择。</span>
-          <span className="aho-hint">标准环境是正式评测的机器。把技能目录中的 generator/benchmark.cpp 提交到 OJ，填写它显示的毫秒数。设置后按换算用时判断，倍数不起作用；清空后保存就是清除。</span>
+          <span className="aho-hint">标准环境是正式评测的机器。把技能目录中的 generator/benchmark.cpp 提交到 OJ，填写它显示的毫秒数。设置后用换算后的用时判断；清空后保存就是清除。</span>
           <div className="aho-row"><button type="submit" className="aho-btn primary" disabled={props.disabled}>保存</button></div>
         </form>
       )}
@@ -179,7 +180,7 @@ export function StandardForm(props: { readonly disabled: boolean; readonly onSav
   const [value, setValue] = useState('')
   return (
     <form className="aho-stack" onSubmit={(event) => { event.preventDefault(); props.onSave(Number(value)) }}>
-      <span className="aho-hint">把技能目录中的 generator/benchmark.cpp 提交到 OJ，没有输入，时限设为 10 秒，再填写它显示的毫秒数。之后超时按换算用时判断，倍数不起作用。</span>
+      <span className="aho-hint">把技能目录中的 generator/benchmark.cpp 提交到 OJ，没有输入，时限设为 10 秒，再填写它显示的毫秒数。之后用换算后的用时判断是否超时。</span>
       <div className="aho-row">
         <input className="aho-input" type="number" min={100} max={60000} step="any" required aria-label="OJ 显示的毫秒数" placeholder="OJ 显示的毫秒数" value={value} onChange={(event) => setValue(event.target.value)} />
         <button type="submit" className="aho-btn small primary" disabled={props.disabled}>保存</button>
@@ -188,11 +189,11 @@ export function StandardForm(props: { readonly disabled: boolean; readonly onSav
   )
 }
 
-/** Score, or its range while cases are pending or skipped; same as `score_text` in `generator/solutions.py`. */
+/** Score, or its bound while cases are pending or skipped; same as `score_text` in `generator/solutions.py`. */
 function scoreText(solution: VerifiedSolution): string {
   const { score, scoreMax } = solution
   if (scoreMax == null || scoreMax === score) return `${score} 分`
-  return solution.pending?.length ? `${score} 到 ${scoreMax} 分` : `不超过 ${scoreMax} 分`
+  return solution.pending?.length ? `至少 ${score} 分，${solution.pending.length} 个测试点未确定` : `不超过 ${scoreMax} 分`
 }
 
 /** Lets the user decide what the unexpected timeouts of a solution mean, or take an earlier decision back. */
@@ -210,7 +211,7 @@ function TimeoutChoices(props: { readonly solution: VerifiedSolution; readonly d
         {choices.length > 0 ? `${timeouts.length} 个测试点意外超时，可能只是这台电脑较慢${chosen == null ? '' : `。已为它选择：${TIMEOUT_RULES[chosen]}`}`
           : `${chosen == null ? '按偏好设置' : '已为它选择'}：${TIMEOUT_RULES[chosen ?? rule?.[0] ?? 'strict']}`}
       </span>
-      {choices.includes('wide') ? button('wide', '放宽后重测', '只重跑超时的测试点，放宽的倍数在上方修改') : null}
+      {choices.includes('wide') ? button('wide', '放宽后重测', '只重跑超时的测试点，时限放宽的倍数在上方修改') : null}
       {choices.includes('accept') ? button('accept', '接受超时', '超时只提醒，不算不符合预期') : null}
       {chosen != null ? button('default', '恢复默认') : relied === true ? button('strict', '按超时算') : null}
       {choices.length === 0 ? null : <label className="aho-check"><input type="checkbox" checked={remember} disabled={props.disabled} onChange={(event) => setRemember(event.target.checked)} />以后都这样处理</label>}
