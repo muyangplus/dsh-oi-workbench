@@ -240,7 +240,9 @@ class Verification:
             entry["retests"] = case.retests
 
     def improvable(self, late):
-        """这些超时的测试点通过以后，是否会减少不符合预期的地方，并且不带来新的。"""
+        """这些超时的测试点重测后，是否可能减少不符合预期的地方。"""
+        if "TLE" not in self.solution.expect and self.mode != "accept":
+            return True         # 本来就不该超时，重测后可能是任何结果，例如错解应有的答错
         (now, _), (then, _) = self.bounds(late)
         return bool(set(now) - set(then)) and set(then) <= set(now)
 
@@ -327,7 +329,8 @@ class Verification:
         if tried:
             return ["%d 个测试点重测 %d 次仍然超时：%s" % (len(tried), cases[tried[0]]["retests"], case_list(tried))]
         limit = self.solution.limit
-        if not report["close"] or limit is None or report["pending"]:
+        # 不该超时的解法超时，不知道跑完后是不是答对，不能推断得分。
+        if not report["close"] or limit is None or report["pending"] or "TLE" not in self.solution.expect:
             return []
         _, (_, score) = self.bounds(set(report["close"]))
         if score <= limit or report["score"] > limit:
@@ -369,7 +372,7 @@ def print_solution(report):
         print("  [FAIL] %s" % text)
     if report["choices"] and report["settled"]:
         print("  [choose] 可能只是这台电脑较慢。%s：--on-timeout %s=<%s>" % (
-            "，或".join(CHOICES[mode] for mode in report["choices"]), report["source"], "|".join(report["choices"])))
+            "，或 ".join(CHOICES[mode] for mode in report["choices"]), report["source"], "|".join(report["choices"])))
     if not report["settled"]:
         print("  [retest] 待复测")
     elif not report["problems"]:

@@ -70,7 +70,7 @@ export function OverviewTab(props: {
       )}
       {state.guide.status !== 'news' ? null : (
         <div className="aho-banner">
-          <span>可以比对这台电脑与内置标准环境的速度，看看判断超时的倍数是否合适。</span>
+          <span>可以比对这台电脑与内置标准环境的速度，看看标程会不会因为电脑较慢而超时。</span>
           <button type="button" className="aho-btn" onClick={props.onGuide}>打开引导</button>
           <button type="button" className="aho-btn ghost is-next" onClick={props.onGuideDone}>不再提示</button>
         </div>
