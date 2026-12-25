@@ -709,6 +709,8 @@ export interface JudgingSettings {
     readonly limitFactor: number;
     /** Milliseconds `benchmark.cpp` takes on the machine that judges officially, used to convert local times; `null` when not set. */
     readonly standardMs: number | null;
+    /** The saved time comes from an older `benchmark.cpp`, so it is not used until it is entered again. */
+    readonly standardOutdated?: boolean;
 }
 /** Speed of this computer compared with the built-in standard judge machine; ratios above 1 mean slower. */
 export interface SpeedReport {

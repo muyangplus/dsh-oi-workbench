@@ -787,7 +787,7 @@ class PackageTest(unittest.TestCase):
         """在临时的数据目录中写入判断超时的设置，直到测试结束。"""
         home = self.root / "home"
         home.mkdir(exist_ok=True)
-        (home / "benchmark.json").write_text(json.dumps(settings))
+        (home / "benchmark.json").write_text(json.dumps({"referenceVersion": benchmark.VERSION, **settings}))
         change = unittest.mock.patch.dict(os.environ, {"AHO_HOME": str(home)})
         change.start()
         self.addCleanup(change.stop)
@@ -917,14 +917,18 @@ class PackageTest(unittest.TestCase):
         factor, std = report["machine"]["factor"], report["solutions"][0]
         self.assertAlmostEqual(std["convertedMs"], std["maxMs"] * factor, delta=0.2)
         with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"AHO_HOME": home}):
-            self.script("benchmark.py", "--set-reference", 3000)
+            self.script("benchmark.py", "--set-reference", 1500)
             self.assertEqual(benchmark.reference_ms(), 150)
             self.script("benchmark.py", "--reset")
             self.assertIsNone(benchmark.reference_ms())
             self.script("benchmark.py", "--limit-factor", 1.5)
             self.assertEqual((benchmark.limit_factor(), benchmark.rules()), (1.5, [1.5, None]))
             self.assertIn("超过时限的 1.5 倍算超时，没有设置标准环境", benchmark.rule_text())
-            self.script("benchmark.py", "--set-reference", 1500)
+            with open(benchmark.settings_path(), "w", encoding="utf-8") as f:
+                json.dump({"limitFactor": 1.5, "referenceMs": 72.5}, f)
+            self.assertEqual(benchmark.rules(), [1.5, None], "旧版基准程序的用时不能使用")
+            self.assertIn("请重新提交 benchmark.cpp", benchmark.rule_text())
+            self.script("benchmark.py", "--set-reference", 750)
             self.assertEqual(benchmark.rules(), [1.5, 75])
             machine = benchmark.Machine.__new__(benchmark.Machine)
             machine.flags, machine.samples = "", [benchmark.Sample(75.0), benchmark.Sample(76.0)]

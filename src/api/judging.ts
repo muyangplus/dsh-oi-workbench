@@ -11,7 +11,9 @@ import type { JudgingSettings } from './contract.js'
 
 const DEFAULT_FACTOR = 1.2
 /** Rounds that `benchmark.cpp` runs on an OJ; the file keeps the time of one round. */
-const ROUNDS = 20
+const ROUNDS = 10
+/** Version of the work `benchmark.cpp` does, same as `VERSION` in `generator/benchmark.py`; a time of another version cannot be compared. */
+const VERSION = 2
 /** Smallest and largest value allowed. */
 export const JUDGING_RANGES = { limitFactor: [1, 10], standardMs: [100, 60000] } as const
 
@@ -31,10 +33,13 @@ function readFile(homeDir: string): Record<string, unknown> {
 
 /** The saved setting; anything missing or invalid gets its default. */
 export function readJudging(homeDir: string): JudgingSettings {
-  const { limitFactor, referenceMs } = readFile(homeDir)
+  const { limitFactor, referenceMs, referenceVersion } = readFile(homeDir)
+  const saved = typeof referenceMs === 'number' && referenceMs > 0 ? referenceMs : null
+  const current = referenceVersion === VERSION
   return {
     limitFactor: isJudgingNumber('limitFactor', limitFactor) ? limitFactor : DEFAULT_FACTOR,
-    standardMs: typeof referenceMs === 'number' && referenceMs > 0 ? Math.round(referenceMs * ROUNDS * 100) / 100 : null,
+    standardMs: saved !== null && current ? Math.round(saved * ROUNDS * 100) / 100 : null,
+    ...(saved !== null && !current ? { standardOutdated: true } : {}),
   }
 }
 
@@ -44,7 +49,7 @@ export function saveJudging(homeDir: string, change: Partial<JudgingSettings>): 
   const next = {
     ...readFile(homeDir),
     ...(limitFactor === undefined ? {} : { limitFactor }),
-    ...(standardMs === undefined ? {} : { referenceMs: standardMs === null ? null : standardMs / ROUNDS }),
+    ...(standardMs === undefined ? {} : { referenceMs: standardMs === null ? null : standardMs / ROUNDS, referenceVersion: VERSION }),
   }
   mkdirSync(homeDir, { recursive: true })
   const file = join(homeDir, 'benchmark.json')

@@ -74,7 +74,7 @@
 | `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本 |
 | `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
 | `retest` | 对象 | 超时一点点时的重测设置：`enabled`、`times`、`percent` |
-| `judging` | 对象 | 判断超时的设置：`limitFactor`，`standardMs`（没有标准环境时为 `null`） |
+| `judging` | 对象 | 判断超时的设置：`limitFactor`，`standardMs`（没有标准环境时为 `null`），`standardOutdated`（以前填写的用时来自旧版基准程序，需要重新填写时为 `true`） |
 
 ### 3.2 GET /algohone/api/problems
 
