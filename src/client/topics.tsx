@@ -9,7 +9,7 @@ import type { ReactElement } from 'react'
 import type { DifficultyLevel, PresetDetail, ProblemEntry, Topic } from '../api/contract.js'
 import { foldTopic, MAX_DIFFICULTY, topicResolver } from '../api/pick.js'
 import { BackIcon, PlusIcon } from './icons.js'
-import { DetailHead } from './layout.js'
+import { DetailHead, useTicks } from './layout.js'
 import type { RunAction } from './shared.js'
 
 /** The topic being edited, or the start of a new one. */
@@ -34,6 +34,7 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
   const [filter, setFilter] = useState('')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [adjusting, setAdjusting] = useState(false)
+  const ticks = useTicks()
 
   const { byTopic, unknown } = useMemo(() => {
     const resolve = topicResolver(topics)
@@ -46,6 +47,8 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
   const wanted = foldTopic(filter)
   const visible = topics.filter((topic) => wanted === '' || [topic.name, ...topic.aliases, topic.group, levelName(levels, topic.difficulty)].some((text) => foldTopic(text).includes(wanted)))
   const groups = [...new Set(visible.map((topic) => topic.group))]
+  const listed = groups.flatMap((group) => visible.filter((topic) => topic.group === group).map((topic) => topic.id))
+  const picked = topics.filter((topic) => ticks.picked.has(topic.id))
   const form = (topic: Topic | undefined, name: string): ReactElement => (
     <TopicForm key={topic?.id ?? name} {...props} topic={topic} initialName={name} related={topic === undefined ? [] : byTopic.get(topic.name) ?? []} onClose={() => setEditing(null)} />
   )
@@ -80,12 +83,13 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
         {groups.map((group) => (
           <div key={group}>
             <h4 className="aho-topic-group">{group}</h4>
-            <ul className="aho-rows">
+            <ul className="aho-rows aho-topic-ticks">
               {visible.filter((topic) => topic.group === group).map((topic) => {
                 const open = editing !== null && 'topic' in editing && editing.topic.id === topic.id
                 const count = byTopic.get(topic.name)?.length ?? 0
                 return (
                   <li key={topic.id} className={`aho-preset-item${open ? ' is-open' : ''}${topic.included ? '' : ' is-off'}`}>
+                    <input type="checkbox" aria-label={`选择 ${topic.name}`} checked={ticks.picked.has(topic.id)} onChange={(event) => ticks.toggle(topic.id, (event.nativeEvent as MouseEvent).shiftKey ? listed : undefined)} />
                     <strong title={topic.name}>{topic.name}</strong>
                     <span className="aho-hint" title={topic.aliases.join('、')}>{topic.aliases.length === 0 ? '' : `别名：${topic.aliases.join('、')}`}</span>
                     <span className="aho-preset-state">{topic.included ? '' : '已停用，'}{count === 0 ? '' : `${count} 道题，`}{levelName(levels, topic.difficulty)} {topic.difficulty}</span>
@@ -98,7 +102,50 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
           </div>
         ))}
       </section>
+      {picked.length === 0 ? null : <TopicBar key={picked.map((topic) => topic.id).join()} {...props} picked={picked} byTopic={byTopic} onClear={() => ticks.set([])} />}
     </>
+  )
+}
+
+/** Operations on the ticked topics. Merging says which problems it retags before it does. */
+function TopicBar(props: ViewProps & { readonly picked: readonly Topic[]; readonly byTopic: ReadonlyMap<string, readonly ProblemEntry[]>; readonly onClear: () => void }): ReactElement {
+  const { preset, picked, disabled, run } = props
+  const [into, setInto] = useState<string | null>(null)
+  const target = picked.find((topic) => topic.id === into)
+  const from = picked.filter((topic) => topic.id !== into)
+  const related = [...new Set(from.flatMap((topic) => props.byTopic.get(topic.name) ?? []))]
+  const include = (included: boolean): void => {
+    void run('topics-include', `${included ? '启用' : '停用'} ${picked.length} 个知识点`, { kind: 'topics-include', preset: preset.id, topics: picked.map((topic) => topic.id), included }).then((ok) => { if (ok) props.onClear() })
+  }
+  const merge = (): void => {
+    void run('topic-merge', `并入 ${target!.name}`, { kind: 'topic-merge', from: from.map((topic) => topic.id), into: target!.id, retag: related.map((problem) => problem.path) }).then((ok) => { if (ok) props.onClear() })
+  }
+  return (
+    <div className="aho-dock is-inline" role="region" aria-label="批量操作知识点">
+      {target === undefined ? null : (
+        <div className="aho-dock-window">
+          <h3>合并知识点</h3>
+          <label className="aho-field">
+            <span>保留</span>
+            <select className="aho-select" value={target.id} onChange={(event) => setInto(event.target.value)}>
+              {picked.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
+            </select>
+          </label>
+          <p className="aho-hint">{from.map((topic) => topic.name).join('、')} 会成为“{target.name}”的别名，对所有预设生效。{related.length === 0 ? '没有题目在用它们。' : `${related.length} 道题的标签会改为“${target.name}”：${related.map((problem) => problem.name).join('、')}`}</p>
+          <div className="aho-row">
+            <button type="button" className="aho-btn danger is-confirm" disabled={disabled} onClick={merge}>确认合并 {from.length} 个</button>
+            <button type="button" className="aho-btn" onClick={() => setInto(null)}>取消</button>
+          </div>
+        </div>
+      )}
+      <div className="aho-dock-bar">
+        <strong>已选 {picked.length} 个知识点</strong>
+        <button type="button" className="aho-btn" disabled={disabled || preset.builtin || picked.every((topic) => topic.included)} title={preset.builtin ? '内置预设不能改，请先复制一份' : undefined} onClick={() => include(true)}>启用</button>
+        <button type="button" className="aho-btn" disabled={disabled || preset.builtin || picked.every((topic) => !topic.included)} title={preset.builtin ? '内置预设不能改，请先复制一份' : undefined} onClick={() => include(false)}>停用</button>
+        <button type="button" className="aho-btn" disabled={disabled || picked.length < 2} onClick={() => setInto(target === undefined ? picked[0]!.id : null)}>合并</button>
+        <button type="button" className="aho-btn ghost" onClick={props.onClear}>清除</button>
+      </div>
+    </div>
   )
 }
 

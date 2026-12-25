@@ -181,6 +181,9 @@ const OJ_TEST_TIMEOUT_MS = 8_000
 /** Deepest directory level scanned for problem packages, relative to the root. */
 const MAX_SCAN_DEPTH = 4
 
+/** Longest stretch for which reading the problems keeps other requests waiting. */
+const SCAN_SLICE_MS = 15
+
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
 export class BadRequestError extends Error {
   constructor(message: string) {
@@ -408,8 +411,8 @@ export class WorkbenchService {
    * @returns one entry per directory holding `spec.json`, ordered by name.
    */
   async problems(): Promise<ProblemEntry[]> {
-    const directories = await this.scanProblemDirs()
-    return directories.map((path): ProblemEntry => {
+    const found: Promise<ProblemEntry>[] = []
+    const read = async (path: string): Promise<ProblemEntry> => {
       const dataFiles = listNames(join(path, 'data'))
       const badges = this.badgesOf(path, dataFiles)
       return {
@@ -417,10 +420,20 @@ export class WorkbenchService {
         path,
         badges,
         stages: problemStages(path, badges, dataFiles),
-        verified: verifiedState(path, dataFiles),
         publications: publicationsOf(path, dataFiles),
+        verified: await verifiedState(path, dataFiles),
       }
-    })
+    }
+    let since = performance.now()
+    for (const path of await this.scanProblemDirs()) {
+      found.push(read(path))
+      // The reads are synchronous, so let other requests in between when there are many problems or the disk is slow.
+      if (performance.now() - since > SCAN_SLICE_MS) {
+        await new Promise((resolve) => setImmediate(resolve))
+        since = performance.now()
+      }
+    }
+    return Promise.all(found)
   }
 
   /**

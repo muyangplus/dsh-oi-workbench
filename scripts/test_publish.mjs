@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -1050,13 +1050,43 @@ test('记住验题与发布的结果，之后有改动时提示重做，核对�
   assert.deepEqual(await now(), ['ok', 'T1 true'])
 })
 
-test('spec.json 中写成 1.0 的整数不会让验题结果一直显示过期', (t) => {
+test('spec.json 中写成 1.0 的整数不会让验题结果一直显示过期', async (t) => {
   const { home } = workbench(t)
   const dir = join(home, 'ws/apple')
   writeFileSync(join(dir, 'spec.json'), '{"title":"x","time":1.0,"cases":[{"input":"1.in","score":100.0}]}')
   const code = 'import sys; sys.path.insert(0, sys.argv[1]); import check_state; check_state.Recorder(sys.argv[2], "verify").save(True, "")'
   assert.equal(spawnSync('python3', ['-c', code, join(ROOT, 'skills/algohone/generator'), dir]).status, 0)
-  assert.equal(verifiedState(dir, readdirSync(join(dir, 'data'))), 'ok')
+  assert.equal(await verifiedState(dir, readdirSync(join(dir, 'data'))), 'ok')
+})
+
+test('只有修改时间变化的数据核对一次，重新打开面板也不再读取', async (t) => {
+  const { home } = workbench(t)
+  const dir = join(home, 'ws/apple')
+  const code = 'import sys; sys.path.insert(0, sys.argv[1]); import check_state; check_state.Recorder(sys.argv[2], "verify").save(True, "")'
+  assert.equal(spawnSync('python3', ['-c', code, join(ROOT, 'skills/algohone/generator'), dir]).status, 0)
+  const input = join(dir, 'data/1.in')
+  const content = readFileSync(input)
+  const touch = (seconds) => utimesSync(input, new Date(seconds * 1000), new Date(seconds * 1000))
+  const names = readdirSync(join(dir, 'data'))
+  // 每次都重新载入模块，相当于重新打开面板。
+  let round = 0
+  const reopened = async () => (await import(`../lib/api/flow.js?round=${round += 1}`)).verifiedState(dir, names)
+
+  touch(1_700_000_000)
+  assert.equal(await reopened(), 'ok')
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, '.aho/digests.json'), 'utf8')).files), ['data/1.in'])
+  // 大小与修改时间都不变时沿用保存的摘要；内容不同却仍为 ok，说明没有再读取。
+  const other = Buffer.from(content)
+  other[0] ^= 1
+  writeFileSync(input, other)
+  touch(1_700_000_000)
+  assert.equal(await reopened(), 'ok')
+  touch(1_700_000_100)
+  assert.equal(await reopened(), 'stale', '修改时间又变了，重新核对')
+  writeFileSync(input, content)
+  touch(1_700_000_200)
+  writeFileSync(join(dir, '.aho/digests.json'), '{')
+  assert.equal(await reopened(), 'ok', '保存的摘要损坏时重新计算')
 })
 
 test('出题进度取自目录内容，打包后修改数据会退回', async (t) => {

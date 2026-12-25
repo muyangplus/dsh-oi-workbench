@@ -312,6 +312,21 @@ export const STYLES = `
   cursor: pointer;
   transition: color 0.15s;
 }
+/* The count has a line of its own, so that four filters fit the narrow list with any number of problems. */
+.aho-filters button {
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0 2px;
+  line-height: 1.35;
+}
+.aho-filters button > span {
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
 .aho-views button {
   height: 30px;
   padding: 0 16px;
@@ -325,7 +340,7 @@ export const STYLES = `
 }
 :is(.aho-filters, .aho-views) > .aho-highlight {
   border-radius: 7px;
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 .aho-items {
@@ -451,6 +466,8 @@ export const STYLES = `
   flex-direction: column;
   gap: 12px;
 }
+/* The gradient fills the border box: sized to the padding box it repeats under the border, and Chrome
+   then draws the whole height of a card again for every tile, which makes long cards stutter. */
 .aho-card,
 .aho-form,
 .aho-section,
@@ -458,7 +475,7 @@ export const STYLES = `
 .aho-detail > .aho-kv {
   border: 1px solid var(--aho-border);
   border-radius: 14px;
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   box-shadow: var(--aho-shadow);
 }
 .aho-section,
@@ -946,6 +963,10 @@ export const STYLES = `
   padding: 6px 0;
   border-top: 1px solid var(--aho-border);
 }
+.aho-rows.is-long > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 42px;
+}
 .aho-rows > li:first-child {
   border-top: none;
 }
@@ -1163,7 +1184,7 @@ export const STYLES = `
   padding: 0 13px;
   border: 1px solid var(--aho-border-strong);
   border-radius: 9px;
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   color: var(--aho-text);
   font: inherit;
   font-size: 13px;
@@ -1176,7 +1197,7 @@ export const STYLES = `
   transform: scale(0.97);
 }
 .aho-btn:hover:not(:disabled) {
-  background: linear-gradient(var(--aho-hover), var(--aho-hover)), var(--aho-base);
+  background: linear-gradient(var(--aho-hover), var(--aho-hover)) border-box, var(--aho-base);
 }
 .aho-btn:disabled {
   opacity: 0.45;
@@ -1363,6 +1384,8 @@ export const STYLES = `
   padding: 6px 8px;
   border-radius: 7px;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 33px;
 }
 .aho-pick:hover {
   background: var(--aho-hover);
@@ -1438,7 +1461,7 @@ export const STYLES = `
   max-height: 42%;
   min-height: 0;
   border-top: 1px solid var(--aho-border);
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   animation: aho-rise 0.24s var(--aho-ease);
 }
 .aho-detail > .aho-log {
@@ -1999,6 +2022,16 @@ export const STYLES = `
   padding: 10px 14px 12px;
   border-top: 1px solid var(--aho-border);
   animation: aho-rise 0.2s var(--aho-ease);
+}
+.aho-dock.is-inline {
+  position: sticky;
+  bottom: 0;
+  padding: 0;
+  border: none;
+}
+.aho-dock.is-inline > .aho-dock-window {
+  right: 0;
+  width: min(560px, 100%);
 }
 .aho-dock.is-narrow-only {
   display: none;
