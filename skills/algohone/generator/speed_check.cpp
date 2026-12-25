@@ -1,7 +1,7 @@
 // 性能比对的测速程序：四类常见的计算各做一小段，见 speed_check.py。
-// 每行是一类的名称与各轮的 CPU 毫秒，最后一行是全程的墙钟毫秒与 CPU 毫秒。
+// 参数是类别，读写数据还要一个临时文件。每次运行只做一类，因此像真实的解法一样包含启动与申请内存的开销。
+// 输出整个进程用的 CPU 毫秒。
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -34,13 +34,10 @@ static void compute() {
 
 // 内存访问：在两个 8 MB 的数组里沿随机的链走，再按不连续的顺序更新。
 static void memory() {
-    static vector<unsigned> next, sum;
     const unsigned n = 1u << 21;
-    if (next.empty()) {
-        next.resize(n), sum.resize(n);
-        for (unsigned i = 0; i < n; i++) next[i] = i;
-        for (unsigned i = n - 1; i > 0; i--) swap(next[i], next[next_random() % i]);
-    }
+    vector<unsigned> next(n), sum(n);
+    for (unsigned i = 0; i < n; i++) next[i] = i;
+    for (unsigned i = n - 1; i > 0; i--) swap(next[i], next[next_random() % i]);
     unsigned at = 0;
     for (int i = 0; i < 400000; i++) at = next[at], sum[at] += i;
     for (unsigned i = 0; i < n; i++) sum[i * 7919u & (n - 1)] += next[i];
@@ -57,8 +54,12 @@ static void containers() {
         q.push(make_pair(a[i].second, a[i].first));
         if (i % 3 == 2) sink += q.top().second, q.pop();
     }
-    map<int, int> count;
-    for (int i = 0; i < 100000; i++) count[next_random() % 50000]++;
+    map<string, int> count;
+    for (int i = 0; i < 60000; i++) {
+        string word(6, 'a');
+        for (char &c : word) c += next_random() % 5;
+        count[word]++;
+    }
     sink += count.size();
 }
 
@@ -74,27 +75,11 @@ static void transfer(const char *path) {
 }
 
 int main(int argc, char *argv[]) {
-    if (argc < 3) return 1;
-    const int rounds = max(1, atoi(argv[1]));
-    const char *names[] = {"compute", "memory", "containers", "transfer"};
-    vector<double> used[4];
-    chrono::steady_clock::time_point wall = chrono::steady_clock::now();
-    clock_t begin = clock();
-    // 第 0 轮只用来预热，让处理器升到正常频率。各类轮流做，避免某一类独自遇上降频。
-    for (int r = 0; r <= rounds; r++)
-        for (int k = 0; k < 4; k++) {
-            clock_t start = clock();
-            if (k == 0) compute();
-            if (k == 1) memory();
-            if (k == 2) containers();
-            if (k == 3) transfer(argv[2]);
-            if (r > 0) used[k].push_back(1000.0 * (clock() - start) / CLOCKS_PER_SEC);
-        }
-    for (int k = 0; k < 4; k++) {
-        printf("%s", names[k]);
-        for (size_t i = 0; i < used[k].size(); i++) printf(" %.3f", used[k][i]);
-        puts("");
-    }
-    double cpu = 1000.0 * (clock() - begin) / CLOCKS_PER_SEC;
-    printf("total %.3f %.3f %llu\n", chrono::duration<double, milli>(chrono::steady_clock::now() - wall).count(), cpu, sink);
+    const string name = argc > 1 ? argv[1] : "";
+    if (name == "compute") compute();
+    else if (name == "memory") memory();
+    else if (name == "containers") containers();
+    else if (name == "transfer" && argc > 2) transfer(argv[2]);
+    else return 1;
+    printf("%.3f %llu\n", 1000.0 * clock() / CLOCKS_PER_SEC, sink);
 }

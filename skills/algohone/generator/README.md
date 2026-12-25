@@ -355,7 +355,7 @@ python generator/benchmark.py --reset                # 清除标准环境
 python generator/speed_check.py [--json]
 ```
 
-- 运行 `speed_check.cpp` 约一秒，与内置标准环境比较整数运算、内存访问、排序与 STL、读写数据四类用时，输出慢几倍。
+- 运行 `speed_check.cpp` 约两秒，与内置标准环境比较整数运算、内存访问、排序与 STL、读写数据四类用时，输出慢几倍。
 - 不保存设置，也不改变怎样判断超时。`algohone speed` 与面板的引导按结果给出倍数的建议。
 
 ## 答案上界（answer_bound.py）
