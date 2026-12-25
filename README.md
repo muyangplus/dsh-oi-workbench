@@ -93,6 +93,8 @@ npx @muyangplus/algohone panel
 遇到问题或有建议时，请[新建 issue](https://github.com/muyangplus/algohone/issues/new/choose)。
 需要附上哪些信息、怎样提交改动，见[反馈与贡献](docs/contributing.md)。
 
+出题时帮上了忙的话，欢迎点个 Star。
+
 ## 许可证
 
 本项目采用 [Apache License 2.0](LICENSE)，第三方组件的说明见 [NOTICE.md](NOTICE.md)。

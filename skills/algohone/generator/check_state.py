@@ -170,15 +170,19 @@ def state_path(pdir, *names):
     return os.path.join(adopt_state(os.path.join(pdir, STATE_FOLDER), os.path.join(pdir, FOLDER)), *names)
 
 
-def state_folder(pdir):
-    """建立 .aho/ 并返回它的路径。"""
-    folder = state_path(pdir)
+def ignored_folder(folder):
+    """建立一个 git 整个忽略的目录并返回它的路径；已有的 .gitignore 不改动。"""
     os.makedirs(folder, exist_ok=True)
     ignore = os.path.join(folder, ".gitignore")
     if not os.path.exists(ignore):
         with open(ignore, "w", encoding="utf-8") as f:
             f.write("*\n")
     return folder
+
+
+def state_folder(pdir):
+    """建立 .aho/ 并返回它的路径。"""
+    return ignored_folder(state_path(pdir))
 
 
 def write_record(pdir, name, record):

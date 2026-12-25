@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
-import { devNull, tmpdir } from 'node:os'
+import { cpus, devNull, tmpdir } from 'node:os'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type {
@@ -70,7 +70,7 @@ import { GitError, ProblemHistory } from './git.js'
 import { isLegacyCredential, setting, stateFolder } from './legacy.js'
 import { CreateError, problemFiles, readNewProblem, untouchedFiles, writeProblem } from './create.js'
 import { contestsByProblem, describeGroup, MAX_DIFFICULTY, foldTopic, pickProblems, shortageText, topicResolver } from './pick.js'
-import { BatchRunner, checkListener, readBatchView, saveBatchView } from './batch.js'
+import { BatchRunner, checkListener, isBatchJobs, readBatchSettings, saveBatchSettings } from './batch.js'
 import { Inbox, TEXT_LIMIT } from './inbox.js'
 import { fillContest, PresetError, PresetStore, replaceDifficulty, replaceStatement, replaceTags } from './presets.js'
 import { isJudgingNumber, readJudging, saveJudging } from './judging.js'
@@ -429,7 +429,8 @@ export class WorkbenchService {
       machines: this.machines(),
       guide: readGuide(this.homeDir, problems.length > 0 || contests.length > 0 || oj.profiles.length > 0),
       inbox: this.inbox.state(),
-      batchView: readBatchView(this.homeDir),
+      ...readBatchSettings(this.homeDir),
+      cores: cpus().length || 1,
     }
   }
 
@@ -665,7 +666,12 @@ export class WorkbenchService {
       }
       case 'batch-view': {
         if (action.view !== 'bar' && action.view !== 'page') throw new BadRequestError('view 无效')
-        saveBatchView(this.homeDir, action.view)
+        saveBatchSettings(this.homeDir, { batchView: action.view })
+        return { ok: true, message: '已保存', state: await this.state() }
+      }
+      case 'batch-jobs': {
+        if (action.jobs !== null && !isBatchJobs(action.jobs)) throw new BadRequestError('同时处理的题数应为 1 到 256 的整数')
+        saveBatchSettings(this.homeDir, { batchJobs: action.jobs })
         return { ok: true, message: '已保存', state: await this.state() }
       }
       case 'problems-edit': return this.editProblems(action)

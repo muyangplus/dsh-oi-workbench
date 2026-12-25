@@ -76,7 +76,23 @@ export interface BatchContext {
 
 const dirsOf = (problems: readonly ProblemEntry[]): string[] => problems.map((problem) => problem.path)
 
-function CheckForm({ selected, disabled, run }: BatchContext): ReactElement {
+/** How many problems a check handles at once. Fewer leave the computer usable; a value set elsewhere is offered as well. */
+function JobsChoice({ state, disabled, run }: Pick<BatchContext, 'state' | 'disabled' | 'run'>): ReactElement {
+  const { batchJobs, cores } = state
+  const choices = [...new Set([Math.ceil(cores / 2), Math.ceil(cores / 4), 1, ...(batchJobs === null ? [] : [batchJobs])])]
+    .filter((jobs) => jobs < cores || jobs === batchJobs).sort((left, right) => right - left)
+  return (
+    <label className="aho-row" title="适用于校验、对拍、检查题目与重造数据，下次开始时生效">
+      <span className="aho-hint">最多同时处理</span>
+      <select className="aho-select" value={batchJobs ?? ''} disabled={disabled} onChange={(event) => void run('batch-jobs', '保存并行数', { kind: 'batch-jobs', jobs: event.target.value === '' ? null : Number(event.target.value) })}>
+        <option value="">{cores} 道（占满全部核心）</option>
+        {choices.map((jobs) => <option key={jobs} value={jobs}>{jobs} 道</option>)}
+      </select>
+    </label>
+  )
+}
+
+function CheckForm({ state, selected, disabled, run }: BatchContext): ReactElement {
   const [steps, setSteps] = useState<readonly BatchStep[]>(['validate', 'verify', 'stress', 'check'])
   const [reuse, setReuse] = useState(true)
   return (
@@ -90,6 +106,7 @@ function CheckForm({ selected, disabled, run }: BatchContext): ReactElement {
         ))}
       </div>
       <label className="aho-check"><input type="checkbox" checked={reuse} onChange={(event) => setReuse(event.target.checked)} />跳过已经通过、之后没有改动的</label>
+      <JobsChoice state={state} disabled={disabled} run={run} />
       <div className="aho-row">
         <button type="button" className="aho-btn primary" disabled={disabled || steps.length === 0} onClick={() => void run('batch', '批量检查', { kind: 'batch-check', dirs: dirsOf(selected), steps, rerun: !reuse })}>
           <CheckIcon size={13} />开始检查 {selected.length} 道
@@ -251,13 +268,14 @@ function VersionForm({ git, selected, disabled, run }: BatchContext): ReactEleme
   )
 }
 
-function DataForm({ selected, disabled, run }: BatchContext): ReactElement {
+function DataForm({ state, selected, disabled, run }: BatchContext): ReactElement {
   const of = dirsOf(selected).join('\n')
   const [asked, setAsked] = useState('')
   return (
     <>
       <p className="aho-hint">用各题的生成器重新生成输入，再用标程生成答案。有变化的旧文件备份到 data-backup/，没有生成器的题目会跳过。</p>
       {asked === of ? <p className="aho-hint aho-warn">会改写这些题的 data/：{selected.map((problem) => problem.name).join('、')}</p> : null}
+      <JobsChoice state={state} disabled={disabled} run={run} />
       <div className="aho-row">
         {asked !== of ? <button type="button" className="aho-btn" disabled={disabled} onClick={() => setAsked(of)}>重造 {selected.length} 道题的数据</button> : (
           <>

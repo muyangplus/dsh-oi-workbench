@@ -62,7 +62,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 来源、镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
 
-`retest` 与 `retest-times` 不属于更新，见[超时后重测](checking.md#超时后重测)。`limit-factor` 与 `standard-ms` 见[怎样判断超时](checking.md#怎样判断超时)。
+`retest` 与 `retest-times` 不属于更新，见[超时后重测](checking.md#超时后重测)。`limit-factor` 与 `standard-ms` 见[怎样判断超时](checking.md#怎样判断超时)，`batch-jobs` 见[批量检查](checking.md#批量检查)。
 
 ## MCP 工具
 

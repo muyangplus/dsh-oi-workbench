@@ -140,6 +140,7 @@ Tick the boxes in front of the titles in the Problems (题目) list, and a bar w
 | More (更多) | Save versions, regenerate data, and choose where batch operations are shown |
 
 - Under More (更多) you can show batch operations on the right instead. Both layouts offer the same operations, and the panel remembers your choice.
+- Batch checking and regenerating data use all processor cores by default. To keep using the computer meanwhile, choose a smaller number in 「最多同时处理」 (problems at once). Solutions are always verified one problem at a time, so that is not affected.
 - A batch runs in the background, one problem after another, and only one batch runs at a time. You can switch to other tabs or stop it at any time. Finished results are kept.
 - When a problem fails, the batch goes on with the next one, and at the end the failed problems are listed first with the reasons. Publishing stops after three failures in a row.
 - Regenerating data rewrites `data/`, and updating overwrites online problems. Both list the problems first and only run after you confirm. Problems cannot be deleted in batches.

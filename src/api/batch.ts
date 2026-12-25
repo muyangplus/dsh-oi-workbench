@@ -154,19 +154,38 @@ function describe({ step, status, message, warnings = 0, reused }: CheckEvent): 
   return `${label}${status === '缺少' ? '没有做' : status}${message ? `：${message}` : ''}`
 }
 
-/** The saved choice of where batch operations appear; the bar unless the user changed it. */
-export function readBatchView(homeDir: string): BatchView {
-  try {
-    const value: unknown = JSON.parse(readFileSync(join(homeDir, 'panel.json'), 'utf8'))
-    if ((value as { batchView?: unknown } | null)?.batchView === 'page') return 'page'
-  } catch { /* never changed, or damaged */ }
-  return 'bar'
+/** Smallest and largest number of problems handled at once. */
+export const BATCH_JOBS = [1, 256] as const
+
+/** Whether a value can be saved as the number of problems handled at once. */
+export function isBatchJobs(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= BATCH_JOBS[0] && (value as number) <= BATCH_JOBS[1]
 }
 
-export function saveBatchView(homeDir: string, batchView: BatchView): void {
+/** What the user chose for batches. */
+export interface BatchSettings {
+  /** Where batch operations appear; the bar unless the user changed it. */
+  readonly batchView: BatchView
+  /** Problems handled at once, also read by `default_jobs` in `generator/batch_check.py`; `null` for one per processor core. */
+  readonly batchJobs: number | null
+}
+
+/** The saved choices; anything missing or invalid gets its default. */
+export function readBatchSettings(homeDir: string): BatchSettings {
+  let saved: Record<string, unknown> = {}
+  try {
+    const value: unknown = JSON.parse(readFileSync(join(homeDir, 'panel.json'), 'utf8'))
+    if (typeof value === 'object' && value !== null) saved = value as Record<string, unknown>
+  } catch { /* never changed, or damaged */ }
+  return { batchView: saved.batchView === 'page' ? 'page' : 'bar', batchJobs: isBatchJobs(saved.batchJobs) ? saved.batchJobs : null }
+}
+
+/** Change some of the choices; the values must be valid. */
+export function saveBatchSettings(homeDir: string, change: Partial<BatchSettings>): void {
+  const next = { ...readBatchSettings(homeDir), ...change }
   mkdirSync(homeDir, { recursive: true })
   const file = join(homeDir, 'panel.json')
   const temporary = `${file}.${process.pid}.tmp`
-  writeFileSync(temporary, `${JSON.stringify({ batchView }, null, 2)}\n`)
+  writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`)
   renameSync(temporary, file)
 }
