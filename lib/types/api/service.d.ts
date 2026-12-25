@@ -289,6 +289,8 @@ export declare class WorkbenchService {
     private changeEnvironment;
     /** Change whether test cases slightly over the time limit are judged again. */
     private saveRetest;
+    /** Change how local judging decides that a solution is too slow. */
+    private saveJudging;
     /** Send an instruction to an agent, take it back, or change whether the panel asks first. */
     private instruct;
     /** Check for, install, or configure updates of this system. */

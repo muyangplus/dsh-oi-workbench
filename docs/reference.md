@@ -60,7 +60,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 来源、镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
 
-`retest`、`retest-times` 与 `retest-percent` 不属于更新，见[超时一点点时重测](checking.md#超时一点点时重测)。
+`retest`、`retest-times` 与 `retest-percent` 不属于更新，见[超时一点点时重测](checking.md#超时一点点时重测)。`limit-factor` 与 `standard-ms` 见[怎样判断超时](checking.md#怎样判断超时)。
 
 ## MCP 工具
 
@@ -101,7 +101,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `AHO_SOLUTION_PYTHON` | 运行 Python 解法的解释器，默认优先使用 `pypy3`，见[解法的语言](checking.md#解法的语言) |
 | `AHO_HOME` | 系统数据目录，默认 `~/.algohone`；已有旧版本的数据目录时沿用它 |
 | `AHO_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
-| `AHO_IGNORE_BUSY` | 设为 1 时不判断[机器是否正忙](checking.md#机器正忙时)或较慢，超时总是按本机用时 |
+| `AHO_IGNORE_BUSY` | 设为 1 时不判断[机器是否正忙](checking.md#机器正忙时)，也不按标准环境换算 |
 | `AHO_NATIVE` | 设为 0 时不使用 C++ 加速内核，评测与对拍的结论不变，只是较慢 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
@@ -148,7 +148,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/verify_solutions.py` | 一键验题 |
 | `generator/blind_batch.py` | 批量盲审：导出多道题的题面，保存报告并汇总 |
 | `generator/batch_check.py` | 对整个题库做校验、验题、对拍与题目检查，也可以重造数据，最后给出汇总表 |
-| `generator/benchmark.py` | 测量本机速度，设置换算用时的[参考机器](checking.md#换算用时) |
+| `generator/benchmark.py` | 查看和设置[怎样判断超时](checking.md#怎样判断超时)，并测量本机速度 |
 | `generator/make_data.py` | 重造全部测试数据，或只重算答案 |
 | `generator/validate_data.py` | 校验测试数据的格式与范围 |
 | `generator/stress_test.py` | 随机小数据对拍，保存反例 |
