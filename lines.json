@@ -1,0 +1,216 @@
+{
+ "schema": 1,
+ "version": 2,
+ "updated": "2026-12-25T17:30:00Z",
+ "sources": [
+  {
+   "id": "site",
+   "name": "官网",
+   "bases": {
+    "file": "https://www.muyangplus.top/dl/"
+   },
+   "mirrors": []
+  },
+  {
+   "id": "github",
+   "name": "GitHub",
+   "bases": {
+    "release": "https://github.com/",
+    "raw": "https://raw.githubusercontent.com/"
+   },
+   "mirrors": [
+    {
+     "id": "ghproxy.net",
+     "name": "ghproxy.net",
+     "urls": {
+      "release": "https://ghproxy.net/{url}",
+      "raw": "https://ghproxy.net/{url}"
+     }
+    },
+    {
+     "id": "gh-proxy.com",
+     "name": "gh-proxy.com",
+     "urls": {
+      "release": "https://gh-proxy.com/{url}",
+      "raw": "https://gh-proxy.com/{url}"
+     }
+    },
+    {
+     "id": "ghfast.top",
+     "name": "ghfast.top",
+     "urls": {
+      "release": "https://ghfast.top/{url}",
+      "raw": "https://ghfast.top/{url}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "npm",
+   "name": "npm",
+   "bases": {
+    "package": "https://registry.npmjs.org/"
+   },
+   "mirrors": [
+    {
+     "id": "repo.huaweicloud.com",
+     "name": "华为云",
+     "urls": {
+      "package": "https://repo.huaweicloud.com/repository/npm/{path}"
+     }
+    },
+    {
+     "id": "mirrors.cloud.tencent.com",
+     "name": "腾讯云",
+     "urls": {
+      "package": "https://mirrors.cloud.tencent.com/npm/{path}"
+     }
+    },
+    {
+     "id": "registry.npmmirror.com",
+     "name": "npmmirror",
+     "urls": {
+      "package": "https://registry.npmmirror.com/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pypi",
+   "name": "PyPI",
+   "bases": {
+    "index": "https://pypi.org/simple/",
+    "file": "https://files.pythonhosted.org/packages/"
+   },
+   "mirrors": [
+    {
+     "id": "mirrors.aliyun.com",
+     "name": "阿里云",
+     "urls": {
+      "index": "https://mirrors.aliyun.com/pypi/simple/{path}",
+      "file": "https://mirrors.aliyun.com/pypi/packages/{path}"
+     }
+    },
+    {
+     "id": "repo.huaweicloud.com",
+     "name": "华为云",
+     "urls": {
+      "index": "https://repo.huaweicloud.com/repository/pypi/simple/{path}",
+      "file": "https://repo.huaweicloud.com/repository/pypi/packages/{path}"
+     }
+    },
+    {
+     "id": "mirrors.cloud.tencent.com",
+     "name": "腾讯云",
+     "urls": {
+      "index": "https://mirrors.cloud.tencent.com/pypi/simple/{path}",
+      "file": "https://mirrors.cloud.tencent.com/pypi/packages/{path}"
+     }
+    },
+    {
+     "id": "pypi.tuna.tsinghua.edu.cn",
+     "name": "清华",
+     "urls": {
+      "index": "https://pypi.tuna.tsinghua.edu.cn/simple/{path}",
+      "file": "https://pypi.tuna.tsinghua.edu.cn/packages/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pytorch",
+   "name": "PyTorch",
+   "bases": {
+    "wheel": "https://download.pytorch.org/whl/"
+   },
+   "mirrors": [
+    {
+     "id": "mirrors.aliyun.com",
+     "name": "阿里云",
+     "urls": {
+      "wheel": "https://mirrors.aliyun.com/pytorch-wheels/{path}"
+     }
+    },
+    {
+     "id": "mirror.sjtu.edu.cn",
+     "name": "上海交大",
+     "urls": {
+      "wheel": "https://mirror.sjtu.edu.cn/pytorch-wheels/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "huggingface",
+   "name": "Hugging Face",
+   "bases": {
+    "file": "https://huggingface.co/"
+   },
+   "mirrors": [
+    {
+     "id": "hf-mirror.com",
+     "name": "hf-mirror",
+     "urls": {
+      "file": "https://hf-mirror.com/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "python",
+   "name": "Python 安装包",
+   "bases": {
+    "file": "https://www.python.org/ftp/python/"
+   },
+   "mirrors": [
+    {
+     "id": "registry.npmmirror.com",
+     "name": "npmmirror",
+     "urls": {
+      "file": "https://registry.npmmirror.com/-/binary/python/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "playwright",
+   "name": "Playwright",
+   "bases": {
+    "file": "https://cdn.playwright.dev/dbazure/download/playwright/"
+   },
+   "mirrors": [
+    {
+     "id": "registry.npmmirror.com",
+     "name": "npmmirror",
+     "urls": {
+      "file": "https://registry.npmmirror.com/-/binary/playwright/{path}"
+     }
+    }
+   ]
+  },
+  {
+   "id": "modelscope",
+   "name": "魔搭",
+   "bases": {
+    "file": "https://modelscope.cn/"
+   },
+   "mirrors": []
+  },
+  {
+   "id": "android",
+   "name": "谷歌 adb",
+   "bases": {
+    "file": "https://dl.google.com/android/repository/"
+   },
+   "mirrors": []
+  }
+ ],
+ "probe": {
+  "bytes": 262144,
+  "timeout_ms": 5000,
+  "ttl_hours": 24,
+  "min_bytes_per_second": 20480,
+  "slow_seconds": 15,
+  "rest_minutes": 60
+ }
+}

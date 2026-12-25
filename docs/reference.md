@@ -54,13 +54,15 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `check-update` | `on`、`off`：每天检查一次更新 | `on` |
 | `auto-update` | `on`、`off`：检查到新版本后自动安装，关闭检查时不生效 | `on` |
 | `update-channel` | `stable`（只收到正式版）、`beta`（同时收到测试版） | `stable` |
-| `update-source` | `auto`（依次尝试）、`npm-config`（沿用 npm 配置）、`npm`（官方源）、`npmmirror`、`github`，或以 `https://` 开头的 npm 源地址 | `auto` |
-| `update-mirror` | 来源为 `github` 时的下载线路：`auto`（先直连再试镜像）、`direct`（直连）、`gh-proxy.com`、`github.ednovas.xyz`、`ghfast.top`，或以 `https://` 开头的镜像地址 | `auto` |
+| `update-source` | `auto`（自动选择最快的）、`npm`、`github` | `auto` |
+| `update-mirror` | 所选来源的镜像：`auto`（自动选择最快的）、`direct`（直连）、镜像代号（例如 `registry.npmmirror.com`、`gh-proxy.com`，以更新页列出的为准），或以 `https://` 开头的镜像地址。来源为 `npm` 时还可以是 `npm-config`（沿用 npm 配置） | `auto` |
 | `update-proxy` | `http://`、`https://` 或 `socks5://` 代理地址，`none` 表示沿用 npm 配置与环境变量 | `none` |
 
-自定义镜像的用法必须是把完整的 GitHub 地址接在镜像地址后面，例如 `https://镜像/https://github.com/…`。
+先设置来源，再设置镜像；更换来源后镜像恢复为 `auto`。0.7.0 及更早的写法 `update-source npmmirror`、`update-source npm-config` 与 `update-source <npm 源地址>` 仍然可用，等同来源 `npm` 加对应的镜像。
 
-来源、镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
+自定义 GitHub 镜像的用法必须是把完整的 GitHub 地址接在镜像地址后面，例如 `https://镜像/https://github.com/…`。
+
+镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
 
 `retest` 与 `retest-times` 不属于更新，见[超时后重测](checking.md#超时后重测)。`limit-factor` 与 `standard-ms` 见[怎样判断超时](checking.md#怎样判断超时)，`on-timeout` 与 `wide-factor` 见[不该超时的解法超时](checking.md#不该超时的解法超时)，`batch-jobs` 见[批量检查](checking.md#批量检查)。
 

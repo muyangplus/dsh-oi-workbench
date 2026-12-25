@@ -25,6 +25,7 @@
     "lib",
     ".claude-plugin",
     "gemini-extension.json",
+    "lines.json",
     "cordis.patch.yml",
     "panels",
     "skills",

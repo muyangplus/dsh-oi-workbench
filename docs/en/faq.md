@@ -19,7 +19,7 @@ This happens when plugin version 0.4.0 or earlier is installed in the same direc
 
 Updates go through npm, so the `npm` command must work. With npm 12, version 0.6.0 and earlier cannot find updates, so [update manually](installation.md#updating) once.
 The Updates (更新) tab of the panel shows why each source failed.
-If the network is the problem, switch to npmmirror, choose GitHub with a mirror, or set a network proxy.
+If the network is the problem, choose the source npm with the mirror npmmirror, choose GitHub with a mirror, or set a network proxy.
 A failure does not stop you from using the workbench, which tries again a few hours later.
 
 ### The install command says the content is of unknown origin and changes nothing

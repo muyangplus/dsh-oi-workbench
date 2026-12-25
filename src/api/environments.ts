@@ -40,7 +40,7 @@ const tomlEnd = (name: string): string => `# <<< ${name}`
 const CODEX_TOOL_TIMEOUT_SEC = 31 * 60
 
 /** 系统副本包含的内容；MCP 服务与独立面板都从这里运行。 */
-const APP_CONTENT = ['lib', 'skills', 'panels', 'package.json', 'LICENSE', 'NOTICE.md']
+const APP_CONTENT = ['lib', 'skills', 'panels', 'lines.json', 'package.json', 'LICENSE', 'NOTICE.md']
 
 /**
  * 默认的系统数据目录。改名前的目录只要还在就继续使用，已有的数据与 MCP 配置不需要搬动；

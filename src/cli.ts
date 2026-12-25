@@ -17,6 +17,7 @@ import { nextContestId } from './api/pick.js'
 import { isJudgingNumber, isTimeoutRule, JUDGING_RANGES, readJudging, saveJudging } from './api/judging.js'
 import { BATCH_JOBS, isBatchJobs, readBatchSettings, saveBatchSettings } from './api/batch.js'
 import { isRetestTimes, readRetest, RETEST_TIMES, saveRetest } from './api/retest.js'
+import { parseSource } from './api/update-source.js'
 import { updateSummary, Updater } from './api/update.js'
 import { nextStage, progressLine } from './api/progress.js'
 import { setting } from './api/legacy.js'
@@ -78,9 +79,9 @@ ${AGENT_IDS.map((id) => `  ${id.padEnd(10)}${agentLabel(id)}`).join('\n')}
   check-update   on|off   每天检查一次更新，默认 on
   auto-update    on|off   检查到新版本后自动安装，默认 on
   update-channel stable（只收到正式版，默认）| beta（同时收到测试版）
-  update-source  auto（依次尝试，默认）| npm-config（沿用 npm 配置）| npm | npmmirror | github | <npm 源地址>
-  update-mirror  来源为 github 时的下载线路：auto（先直连再试各镜像，默认）| direct |
-                 gh-proxy.com | github.ednovas.xyz | ghfast.top | <镜像地址>
+  update-source  auto（自动选择最快的，默认）| npm | github
+  update-mirror  所选来源的镜像，更换来源后恢复为 auto：auto（自动选择最快的，默认）| direct（直连）|
+                 <镜像代号> | <镜像地址> | npm-config（来源为 npm 时，沿用 npm 配置）
   update-proxy   <代理地址> | none（沿用 npm 配置与环境变量，默认）
   retest         on|off   评测与验题时，超时的测试点自动重测，默认 on
   retest-times   最多重测几次，1 到 100，默认 10
@@ -401,6 +402,8 @@ function configure(name: string | undefined, value: string | undefined): void {
     } else if (field === 'channel') {
       if (value !== 'stable' && value !== 'beta') throw new UsageError(`${name} 的值应为 stable 或 beta`)
       updater.configure({ channel: value })
+    } else if (field === 'source') {
+      updater.configure(parseSource(value))
     } else {
       updater.configure({ [field]: field === 'proxy' && value === 'none' ? '' : value })
     }

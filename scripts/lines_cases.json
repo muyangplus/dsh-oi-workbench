@@ -1,0 +1,869 @@
+{
+ "ways": [
+  {
+   "说明": "官网和 GitHub 各是一条，镜像跟在自己的来源后面",
+   "list": {
+    "schema": 1,
+    "version": 2,
+    "updated": "",
+    "sources": [
+     {
+      "id": "site",
+      "name": "官网",
+      "bases": {
+       "file": "https://www.example.com/dl/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "github",
+      "name": "GitHub",
+      "bases": {
+       "release": "https://github.com/",
+       "raw": "https://raw.githubusercontent.com/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}",
+         "raw": "https://a.example.cn/{url}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pypi",
+      "name": "PyPI",
+      "bases": {
+       "index": "https://pypi.org/simple/",
+       "file": "https://files.pythonhosted.org/packages/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "index": "https://a.example.cn/pypi/simple/{path}",
+         "file": "https://a.example.cn/pypi/packages/{path}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "bases": {
+       "wheel": "https://download.pytorch.org/whl/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "wheel": "https://a.example.cn/pytorch-wheels/{path}"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "urls": {
+    "site": "https://www.example.com/dl/app/release/app-1.apk",
+    "github": "https://github.com/me/app/releases/download/v1/app-1.apk"
+   },
+   "ways": [
+    {
+     "id": "site",
+     "url": "https://www.example.com/dl/app/release/app-1.apk"
+    },
+    {
+     "id": "github",
+     "url": "https://github.com/me/app/releases/download/v1/app-1.apk"
+    },
+    {
+     "id": "github/a.example.cn",
+     "url": "https://a.example.cn/https://github.com/me/app/releases/download/v1/app-1.apk"
+    }
+   ]
+  },
+  {
+   "说明": "加前缀：raw 是另一种类型，只支持发布包的镜像不出现",
+   "list": {
+    "schema": 1,
+    "version": 2,
+    "updated": "",
+    "sources": [
+     {
+      "id": "site",
+      "name": "官网",
+      "bases": {
+       "file": "https://www.example.com/dl/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "github",
+      "name": "GitHub",
+      "bases": {
+       "release": "https://github.com/",
+       "raw": "https://raw.githubusercontent.com/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}",
+         "raw": "https://a.example.cn/{url}"
+        }
+       },
+       {
+        "id": "b.example.cn",
+        "name": "甲",
+        "urls": {
+         "release": "https://b.example.cn/{url}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pypi",
+      "name": "PyPI",
+      "bases": {
+       "index": "https://pypi.org/simple/",
+       "file": "https://files.pythonhosted.org/packages/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "index": "https://a.example.cn/pypi/simple/{path}",
+         "file": "https://a.example.cn/pypi/packages/{path}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "bases": {
+       "wheel": "https://download.pytorch.org/whl/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "wheel": "https://a.example.cn/pytorch-wheels/{path}"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "urls": {
+    "github": "https://raw.githubusercontent.com/me/app/main/fonts/a.ttf"
+   },
+   "ways": [
+    {
+     "id": "github",
+     "url": "https://raw.githubusercontent.com/me/app/main/fonts/a.ttf"
+    },
+    {
+     "id": "github/a.example.cn",
+     "url": "https://a.example.cn/https://raw.githubusercontent.com/me/app/main/fonts/a.ttf"
+    }
+   ]
+  },
+  {
+   "说明": "换域名：索引页",
+   "list": {
+    "schema": 1,
+    "version": 2,
+    "updated": "",
+    "sources": [
+     {
+      "id": "site",
+      "name": "官网",
+      "bases": {
+       "file": "https://www.example.com/dl/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "github",
+      "name": "GitHub",
+      "bases": {
+       "release": "https://github.com/",
+       "raw": "https://raw.githubusercontent.com/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "pypi",
+      "name": "PyPI",
+      "bases": {
+       "index": "https://pypi.org/simple/",
+       "file": "https://files.pythonhosted.org/packages/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "index": "https://a.example.cn/pypi/simple/{path}",
+         "file": "https://a.example.cn/pypi/packages/{path}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "bases": {
+       "wheel": "https://download.pytorch.org/whl/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "wheel": "https://a.example.cn/pytorch-wheels/{path}"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "urls": {
+    "pypi": "https://pypi.org/simple/"
+   },
+   "ways": [
+    {
+     "id": "pypi",
+     "url": "https://pypi.org/simple/"
+    },
+    {
+     "id": "pypi/a.example.cn",
+     "url": "https://a.example.cn/pypi/simple/"
+    }
+   ]
+  },
+  {
+   "说明": "带变量的不用特别写，CUDA 版本就在后半段里",
+   "list": {
+    "schema": 1,
+    "version": 2,
+    "updated": "",
+    "sources": [
+     {
+      "id": "site",
+      "name": "官网",
+      "bases": {
+       "file": "https://www.example.com/dl/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "github",
+      "name": "GitHub",
+      "bases": {
+       "release": "https://github.com/",
+       "raw": "https://raw.githubusercontent.com/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "pypi",
+      "name": "PyPI",
+      "bases": {
+       "index": "https://pypi.org/simple/",
+       "file": "https://files.pythonhosted.org/packages/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "index": "https://a.example.cn/pypi/simple/{path}",
+         "file": "https://a.example.cn/pypi/packages/{path}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "bases": {
+       "wheel": "https://download.pytorch.org/whl/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "wheel": "https://a.example.cn/pytorch-wheels/{path}"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "urls": {
+    "pytorch": "https://download.pytorch.org/whl/cu124/"
+   },
+   "ways": [
+    {
+     "id": "pytorch",
+     "url": "https://download.pytorch.org/whl/cu124/"
+    },
+    {
+     "id": "pytorch/a.example.cn",
+     "url": "https://a.example.cn/pytorch-wheels/cu124/"
+    }
+   ]
+  },
+  {
+   "说明": "写坏的镜像跳过，好的照用",
+   "list": {
+    "schema": 1,
+    "version": 2,
+    "updated": "",
+    "sources": [
+     {
+      "id": "site",
+      "name": "官网",
+      "bases": {
+       "file": "https://www.example.com/dl/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "github",
+      "name": "GitHub",
+      "bases": {
+       "release": "https://github.com/",
+       "raw": "https://raw.githubusercontent.com/"
+      },
+      "mirrors": [
+       {
+        "id": "direct",
+        "name": "占了直连的代号",
+        "urls": {
+         "release": "https://a.example.cn/{url}"
+        }
+       },
+       {
+        "id": "bad0",
+        "name": "甲",
+        "urls": {
+         "release": "http://a.example.cn/{url}"
+        }
+       },
+       {
+        "id": "bad1",
+        "name": "甲",
+        "urls": {
+         "release": "https://me@a.example.cn/{url}"
+        }
+       },
+       {
+        "id": "bad2",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn:8443/{url}"
+        }
+       },
+       {
+        "id": "bad3",
+        "name": "甲",
+        "urls": {
+         "release": "https://10.0.0.1/{url}"
+        }
+       },
+       {
+        "id": "bad4",
+        "name": "甲",
+        "urls": {
+         "release": "https://localhost/{url}"
+        }
+       },
+       {
+        "id": "bad5",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/"
+        }
+       },
+       {
+        "id": "bad6",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}?x=1"
+        }
+       },
+       {
+        "id": "bad7",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}{path}"
+        }
+       },
+       {
+        "id": "bad8",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/二/{url}"
+        }
+       },
+       {
+        "id": "x"
+       },
+       "不是对象",
+       {
+        "id": "大写",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}"
+        }
+       },
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}",
+         "raw": "https://a.example.cn/{url}"
+        }
+       },
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "release": "https://b.example.cn/{url}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pypi",
+      "name": "PyPI",
+      "bases": {
+       "index": "https://pypi.org/simple/",
+       "file": "https://files.pythonhosted.org/packages/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "index": "https://a.example.cn/pypi/simple/{path}",
+         "file": "https://a.example.cn/pypi/packages/{path}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "bases": {
+       "wheel": "https://download.pytorch.org/whl/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "wheel": "https://a.example.cn/pytorch-wheels/{path}"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "urls": {
+    "site": "https://www.example.com/dl/app/release/app-1.apk",
+    "github": "https://github.com/me/app/releases/download/v1/app-1.apk"
+   },
+   "ways": [
+    {
+     "id": "site",
+     "url": "https://www.example.com/dl/app/release/app-1.apk"
+    },
+    {
+     "id": "github",
+     "url": "https://github.com/me/app/releases/download/v1/app-1.apk"
+    },
+    {
+     "id": "github/a.example.cn",
+     "url": "https://a.example.cn/https://github.com/me/app/releases/download/v1/app-1.apk"
+    }
+   ]
+  },
+  {
+   "说明": "多出来的键、不认识的来源和类型不管",
+   "list": {
+    "schema": 1,
+    "version": 2,
+    "updated": "",
+    "sources": [
+     {
+      "id": "site",
+      "name": "官网",
+      "bases": {
+       "file": "https://www.example.com/dl/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "github",
+      "name": "GitHub",
+      "bases": {
+       "release": "https://github.com/",
+       "raw": "https://raw.githubusercontent.com/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}",
+         "raw": "https://a.example.cn/{url}",
+         "zip": "https://a.example.cn/{url}"
+        },
+        "more": 1
+       }
+      ]
+     },
+     {
+      "id": "pypi",
+      "name": "PyPI",
+      "bases": {
+       "index": "https://pypi.org/simple/",
+       "file": "https://files.pythonhosted.org/packages/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "index": "https://a.example.cn/pypi/simple/{path}",
+         "file": "https://a.example.cn/pypi/packages/{path}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "bases": {
+       "wheel": "https://download.pytorch.org/whl/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "wheel": "https://a.example.cn/pytorch-wheels/{path}"
+        }
+       }
+      ]
+     }
+    ],
+    "more": {
+     "x": 1
+    }
+   },
+   "urls": {
+    "site": "https://www.example.com/dl/app/release/app-1.apk",
+    "github": "https://github.com/me/app/releases/download/v1/app-1.apk"
+   },
+   "ways": [
+    {
+     "id": "site",
+     "url": "https://www.example.com/dl/app/release/app-1.apk"
+    },
+    {
+     "id": "github",
+     "url": "https://github.com/me/app/releases/download/v1/app-1.apk"
+    },
+    {
+     "id": "github/a.example.cn",
+     "url": "https://a.example.cn/https://github.com/me/app/releases/download/v1/app-1.apk"
+    }
+   ]
+  },
+  {
+   "说明": "清单里没有的来源，base 对不上的地址，也还有它自己",
+   "list": {
+    "schema": 1,
+    "version": 2,
+    "updated": "",
+    "sources": [
+     {
+      "id": "site",
+      "name": "官网",
+      "bases": {
+       "file": "https://www.example.com/dl/"
+      },
+      "mirrors": []
+     },
+     {
+      "id": "github",
+      "name": "GitHub",
+      "bases": {
+       "release": "https://github.com/",
+       "raw": "https://raw.githubusercontent.com/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "release": "https://a.example.cn/{url}",
+         "raw": "https://a.example.cn/{url}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pypi",
+      "name": "PyPI",
+      "bases": {
+       "index": "https://pypi.org/simple/",
+       "file": "https://files.pythonhosted.org/packages/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "index": "https://a.example.cn/pypi/simple/{path}",
+         "file": "https://a.example.cn/pypi/packages/{path}"
+        }
+       }
+      ]
+     },
+     {
+      "id": "pytorch",
+      "name": "PyTorch",
+      "bases": {
+       "wheel": "https://download.pytorch.org/whl/"
+      },
+      "mirrors": [
+       {
+        "id": "a.example.cn",
+        "name": "甲",
+        "urls": {
+         "wheel": "https://a.example.cn/pytorch-wheels/{path}"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "urls": {
+    "github": "https://codeload.github.com/x",
+    "other": "https://o.example.cn/x"
+   },
+   "ways": [
+    {
+     "id": "github",
+     "url": "https://codeload.github.com/x"
+    },
+    {
+     "id": "other",
+     "url": "https://o.example.cn/x"
+    }
+   ]
+  }
+ ],
+ "choose": [
+  {
+   "source": "auto",
+   "mirror": "auto",
+   "ids": [
+    "site",
+    "github",
+    "github/a.example.cn"
+   ]
+  },
+  {
+   "source": "auto",
+   "mirror": "a.example.cn",
+   "ids": [
+    "site",
+    "github",
+    "github/a.example.cn"
+   ]
+  },
+  {
+   "source": "site",
+   "mirror": "auto",
+   "ids": [
+    "site"
+   ]
+  },
+  {
+   "source": "github",
+   "mirror": "auto",
+   "ids": [
+    "github",
+    "github/a.example.cn"
+   ]
+  },
+  {
+   "source": "github",
+   "mirror": "direct",
+   "ids": [
+    "github"
+   ]
+  },
+  {
+   "source": "github",
+   "mirror": "a.example.cn",
+   "ids": [
+    "github/a.example.cn"
+   ]
+  },
+  {
+   "source": "github",
+   "mirror": "gone.example.cn",
+   "ids": null
+  },
+  {
+   "source": "site",
+   "mirror": "a.example.cn",
+   "ids": [
+    "site"
+   ]
+  },
+  {
+   "source": "npm",
+   "mirror": "auto",
+   "ids": null
+  }
+ ],
+ "refuse": [
+  {
+   "schema": 2,
+   "version": 9,
+   "sources": []
+  },
+  {
+   "schema": 1,
+   "version": "9",
+   "sources": []
+  },
+  {
+   "schema": 1,
+   "version": 9
+  },
+  {
+   "schema": 1,
+   "version": true,
+   "sources": []
+  },
+  []
+ ],
+ "probe": [
+  {
+   "told": {
+    "bytes": 100000,
+    "timeout_ms": 3000
+   },
+   "bytes": 100000,
+   "timeout_ms": 3000,
+   "slow_seconds": 15
+  },
+  {
+   "told": {
+    "bytes": 1,
+    "timeout_ms": "3000",
+    "slow_seconds": 999
+   },
+   "bytes": 262144,
+   "timeout_ms": 5000,
+   "slow_seconds": 15
+  }
+ ],
+ "best": [
+  {
+   "说明": "取到了就用取到的，哪怕版本小",
+   "fetched": 3,
+   "saved": 9,
+   "built_in": 5,
+   "version": 3
+  },
+  {
+   "说明": "没取到，存的和内置的里挑大的",
+   "fetched": null,
+   "saved": 4,
+   "built_in": 5,
+   "version": 5
+  },
+  {
+   "说明": "没取到",
+   "fetched": null,
+   "saved": 6,
+   "built_in": 5,
+   "version": 6
+  }
+ ],
+ "order": [
+  {
+   "说明": "快的在前",
+   "speeds": {
+    "site": 100,
+    "github": 0,
+    "github/a.example.cn": 300
+   },
+   "order": [
+    "github/a.example.cn",
+    "site",
+    "github"
+   ]
+  },
+  {
+   "说明": "差不到两成，照清单的先后",
+   "speeds": {
+    "site": 90,
+    "github": 10,
+    "github/a.example.cn": 100
+   },
+   "order": [
+    "site",
+    "github/a.example.cn",
+    "github"
+   ]
+  },
+  {
+   "说明": "都没测通，直连和镜像照清单的先后各试一次",
+   "speeds": {
+    "site": 0,
+    "github": 0,
+    "github/a.example.cn": 0
+   },
+   "order": [
+    "site",
+    "github",
+    "github/a.example.cn"
+   ]
+  },
+  {
+   "说明": "没测通的镜像排在测通的后面，不丢掉",
+   "speeds": {
+    "site": 100,
+    "github": 0,
+    "github/a.example.cn": 0
+   },
+   "order": [
+    "site",
+    "github",
+    "github/a.example.cn"
+   ]
+  }
+ ]
+}

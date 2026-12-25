@@ -817,9 +817,12 @@ export interface UpdateSettings {
   readonly auto: boolean
   /** `beta` also offers test releases; `stable` offers releases only. */
   readonly channel: 'stable' | 'beta'
-  /** `auto`, `npm-config`, `npm`, `npmmirror`, `github`, or the URL of an npm registry. */
-  readonly source: string
-  /** How to reach GitHub when `source` is `github`: `auto`, `direct`, a named mirror, or a mirror URL. */
+  /** Where the package was published; `auto` picks between the sources. */
+  readonly source: 'auto' | 'npm' | 'github'
+  /**
+   * Where to download `source` from: `auto`, a named mirror, or a mirror URL.
+   * `direct` uses the source itself, and npm also has `npm-config`. Always `auto` when `source` is `auto`.
+   */
   readonly mirror: string
   /** Proxy URL; empty follows the npm configuration and the environment. */
   readonly proxy: string
@@ -828,6 +831,8 @@ export interface UpdateSettings {
 /** Self-update facts shown by the panel and the command line. */
 export interface UpdateState {
   readonly settings: UpdateSettings
+  /** Named mirrors of each source, from the shared list of mirrors. */
+  readonly mirrors: Readonly<Record<'npm' | 'github', readonly { readonly id: string; readonly name: string }[]>>
   /** Version this process started with. */
   readonly running: string
   /** The files on disk are newer than the running process. */

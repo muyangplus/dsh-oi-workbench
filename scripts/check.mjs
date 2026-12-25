@@ -43,6 +43,7 @@ const RULES = [
   [/^scripts\/test_(system|publish|update|rename|analysis|git|batch)\.mjs$/, (match) => [match[1]]],
   [/^scripts\/verify_plugin\.mjs$/, ['verify']],
   [/^scripts\/verify_boot\.mjs$/, ['boot']],
+  [/^lines\.json$|^scripts\/lines_cases\.json$|^tools\/update_lines\.mjs$/, ['update']],
   [/^tools\/update_drill\.mjs$/, ['drill']],
   [/^tools\/release_notes\.mjs$/, ['update']],
   [/^tools\/test_oj_packages\.py$/, ['packages']],
@@ -51,7 +52,7 @@ const RULES = [
   [/^tools\/(?:ci_quality|docs_en)\.py$|^docs\/en\/\.source\.json$/, ['quality']],
   [/^tools\/(?:release_assets|prepare_publish)\.mjs$|^\.github\//, ['quality']],
   [/^src\/client\/|^tsdown\.config\.ts$/, ['build', 'typecheck', 'system', 'verify', 'text']],
-  [/^src\/api\/update|^src\/api\/(?:environments|legacy)\.ts$/, ['build', 'typecheck', 'system', 'update', 'rename', 'drill', 'verify', 'text']],
+  [/^src\/api\/(?:update|lines)|^src\/api\/(?:environments|legacy)\.ts$/, ['build', 'typecheck', 'system', 'update', 'rename', 'drill', 'verify', 'text']],
   [/^src\/|^cordis\.patch\.yml$/, ['build', 'typecheck', 'system', 'publish', 'update', 'analysis', 'git', 'batch', 'verify', 'boot', 'text']],
   [/^panels\//, ['system', 'verify', 'quality', 'text']],
   // 构建产物跟随 src/，只改它时确认能与源码对上。
