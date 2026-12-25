@@ -39,6 +39,7 @@
 
 - 每题另有 `stages`：按出题顺序列出题面、标程、数据、样例、题解、打包是否完成。数据要求输入输出成对且不少于声明的测试点数；
   打包要求目录旁的题目包不早于题面、配置与数据。`algohone_status` 的进度条由它生成。
+- 面板新建题目时，把生成的模板的哈希记在 `.aho/scaffold.json`。内容与它相同的文件视为没有写，`hasProblemMd`、`hasSolution` 与 `hasStd` 为假。
 - `verified`：最近一次验题的结论，`none`（没有记录）、`ok`、`failed` 或 `stale`（之后有改动），规则与 `check_state.py` 相同。
 - `publications`：发布到过哪些 OJ 连接，每项含 `profileId`、`base`、`pid`、`at` 与 `stale`（之后本地有改动，或上次核对时不同）。
   记录在题目目录的 `.aho/published.json`，由面板的发布、更新与核对写入。连接已删除或换了地址的记录会忽略。
@@ -111,6 +112,7 @@
 
 | kind | 参数 | 行为 | 等价命令 |
 |---|---|---|---|
+| `problem-create` | `dir`、`title`、`type`：`traditional`、`spj` 或 `interactive`、`difficulty`（可省略）、`tags`、`timeMs`、`memoryMb` | 按正在使用的预设新建题目目录、`spec.json`、题面与题解模板、标程骨架，题目名在 `id`。目录已存在、在另一道题之内或超过四层时拒绝 | 无 |
 | `check` | `dir` | 检查完整性、题面与配置及数据的一致性、检查结果是否过期，以及根目录中有没有英文名相同的题目 | `python tools/check_problem.py <dir> --root <根目录>` |
 | `build` | `dir`、`target`：`both`（Hydro 与 HOJ）或单个 OJ | 打题目包 | `python generator/build_package.py` / `build_hoj_package.py` / `build_oj_package.py --target <OJ>` |
 | `judge` | `dir`、`source`、`timeLimitMs`（省略时用 `spec.json` 的 `time`） | 本地逐点评测 | `python generator/local_judge.py <dir> --source <source> --time <ms>` |
@@ -245,6 +247,7 @@
 - [ ] 侧边栏出现「算砚」，九个标签页可切换。
 - [ ] 总览显示 root、插件版本、题目数与整体进度；skill 未注册时有提示。
 - [ ] 至少一道题出现在题目页，检查与构建返回可读日志。
+- [ ] 新建题目后列表中出现这道题，进度全部未完成；修改题面后「题面」变为完成。
 - [ ] 本地评测按指定时限跑通 std，输出逐点结果。
 - [ ] 一键验题显示每份解法的逐点结果与换算用时，不符合预期的解法标出原因，得分过高的解法单独列出。
 - [ ] 保存 Hydro/HOJ 档案后刷新可见；连接测试对不可达实例给出可读原因（HTTP 状态码或网络错误）。

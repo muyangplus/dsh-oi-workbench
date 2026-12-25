@@ -23,6 +23,7 @@ export function OverviewTab(props: {
   readonly busy: string | null
   readonly run: RunAction
   readonly onNavigate: (tab: TabKey) => void
+  readonly onCreate: () => void
   readonly onOpenProblem: (name: string) => void
 }): ReactElement {
   const { state } = props
@@ -68,10 +69,10 @@ export function OverviewTab(props: {
         <Ring value={done} total={stages.length} text={`${stages.length === 0 ? 0 : Math.floor((done / stages.length) * 100)}%`} />
         <div>
           <h2>{problems.length === 0 ? '还没有题目' : summary.map(([label, number]) => `${number} ${label}`).join('，')}</h2>
-          <p>{problems.length === 0 ? '在工作台根目录下创建含 spec.json 的题目目录，或让 agent 出一道题。' : `共 ${problems.length} 道题目，${cases} 个测试点`}</p>
+          <p>{problems.length === 0 ? '在这里新建一道题，或让 agent 出题。' : `共 ${problems.length} 道题目，${cases} 个测试点`}</p>
         </div>
-        <button type="button" className="aho-btn primary" onClick={() => props.onNavigate(problems.length === 0 ? 'help' : 'problems')}>
-          {problems.length === 0 ? '使用帮助' : '查看题目'}
+        <button type="button" className="aho-btn primary" onClick={() => (problems.length === 0 ? props.onCreate() : props.onNavigate('problems'))}>
+          {problems.length === 0 ? '新建题目' : '查看题目'}
         </button>
       </section>
       <div className="aho-overview">

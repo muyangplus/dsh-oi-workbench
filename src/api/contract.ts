@@ -964,8 +964,24 @@ export interface CommandResult {
   readonly argv: readonly string[]
 }
 
+/** Kinds of problems the panel can create. */
+export const PROBLEM_TYPES = { traditional: '传统题', spj: '特殊评测', interactive: '交互题' } as const
+export type ProblemType = keyof typeof PROBLEM_TYPES
+
 /** One action the panel may ask the host to perform. */
 export type WorkbenchAction =
+  /** Create the directory and the first files of a problem from the preset in use. */
+  | {
+    readonly kind: 'problem-create'
+    /** New directory, relative to the root. */
+    readonly dir: string
+    readonly title: string
+    readonly type: ProblemType
+    readonly difficulty?: number
+    readonly tags: readonly string[]
+    readonly timeMs: number
+    readonly memoryMb: number
+  }
   | { readonly kind: 'check'; readonly dir: string }
   | { readonly kind: 'build'; readonly dir: string; readonly target: BuildTarget }
   | { readonly kind: 'judge'; readonly dir: string; /** Omitted: the reference solution. */ readonly source?: string; /** Omitted: the limit in `spec.json`. */ readonly timeLimitMs?: number }
@@ -1201,7 +1217,7 @@ export interface ActionOutcome {
   readonly contests?: readonly SyncojContest[]
   /** Answer of a `syncoj-publish` dry run. */
   readonly preview?: SyncojPreview
-  /** The preset or topic an action created, changed or selected. */
+  /** The preset or topic an action created, changed or selected; the name of the problem that `problem-create` made. */
   readonly id?: string
   /** Answer of `similar`. */
   readonly similar?: SimilarReport

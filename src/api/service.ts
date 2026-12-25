@@ -64,6 +64,7 @@ import { AGENT_IDS, EnvironmentError, EnvironmentManager, agentLabel, defaultHom
 import { publicationsOf, recordPublication, verifiedState } from './flow.js'
 import { GitError, ProblemHistory } from './git.js'
 import { isLegacyCredential, setting, stateFolder } from './legacy.js'
+import { CreateError, problemFiles, readNewProblem, untouchedFiles, writeProblem } from './create.js'
 import { contestsByProblem, describeGroup, MAX_DIFFICULTY, foldTopic, pickProblems, shortageText, topicResolver } from './pick.js'
 import { fillContest, PresetError, PresetStore, replaceStatement, replaceTags } from './presets.js'
 import { isRetestNumber, readRetest, saveRetest } from './retest.js'
@@ -510,6 +511,34 @@ export class WorkbenchService {
     return { ok: true, message: `已保存 ${basename(dir)} 的题面设置`, state: await this.state() }
   }
 
+  /** Create the directory and the first files of a problem. */
+  private async createProblem(action: Extract<WorkbenchAction, { kind: 'problem-create' }>): Promise<ActionOutcome> {
+    const name = this.toRootRelative(requireString(action.dir, 'dir').trim())
+    const parts = name.split('/')
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(parts.at(-1)!)) throw new BadRequestError('英文名只能使用字母、数字、连字符和下划线，并以字母或数字开头')
+    // The same directories the scan skips, and those it does not reach.
+    if (parts.some((part) => part.startsWith('.') || part === 'node_modules')) throw new BadRequestError('目录名不能以点开头，也不能是 node_modules')
+    if (/[<>:"|?*\\\u0000-\u001f]/.test(name) || parts.some((part) => /[. ]$/.test(part))) throw new BadRequestError('目录名中有不能使用的字符')
+    if (parts.length > MAX_SCAN_DEPTH) throw new BadRequestError(`目录最多 ${MAX_SCAN_DEPTH} 层`)
+    const dir = join(this.rootDir, ...parts)
+    if (existsSync(dir)) throw new BadRequestError(`已经有 ${name} 这个目录，请换一个英文名`)
+    for (let depth = parts.length - 1; depth > 0; depth -= 1) {
+      const parent = join(this.rootDir, ...parts.slice(0, depth))
+      if (!existsSync(parent)) continue
+      // Also refuses a parent that is a file, or a link that leaves the root.
+      await this.canonicalInside(parent)
+      if (existsSync(join(parent, 'spec.json'))) throw new BadRequestError(`${parts.slice(0, depth).join('/')} 是一道题目，不能在里面新建题目`)
+    }
+    try {
+      const preset = await this.preset()
+      writeProblem(dir, problemFiles(parts.at(-1)!, readNewProblem(action), preset, presetSummary(preset).newProblem as object))
+    } catch (error) {
+      if (error instanceof CreateError) throw new BadRequestError(error.message)
+      throw error
+    }
+    return { ok: true, message: `已新建题目：${name}`, id: name, state: await this.state() }
+  }
+
   /**
    * Saved results of the checks of one problem, and what changed since.
    * @param dir - problem directory, absolute or relative to the root.
@@ -570,6 +599,7 @@ export class WorkbenchService {
   async act(action: WorkbenchAction): Promise<ActionOutcome> {
     if (!isRecord(action)) throw new BadRequestError('action 必须是 JSON 对象')
     switch (action.kind) {
+      case 'problem-create': return configTurn(() => this.createProblem(action))
       case 'check': return this.check(action)
       case 'build': return this.build(action)
       case 'judge': return this.judge(action)
@@ -1769,10 +1799,12 @@ export class WorkbenchService {
     const cases = isRecord(spec) && Array.isArray(spec.cases) ? spec.cases : []
     // Packages take 0 for "not set", and a number written as text as well.
     const difficulty = isRecord(spec) && ['number', 'string'].includes(typeof spec.difficulty) ? Number(spec.difficulty) : 0
+    const untouched = untouchedFiles(dir)
+    const written = (path: string): boolean => existsSync(join(dir, path)) && !untouched.has(path)
     return {
-      hasProblemMd: existsSync(join(dir, 'problem.md')),
-      hasSolution: existsSync(join(dir, 'solution', 'solution.md')),
-      hasStd: STD_SUFFIXES.some((suffix) => existsSync(join(dir, 'std', `std${suffix}`))),
+      hasProblemMd: written('problem.md'),
+      hasSolution: written('solution/solution.md'),
+      hasStd: STD_SUFFIXES.some((suffix) => written(`std/std${suffix}`)),
       hasSpec: true,
       caseCount: cases.length,
       hasData: dataFiles.some((name) => name.endsWith('.in')),

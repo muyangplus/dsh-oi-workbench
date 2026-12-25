@@ -24,6 +24,7 @@ import { ProfilePicker } from './publish.js'
 import { contestStatus, formatTime, splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SyncojForm } from './syncoj.js'
+import { useTopics } from './tags.js'
 
 /** Contest draft kept while the new-contest form is open. */
 interface ContestDraft {
@@ -280,6 +281,7 @@ export function ContestsTab(props: {
   const choices = [...new Set([...problems.map((entry) => entry.name), ...(draft?.problems ?? [])])]
   const byName = new Map(problems.map((entry) => [entry.name, entry]))
   const used = contestsByProblem(contests, editing ? draft?.id : undefined)
+  const topics = useTopics(props.state)
   const draftPreset = presetOf(props.state, draft?.preset)
   const form = draft === null ? null : (
         <section className="aho-form">
@@ -332,6 +334,7 @@ export function ContestsTab(props: {
               problems={problems}
               contestId={editing ? draft.id : undefined}
               levels={draftPreset.levels}
+              topics={topics}
               disabled={disabled}
               run={props.run}
               start={editing ? undefined : pickStart}

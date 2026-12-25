@@ -101,6 +101,7 @@ function parseAction(text: string): WorkbenchAction {
     throw new BadRequestError('请求体缺少 kind')
   }
   const known = [
+    'problem-create',
     'check',
     'build',
     'judge',

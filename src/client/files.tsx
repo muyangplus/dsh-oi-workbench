@@ -27,6 +27,9 @@ const GROUPS: readonly { readonly key: ProblemFileGroup; readonly label: string;
   { key: 'other', label: '其他', stages: ['题解'] },
 ]
 
+/** Files that exist from the start in a new problem; as long as their stage is missing they are untouched templates. */
+const TEMPLATES: Readonly<Record<string, string>> = { 题面: STATEMENT, 标程: 'std/std.cpp', 题解: 'solution/solution.md' }
+
 /** Folders whose files come in pairs of input and answer. */
 const CASES = new Set(['sample', 'data'])
 
@@ -123,7 +126,7 @@ export function FilesView(props: {
               <div key={group.key} role="group" aria-label={group.label}>
                 <h4>{group.label}</h4>
                 {[...foldersOf(own)].map(([name, inside]) => (name === undefined ? inside.map(row) : folder(name, inside)))}
-                {absent.map((label) => <p key={label} className="aho-warn">{label === '数据' && own.some((file) => file.folder === 'data') ? '数据不全' : `缺${label}`}</p>)}
+                {absent.map((label) => <p key={label} className="aho-warn">{label === '数据' && own.some((file) => file.folder === 'data') ? '数据不全' : `${own.some((file) => file.path === TEMPLATES[label]) ? '还没有写' : '缺'}${label}`}</p>)}
               </div>
             )
           })}

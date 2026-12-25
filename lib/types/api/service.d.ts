@@ -105,6 +105,8 @@ export declare class WorkbenchService {
     fileText(dir: unknown, name: unknown): Promise<ProblemFileText>;
     /** Choose what the statement of a problem shows. */
     private saveStatement;
+    /** Create the directory and the first files of a problem. */
+    private createProblem;
     /**
      * Saved results of the checks of one problem, and what changed since.
      * @param dir - problem directory, absolute or relative to the root.

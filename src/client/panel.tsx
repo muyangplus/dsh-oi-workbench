@@ -142,6 +142,7 @@ function Workbench(): ReactElement {
   const [problemName, setProblemName] = useState<string | null>(null)
   // `null` opens the tools of the next step.
   const [problemView, setProblemView] = useState<ProblemView | null>(null)
+  const [creating, setCreating] = useState(false)
   /** Page that asked for a new OJ connection. */
   const [connecting, setConnecting] = useState<TabKey | null>(null)
   const refreshedAt = useRef(0)
@@ -289,11 +290,13 @@ function Workbench(): ReactElement {
   const problem = problems.find((entry) => entry.name === problemName) ?? problems[0]
   const openTab = (next: TabKey): void => {
     setConnecting(null)
+    setCreating(false)
     setTab(next)
   }
   /** Kept the same between renders, so that the rows of a long list are not drawn again. */
   const selectProblem = useCallback((name: string): void => {
     setProblemView(null)
+    setCreating(false)
     setProblemName(name)
   }, [])
   const openProblem = (name: string, view: ProblemView | null = null): void => {
@@ -337,6 +340,8 @@ function Workbench(): ReactElement {
         view={problemView}
         onView={setProblemView}
         startOpen={problemName !== null}
+        creating={creating}
+        onCreating={setCreating}
         onSelect={selectProblem}
         onImport={(file) => void importFile(file)}
         onConnect={connect}
@@ -365,6 +370,7 @@ function Workbench(): ReactElement {
         run={run}
         onNavigate={openTab}
         onOpenProblem={openStep}
+        onCreate={() => { openTab('problems'); setCreating(true) }}
       />
     )
   }

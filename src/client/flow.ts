@@ -61,6 +61,12 @@ export function agentPrompt(problem: ProblemEntry): string {
   return `使用 algohone 技能继续制作题目 ${problem.path}。${task}，完成后检查题目并重新验题。`
 }
 
+/** Request for an agent to write a problem that the panel has just created. */
+export function createPrompt(path: string, title: string, idea: string): string {
+  const wish = idea.trim() === '' ? '' : `\n\n我的想法：${idea.trim()}`
+  return `使用 algohone 技能制作题目 ${path}，题名是「${title}」。目录、spec.json 与模板文件已经生成，请按 spec.json 中的类型、难度、知识点与限制，写好题面、标程、数据、样例和题解，完成后检查题目并验题。${wish}`
+}
+
 /** Request for an agent to rewrite the sample explanation after the panel turned the misleading one on or off. */
 export function explanationPrompt(problem: ProblemEntry, misleading: boolean): string {
   return misleading

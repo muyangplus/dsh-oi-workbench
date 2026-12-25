@@ -453,6 +453,57 @@ test('内置知识点表：名称与别名不重复，参考题的标签都能�
   }
 })
 
+test('在面板新建题目：按预设生成初始文件，没有改过的模板不算完成', async (t) => {
+  const { home } = sandbox(t)
+  const root = join(home, 'bank')
+  mkdirSync(root)
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
+  const create = (dir, rest = {}) => service.act({ kind: 'problem-create', dir, title: '末班地铁 $&', type: 'traditional', difficulty: 6, tags: ['最短路', '最短路', '二分'], timeMs: 1500, memoryMb: 512, ...rest })
+  const stages = async (name) => Object.fromEntries((await service.problems()).find((problem) => problem.name === name).stages.map(({ label, done }) => [label, done]))
+
+  // 内置的 NOI 预设：逐点计分，文件读写。
+  const made = await create('graph/Last-Metro')
+  assert.equal(made.id, 'graph/Last-Metro')
+  assert.equal(made.state.problems.length, 1)
+  const dir = join(root, 'graph/Last-Metro')
+  const spec = json(join(dir, 'spec.json'))
+  assert.deepEqual([spec.title, spec.time, spec.memory, spec.difficulty, spec.tags], ['末班地铁 $&', '1500ms', '512m', 6, ['最短路', '二分']])
+  assert.deepEqual(spec.io, { type: 'file', input: 'last-metro.in', output: 'last-metro.out' })
+  assert.deepEqual([spec.judge, spec.compile.cpp, spec.timeFactors.python], [undefined, '-O2 -std=c++14 -static', 2])
+  const statement = readFileSync(join(dir, 'problem.md'), 'utf8')
+  assert.match(statement, /^# 末班地铁 \$&$/m)
+  assert.match(statement, /时间限制：1\.5s；空间限制：512MB。/)
+  assert.deepEqual(readdirSync(join(root, 'graph')), ['Last-Metro'])
+
+  assert.deepEqual(await stages('graph/Last-Metro'), { 题面: false, 标程: false, 数据: false, 样例: false, 题解: false, 打包: false })
+  writeFileSync(join(dir, 'problem.md'), '# 末班地铁\n')
+  writeFileSync(join(dir, 'std/std.cpp'), 'int main() { return 0; }\n')
+  const written = await stages('graph/Last-Metro')
+  assert.deepEqual([written.题面, written.标程, written.题解], [true, true, false])
+
+  // ACM 预设：全部通过才得分，标准读写；交互题始终用标准读写。
+  await create('p-interactive', { type: 'interactive', difficulty: undefined })
+  const interactive = json(join(root, 'p-interactive/spec.json'))
+  assert.deepEqual([interactive.io, interactive.judge, 'difficulty' in interactive], [undefined, { interactor: 'interactor.cpp' }, false])
+  await service.act({ kind: 'preset-use', id: 'xcpc' })
+  await create('p-spj', { type: 'spj' })
+  const spj = json(join(root, 'p-spj/spec.json'))
+  assert.deepEqual([spj.io, spj.judge], [undefined, { mode: 'acm', spj: true, checker: 'checker.cpp' }])
+
+  put(join(root, 'plain/notes.txt'), 'x')
+  symlinkSync(home, join(root, 'out'), 'dir')
+  for (const [bad, reason] of [
+    ['graph/Last-Metro', /已经有/], ['plain', /已经有/], ['p-spj/inner', /是一道题目/], ['../escape', /根目录/], ['out/escape', /根目录/], ['.', /英文名/],
+    ['graph/末班地铁', /英文名/], ['.hidden/p', /以点开头/], ['a/b/c/d/e', /最多 4 层/], ['plain/notes.txt/p', /不是目录/], ['a?/p', /不能使用的字符/],
+  ]) await assert.rejects(create(bad), reason, bad)
+  for (const [fields, reason] of [
+    [{ title: ' ' }, /题名/], [{ type: 'other' }, /类型/], [{ difficulty: 11 }, /难度/], [{ timeMs: 0 }, /时限/], [{ memoryMb: Number.NaN }, /空间/], [{ tags: 'dp' }, /知识点/],
+  ]) await assert.rejects(create('bad', fields), reason)
+  assert.deepEqual(readdirSync(root).sort(), ['graph', 'out', 'p-interactive', 'p-spj', 'plain'])
+  assert.ok(!existsSync(join(home, 'escape')))
+})
+
 test('同时保存多场比赛与多个 OJ 连接，一个也不丢', async (t) => {
   const { home } = sandbox(t)
   const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))

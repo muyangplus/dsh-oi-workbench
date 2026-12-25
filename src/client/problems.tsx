@@ -11,12 +11,13 @@ import type { DifficultyLevel, GitState, OjProfile, PackageKind, ProblemEntry, W
 import { chosenTopics, countGroups, indexProblems, matches } from '../api/filter.js'
 import type { IndexedProblem } from '../api/filter.js'
 import { useSavedChecks } from './checks.js'
+import { CreateForm } from './create.js'
 import { DataTools } from './data-tools.js'
 import { FilesView } from './files.js'
 import { agentPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
 import type { Step } from './flow.js'
 import { changedFiles, GitSection } from './git.js'
-import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, UploadIcon } from './icons.js'
+import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, UploadIcon } from './icons.js'
 import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.js'
 import type { SplitItem } from './layout.js'
 import { presetOf } from './presets.js'
@@ -117,6 +118,9 @@ export function ProblemsTab(props: {
   readonly view: ProblemView | null
   readonly onView: (view: ProblemView) => void
   readonly startOpen: boolean
+  /** The form for a new problem is open. */
+  readonly creating: boolean
+  readonly onCreating: (creating: boolean) => void
   readonly onSelect: (name: string) => void
   readonly onImport: (file: File) => void
   readonly onConnect: () => void
@@ -135,16 +139,31 @@ export function ProblemsTab(props: {
   const counts = useMemo(() => countGroups(index, topics?.groups ?? []), [index, topics])
   const [targets, setTargets] = useState<Record<string, PackageKind>>({})
 
+  const form = !props.creating ? null : (
+    <CreateForm
+      state={props.state}
+      topics={topics}
+      busy={props.busy}
+      run={props.run}
+      onCreated={(name) => { props.onSelect(name); setQuery(''); setFilter('all'); setChoice(NO_CHOICE) }}
+      onCancel={() => props.onCreating(false)}
+    />
+  )
+  const createButton = (
+    <button type="button" className="aho-btn primary" disabled={props.busy !== null} onClick={() => props.onCreating(true)}><PlusIcon size={13} />新建题目</button>
+  )
+
   if (problem === undefined) {
+    if (form !== null) return <div className="aho-page">{form}</div>
     return (
       <div className="aho-page">
         <div className="aho-placeholder">
-          <h2>还没有发现题目包</h2>
-          <p>
-            在工作台根目录下创建题目目录（含 <code className="aho-code">spec.json</code>）后点击刷新。
-          </p>
-          <p>也可以导入 Hydro、HOJ 或 Polygon 的题目包。</p>
-          <ImportButton busy={props.busy} onImport={props.onImport} />
+          <h2>还没有题目</h2>
+          <p>新建一道题，或导入 Hydro、HOJ、Polygon 的题目包。</p>
+          <div className="aho-row">
+            {createButton}
+            <ImportButton busy={props.busy} onImport={props.onImport} />
+          </div>
           <p className="aho-hint">当前根目录：<code className="aho-code">{props.state.root}</code></p>
         </div>
       </div>
@@ -167,9 +186,11 @@ export function ProblemsTab(props: {
     <SplitView
       label="题目列表"
       items={shown.map((entry) => problemRow(entry, levels, changedFiles(props.git, entry.problem.name), profiles))}
-      selected={problem.name}
+      selected={form === null ? problem.name : undefined}
       onSelect={props.onSelect}
       startOpen={props.startOpen}
+      forceOpen={form !== null}
+      onBack={() => props.onCreating(false)}
       top={(
         <div className="aho-list-top">
           <div className="aho-search-row">
@@ -200,13 +221,16 @@ export function ProblemsTab(props: {
             ))}
             <Highlight />
           </div>
-          <ImportButton busy={props.busy} onImport={props.onImport} />
+          <div className="aho-new-row">
+            {createButton}
+            <ImportButton busy={props.busy} onImport={props.onImport} />
+          </div>
           <div className="aho-list-count" aria-live="polite">{shown.length === problems.length ? `共 ${problems.length} 道` : `符合 ${shown.length} 道`}</div>
         </div>
       )}
       empty={<p className="aho-list-empty">没有符合条件的题目</p>}
     >
-      <ProblemDetail
+      {form ?? <ProblemDetail
         key={problem.name}
         state={props.state}
         git={props.git}
@@ -219,7 +243,7 @@ export function ProblemsTab(props: {
         onTarget={(target) => setTargets((current) => ({ ...current, [problem.name]: target }))}
         onConnect={props.onConnect}
         output={props.output}
-      />
+      />}
     </SplitView>
   )
 }

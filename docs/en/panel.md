@@ -22,7 +22,7 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Tab | Purpose |
 |---|---|
 | Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
-| Problems (题目) | Search by name and topic, [filter](#filter-problems) by difficulty and topic, [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
+| Problems (题目) | Search by name and topic, [filter](#filter-problems) by difficulty and topic, [create](#create-a-problem) or [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
 | OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, enter credentials, and test the connection and login |
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
 | Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics, their groups, and difficulty |
@@ -44,6 +44,16 @@ Each row of the problem list shows the difficulty and topics of a problem. Topic
 - Click Filter (筛选) to show difficulty levels and topic groups, each with its number of problems. After you choose a group, you can choose topics in it.
 - A problem must match both the difficulty and the topics. If you choose several levels, one is enough, and the same goes for topics.
 - Difficulty and topics come from the problem's `spec.json`. Levels and colors are set in [Topics and difficulty](presets.md#topics-and-difficulty).
+
+## Create a problem
+
+In the Problems (题目) tab, click New problem (新建题目), fill in the form, and click New problem (新建题目) in the form. This step does not use AI.
+
+- The directory is relative to the workspace root and ends with the English name, for example `graph/last-metro`. Missing parent directories are created, up to four levels. An existing directory is never overwritten.
+- Search for topics by name, alias, or group, and choose with the arrow keys and Enter. Click a chosen topic to remove it. The list comes from the [template preset](presets.md) in use.
+- The panel creates `spec.json`, a statement template, an editorial template, and a skeleton of the model solution from the template preset in use. A template that has not been edited does not count as done, so the progress still shows it as missing.
+- For special judge and interactive problems, write `checker/checker.cpp` or `checker/interactor.cpp` yourself.
+- Create and copy prompt (新建并复制提示词) also copies a prompt for finishing the problem to the clipboard, including what you wrote under Ideas (想法).
 
 ## Problem details
 
