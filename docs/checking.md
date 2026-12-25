@@ -123,6 +123,13 @@ python <技能目录>/generator/stress_test.py apple --source wrong_int.cpp
 python <技能目录>/generator/verify_solutions.py apple
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/verify-counterexample-dark.png">
+  <img src="images/verify-counterexample-light.png" alt="一键验题的结果：一份错误解法得了满分，并列出找到的反例">
+</picture>
+
+在面板中验题（0.7.0）：一份错误解法得了满分，已找到反例。
+
 解法按文件名查找，可以使用的语言见[解法的语言](#解法的语言)：
 
 | 文件 | 默认的预期 |

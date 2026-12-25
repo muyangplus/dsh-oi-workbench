@@ -178,7 +178,7 @@ def docs_check():
     for page in pages:
         name = page.relative_to(REPO).as_posix()
         text = re.sub(r"`[^`\n]*`", "", body(page))
-        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+        for link in re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r'\bsrc(?:set)?="([^"\s]+)"', text):
             if re.match(r"[a-z][a-z0-9+.-]*:", link):
                 continue
             path, _, anchor = unquote(link).partition("#")

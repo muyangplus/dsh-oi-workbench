@@ -25,6 +25,13 @@ You can also use the management panel or the command-line scripts without an age
 > The panel, the command output, and the agent's instructions are in Chinese. These pages give the Chinese label of each
 > button or tab in parentheses. The statement checks and the built-in templates are also designed for Chinese statements.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/verify-counterexample-dark.png">
+  <img src="../images/verify-counterexample-light.png" alt="Verification results: a wrong solution got full marks, with the counterexample that was found">
+</picture>
+
+Verifying all solutions of a problem: the panel warns when a wrong solution scores too high and searches for a counterexample. Version 0.7.0 with an example problem.
+
 ## Quick start
 
 **1. Install** it in the environment you use:

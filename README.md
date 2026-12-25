@@ -23,6 +23,13 @@
 可用于 DeepSeek Harness、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot 与 OpenCode，
 也可以脱离 agent，单独使用管理面板或命令行脚本。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/muyangplus/algohone/dev/docs/images/verify-counterexample-dark.png">
+  <img src="https://raw.githubusercontent.com/muyangplus/algohone/dev/docs/images/verify-counterexample-light.png" alt="一键验题的结果：一份错误解法得了满分，并列出找到的反例">
+</picture>
+
+一键验题：错误解法得分过高时提醒，并自动寻找能让它出错的反例。界面为 0.7.0，图中是示例题。
+
 ## 快速开始
 
 **1. 安装**，按你使用的环境选一种：

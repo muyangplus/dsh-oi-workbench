@@ -123,6 +123,13 @@ This runs the model solution, brute-force solutions, and all wrong solutions, li
 python <skill-dir>/generator/verify_solutions.py apple
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/verify-counterexample-dark.png">
+  <img src="../images/verify-counterexample-light.png" alt="Verification results: a wrong solution got full marks, with the counterexample that was found">
+</picture>
+
+Verifying in the panel (0.7.0): a wrong solution got full marks, and a counterexample was found.
+
 Solutions are found by file name. For the languages you can use, see [Solution languages](#solution-languages):
 
 | File | Expected by default |
