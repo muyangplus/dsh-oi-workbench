@@ -16,6 +16,8 @@ export type Tone = 'ok' | 'warn' | 'off'
 export interface SplitItem {
   readonly key: string
   readonly title: string
+  /** Another name, on a line of its own under the title. */
+  readonly alias?: string | undefined
   /** Short status at the end of the title line. */
   readonly meta?: ReactNode
   /** Second line. */
@@ -61,12 +63,13 @@ const SplitRow = memo(function SplitRow(props: {
   readonly onTick?: ((key: string, range: boolean) => void) | undefined
 }): ReactElement {
   const { item, active, onTick } = props
+  const name = item.alias === undefined ? item.title : `${item.title} ${item.alias}`
   return (
     <li className={props.ticked === undefined ? undefined : props.ticked ? 'has-tick is-ticked' : 'has-tick'}>
       {props.ticked === undefined ? null : (
         <input
           type="checkbox"
-          aria-label={`选择 ${item.title}`}
+          aria-label={`选择 ${name}`}
           checked={props.ticked}
           onChange={(event) => onTick?.(item.key, (event.nativeEvent as MouseEvent).shiftKey)}
         />
@@ -81,6 +84,7 @@ const SplitRow = memo(function SplitRow(props: {
           <span className="aho-item-title" title={item.title}>{item.title}</span>
           {item.meta === undefined ? null : <span className="aho-item-meta">{item.meta}</span>}
         </span>
+        {item.alias === undefined ? null : <span className="aho-item-note" title={item.alias}>{item.alias}</span>}
         {item.extra}
       </button>
     </li>

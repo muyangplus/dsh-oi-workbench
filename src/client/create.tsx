@@ -3,11 +3,12 @@
  *
  * @module @muyangplus/algohone/client/create
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 
 import { PROBLEM_TYPES } from '../api/contract.js'
 import type { PresetDetail, ProblemType, WorkbenchState } from '../api/contract.js'
+import { sameName } from '../api/filter.js'
 import { MAX_DIFFICULTY } from '../api/pick.js'
 import { createPrompt } from './flow.js'
 import { PlusIcon, SendIcon } from './icons.js'
@@ -39,9 +40,11 @@ export function CreateForm(props: {
   const [error, setError] = useState<string | null>(null)
   const { send } = useSender()
 
+  const name = dir.trim().replace(/^(?:\.?\/)+|\/+$/g, '')
+  const same = useMemo(() => sameName(name, state.problems ?? []), [name, state.problems])
+
   const create = (withAgent: boolean): void => {
-    const name = dir.trim().replace(/^(?:\.?\/)+|\/+$/g, '')
-    const problem = [title.trim() === '' && '请填写题名', name === '' && '请填写目录'].find((text) => text !== false)
+    const problem = [title.trim() === '' && '请填写题名', name === '' && '请填写目录', same.taken !== undefined && `已经有 ${same.taken} 这道题，请换一个英文名`].find((text) => text !== false)
     if (problem !== undefined) {
       setError(problem)
       return
@@ -71,7 +74,7 @@ export function CreateForm(props: {
           </label>
           <label className="aho-field">
             <span>目录（英文名）</span>
-            <input className="aho-input" value={dir} spellCheck={false} placeholder="例如 last-metro 或 graph/last-metro" onChange={(event) => setDir(event.target.value)} />
+            <input className="aho-input" value={dir} spellCheck={false} placeholder="例如 last-metro 或 graph/last-metro" aria-invalid={same.taken !== undefined} aria-describedby="aho-same-name" onChange={(event) => setDir(event.target.value)} />
           </label>
           <label className="aho-field">
             <span>类型</span>
@@ -98,6 +101,10 @@ export function CreateForm(props: {
             <input className="aho-input" inputMode="numeric" value={memory} onChange={(event) => setMemory(event.target.value)} />
           </label>
         </div>
+        <p id="aho-same-name" className={same.taken === undefined ? 'aho-hint aho-warn' : 'aho-form-error'} aria-live="polite" hidden={same.taken === undefined && same.others.length === 0}>
+          {same.taken !== undefined ? `已经有 ${same.taken} 这道题，请换一个英文名`
+            : `英文名与 ${same.others.slice(0, 3).join('、')}${same.others.length > 3 ? ` 等 ${same.others.length} 道题` : ''} 相同。可以新建，但不能放进同一场比赛。`}
+        </p>
         <TopicPicker label="知识点" preset={props.topics} value={tags} onChange={setTags} />
         <label className="aho-field">
           <span>想法（可选，只写进给 agent 的指令，不保存到题目中）</span>

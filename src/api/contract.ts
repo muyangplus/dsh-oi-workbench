@@ -47,6 +47,8 @@ export interface ProblemBadges {
   readonly caseCount: number
   /** `data/` holds at least one `.in` file. */
   readonly hasData: boolean
+  /** Title in `spec.json`, usually Chinese; absent when it is not set. */
+  readonly title?: string
   /** Difficulty from 1 to 10 in `spec.json`; absent when it is not set. */
   readonly difficulty?: number
   /** Knowledge points in `spec.json`. */

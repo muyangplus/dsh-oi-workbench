@@ -25,7 +25,7 @@ import { presetOf } from './presets.js'
 import { PublishForm } from './publish.js'
 import { ReviewSection } from './review.js'
 import { ProblemInbox, SendPrompt } from './send.js'
-import { splitName } from './shared.js'
+import { localTitle, splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SimilarSection } from './similar.js'
 import { NO_CHOICE, TagFilter, TagLine, tagLineKey, useTopics } from './tags.js'
@@ -47,6 +47,7 @@ function problemRow(entry: IndexedProblem, levels: readonly DifficultyLevel[], c
     const item: SplitItem = {
       key: problem.name,
       title: splitName(problem.name).title,
+      alias: localTitle(problem),
       meta: changed === 0 ? status : (
         <>{status}<span className="aho-changed" title={`${changed} 个文件的改动没有保存为版本`}>改 {changed}</span></>
       ),
@@ -151,13 +152,14 @@ export function ProblemsTab(props: {
   const [opened, setOpened] = useState(false)
   const [targets, setTargets] = useState<Record<string, PackageKind>>({})
 
+  const showAll = (): void => { setQuery(''); setFilter('all'); setChoice(NO_CHOICE) }
   const form = !props.creating ? null : (
     <CreateForm
       state={props.state}
       topics={topics}
       busy={props.busy}
       run={props.run}
-      onCreated={(name) => { setAway(true); props.onSelect(name); setQuery(''); setFilter('all'); setChoice(NO_CHOICE) }}
+      onCreated={(name) => { setAway(true); props.onSelect(name); showAll() }}
       onCancel={() => props.onCreating(false)}
     />
   )
@@ -189,6 +191,7 @@ export function ProblemsTab(props: {
   const wanted = { text: query, levels: choice.levels, topics: chosenTopics(counts, choice.groups, choice.topics) }
   const shown = index.filter((entry, at) => (filter === 'all' || groups[at] === filter) && matches(entry, wanted))
   const chosen = choice.levels.size + choice.groups.size + choice.topics.size
+  const hidden = !shown.some((entry) => entry.problem === problem)
   const { ticks, job } = props
   const picked = problems.filter((entry) => ticks.picked.has(entry.name))
   const allShown = shown.length > 0 && shown.every((entry) => ticks.picked.has(entry.problem.name))
@@ -227,7 +230,7 @@ export function ProblemsTab(props: {
               className="aho-input"
               type="search"
               aria-label="搜索题目"
-              placeholder="搜索题目、知识点"
+              placeholder="搜索题名、知识点"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -262,6 +265,12 @@ export function ProblemsTab(props: {
       )}
       empty={<p className="aho-list-empty">没有符合条件的题目</p>}
     >
+      {form !== null || page !== null || !hidden ? null : (
+        <div className="aho-banner is-warn" role="status">
+          <span>左侧的列表中没有这道题：{splitName(problem.name).title} 不符合当前的搜索或筛选条件。</span>
+          <button type="button" className="aho-btn small" onClick={showAll}>显示全部题目</button>
+        </div>
+      )}
       {form ?? page ?? <ProblemDetail
         key={problem.name}
         state={props.state}
@@ -374,7 +383,7 @@ function ProblemDetail(props: {
 
   return (
     <>
-      <DetailHead title={title} note={folder}>
+      <DetailHead title={title} note={[localTitle(problem), folder].filter((text) => text !== undefined).join('，')}>
         <button type="button" className="aho-btn" disabled={disabled} onClick={check}>
           <CheckIcon size={13} />检查
         </button>

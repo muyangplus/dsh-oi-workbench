@@ -670,6 +670,7 @@ test('比赛采用的预设：封面、发布说明与默认值，删除预设�
   const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
   const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
   assert.deepEqual((await service.problems()).map((problem) => [problem.name, problem.badges.partial]), [['acm', false], ['oi', true]])
+  assert.equal((await service.problems())[0].badges.title, JSON.parse(readFileSync(join(root, 'acm/spec.json'), 'utf8')).title)
   const { id: preset } = await service.act({ kind: 'preset-copy', id: 'xcpc', name: '校赛' })
   await service.act({ kind: 'preset-save', id: preset, item: 'contest', value: '{{比赛名称}}：{{赛制}}，{{题数}} 题，{{开始时间}} 至 {{结束时间}}，{{时长}}' })
   const plan = { id: 'spring', title: '春季赛', problems: ['acm', 'oi'] }
@@ -1473,13 +1474,13 @@ test('按条件组卷：难度、知识点、分组、是否允许重复与保�
 })
 
 test('题目列表：按题名、难度与知识点搜索和筛选', async () => {
-  const { chosenTopics, countGroups, fittingTags, indexProblems, levelOf, matches, UNLEVELED, UNRATED } = await import(pathToFileURL(join(ROOT, 'lib/api/filter.js')))
+  const { chosenTopics, countGroups, fittingTags, indexProblems, levelOf, matches, sameName, UNLEVELED, UNRATED } = await import(pathToFileURL(join(ROOT, 'lib/api/filter.js')))
   const levels = [{ name: '入门级', min: 0, max: 5 }, { name: '提高级', min: 6, max: 8 }]
   const known = [{ name: '背包 DP', aliases: ['背包问题', 'knapsack'], group: '动态规划' }, { name: '最短路', aliases: ['Dijkstra'], group: '树与图' }]
   const groups = ['树与图', '搜索', '动态规划'].map((name) => ({ id: name, name, color: 'blue', custom: false, fallback: false }))
-  const problem = (name, tags, difficulty) => ({ name, badges: { tags, ...(difficulty === undefined ? {} : { difficulty }) } })
+  const problem = (name, tags, difficulty, title) => ({ name, badges: { tags, ...(difficulty === undefined ? {} : { difficulty }), ...(title === undefined ? {} : { title }) } })
   const index = indexProblems([
-    problem('dp/bags', ['背包问题', '背包 DP'], 5), problem('graph/road', ['最短路'], 7), problem('misc/road-bag', ['自定标签', '背包 DP'], 9), problem('empty', []),
+    problem('dp/bags', ['背包问题', '背包 DP'], 5), problem('graph/road', ['最短路'], 7, '末班 地铁'), problem('misc/road-bag', ['自定标签', '背包 DP'], 9), problem('empty', []),
   ], levels, known, groups)
   const find = (query) => index.filter((entry) => matches(entry, { text: '', levels: new Set(), topics: new Set(), ...query })).map((entry) => entry.problem.name)
   const all = ['dp/bags', 'graph/road', 'misc/road-bag', 'empty']
@@ -1493,6 +1494,14 @@ test('题目列表：按题名、难度与知识点搜索和筛选', async () =>
   assert.deepEqual(find({ text: '提高' }), ['graph/road'])
   assert.deepEqual(find({ text: '动态规划' }), ['dp/bags', 'misc/road-bag'], '大类也能搜到')
   assert.deepEqual(find({ text: '没有这个' }), [])
+  for (const text of ['地铁', '末班地铁', '地铁 road']) assert.deepEqual(find({ text }), ['graph/road'], `中文题名：${text}`)
+
+  // 新建时的英文名：同一目录不能用，别处同名只提醒，不区分大小写。
+  const same = (dir) => sameName(dir, index.map((entry) => entry.problem))
+  assert.deepEqual(same('graph/Road'), { taken: 'graph/road', others: [] })
+  assert.deepEqual(same('road'), { taken: undefined, others: ['graph/road'] })
+  assert.deepEqual(same('graph'), { taken: undefined, others: [] })
+  assert.deepEqual([same(''), same('graph/')], Array(2).fill({ taken: undefined, others: [] }))
 
   assert.deepEqual(index.map((entry) => entry.level), ['入门级', '提高级', UNLEVELED, UNRATED])
   assert.equal(levelOf(5.5, levels), UNLEVELED)

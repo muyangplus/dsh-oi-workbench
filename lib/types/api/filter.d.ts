@@ -1,5 +1,5 @@
 /**
- * Search and filter of the problem list by name, difficulty and knowledge points. Pure and dependency-free.
+ * Search and filter of the problem list by name, title, difficulty and knowledge points. Pure and dependency-free.
  *
  * @module @muyangplus/algohone/api/filter
  */
@@ -39,6 +39,15 @@ export declare function levelOf(difficulty: number | undefined, levels: readonly
 export declare function indexProblems(problems: readonly ProblemEntry[], levels: readonly DifficultyLevel[], known: readonly Pick<Topic, 'name' | 'aliases' | 'group'>[], groups: readonly TopicGroup[]): IndexedProblem[];
 /** Whether a problem fits: every word of the text, one of the levels and one of the topics. */
 export declare function matches({ level, topics, texts }: IndexedProblem, query: ProblemQuery): boolean;
+/**
+ * What already uses the English name of a new problem: the last part of its directory, compared without regard to case.
+ * @param dir - directory of the new problem relative to the root.
+ * @returns the problem in that very directory, and those elsewhere whose name is the same.
+ */
+export declare function sameName(dir: string, problems: readonly Pick<ProblemEntry, 'name'>[]): {
+    readonly taken: string | undefined;
+    readonly others: readonly string[];
+};
 /** A topic with the number of problems that have it. */
 export interface TopicCount extends ProblemTopic {
     readonly count: number;

@@ -29,6 +29,12 @@ export function splitName(name: string): { readonly folder: string; readonly tit
   return { folder: at < 0 ? '根目录' : name.slice(0, at), title: name.slice(at + 1) }
 }
 
+/** Title of a problem from `spec.json`, unless it only repeats the English name. */
+export function localTitle(problem: ProblemEntry): string | undefined {
+  const { title } = problem.badges
+  return title === splitName(problem.name).title ? undefined : title
+}
+
 /** Problem count of a contest and how many of them are packaged. */
 export function contestStatus(contest: ContestEntry, problems: readonly ProblemEntry[]): string {
   const names = contest.problems ?? []

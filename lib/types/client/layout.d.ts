@@ -5,6 +5,8 @@ export type Tone = 'ok' | 'warn' | 'off';
 export interface SplitItem {
     readonly key: string;
     readonly title: string;
+    /** Another name, on a line of its own under the title. */
+    readonly alias?: string | undefined;
     /** Short status at the end of the title line. */
     readonly meta?: ReactNode;
     /** Second line. */
