@@ -40,6 +40,7 @@ batch_check.py —— 批量检查：对整个题库依次做校验、验题、�
     <题目>/.aho/batch-<步骤>.log        这一步的完整输出
     没有通过、得分过高的错解与各项提醒列在汇总表下面。
     缺少校验程序、生成器、暴力解法等而没有做的，记为“缺少”，不算失败，但会在汇总中列出。
+    题型不支持的步骤（例如交互题的对拍）记为“不适用”，不影响这道题算作“全部通过”。
     这次没有做的步骤，以前的结果没有通过或已过期时，这道题不算“全部通过”，单独列出，不影响退出码。
 
 退出码: 0 没有失败，1 有题目没有通过、待复测或无法运行，130 中断。
@@ -82,7 +83,8 @@ STEPS = {
 DEFAULT_STEPS = "validate,verify,stress,check"
 # 重造数据时，spec.json 中影响结果的字段。
 DATA_KEYS = JUDGE_KEYS + ("generator",)
-PASS, FAIL, ERROR, PENDING, MISSING = "通过", "未通过", "无法运行", "待复测", "缺少"
+PASS, FAIL, ERROR, PENDING, MISSING, SKIPPED = "通过", "未通过", "无法运行", "待复测", "缺少", "不适用"
+NO_STRESS = "这种题型不支持对拍"
 # 每道题的校验程序、checker 与 interactor。
 HELPERS_PER_PROBLEM = 3
 MAX_CACHE = 400
@@ -111,7 +113,7 @@ def missing_reason(pdir, step):
         if step == "stress":
             judge = resolve_judge(spec)
             if judge["type"] in ("interactive", "grader", "answer_only") or judge["interactor"]:
-                return "这种题型不支持对拍"
+                return NO_STRESS
             if not find_solution(pdir, spec, "std"):
                 return "没有标程"
             if not find_solution(pdir, spec, "brute"):
@@ -275,7 +277,7 @@ class Runner:
         """做一题的一步，返回 {status, message, warnings, seconds, reused?, std?}。retest 表示只复测刚才待复测的测试点。"""
         reason = missing_reason(pdir, step)
         if reason:
-            return {"status": MISSING, "message": reason, "warnings": [], "seconds": 0}
+            return {"status": SKIPPED if reason == NO_STRESS else MISSING, "message": reason, "warnings": [], "seconds": 0}
         reused = self.reuse(pdir, step)
         if reused:
             return reused
@@ -421,6 +423,11 @@ def summarize(steps, names, results, older):
         if one["status"] == MISSING:
             missing.setdefault("%s没有做，%s" % (STEPS[step][0], one["message"]), []).append(name)
     section("缺少文件，没有检查：", ["%s（%d 题）：%s" % (text, len(who), "、".join(who)) for text, who in missing.items()])
+    unsuited = {}
+    for name, step, one in found:
+        if one["status"] == SKIPPED:
+            unsuited.setdefault("%s，%s" % (STEPS[step][0], one["message"]), []).append(name)
+    section("不适用，不需要处理：", ["%s（%d 题）：%s" % (text, len(who), "、".join(who)) for text, who in unsuited.items()])
     # 同一条提醒往往许多题都有，合并成一条。
     warned = {}
     for name, step, one in found:
@@ -501,7 +508,7 @@ def run_step(runner, step, problems, jobs, results):
                     print("[%s %d/%d] %s  以前没有做过，跳过" % (label, index, total, name), flush=True)
                     continue
                 results[name, step] = result
-                fresh = not result.get("reused") and result["status"] != MISSING
+                fresh = not result.get("reused") and result["status"] not in (MISSING, SKIPPED)
                 spent, worked = spent + result["seconds"] * fresh, worked + fresh
                 left = spent / worked * (total - index) / workers if worked else 0
                 print("[%s %d/%d] %s  %s%s%s" % (
@@ -609,7 +616,7 @@ def main():
         print("\n汇总表已保存到 %s，各题的完整输出在题目的 %s/batch-*.log" % (path, FOLDER))
     except OSError as error:
         print("\n[note] 没有保存汇总表: %s" % error)
-    ok = not interrupted and all(result["status"] in (PASS, MISSING) for result in results.values())
+    ok = not interrupted and all(result["status"] in (PASS, MISSING, SKIPPED) for result in results.values())
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump({"ok": ok, "interrupted": interrupted, "message": message, "finishedAt": finished, "root": root, "steps": args.steps,

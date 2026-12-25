@@ -749,7 +749,7 @@ class PackageTest(unittest.TestCase):
         pause = 'int main() { int a, b; scanf("%%d%%d", &a, &b); usleep(%d); printf("%%d\\n", a + b); }'
         out, report = self.verify({"std/std.cpp": pause % 800000, "wrong.cpp": pause % 1500000}, count=1, time="1000ms")
         self.assertTrue(report["ok"])
-        self.assertIn("超过时限 1000ms 的三分之一", out)
+        self.assertIn("超过时限 1000ms 的三分之一。这是本机用时，没有换算", out)
         self.assertNotIn("只比时限慢一点", out, "强制结束的不知道慢多少")
         self.assertIn("只比时限慢一点", self.verify({"wrong.cpp": pause % 1250000}, count=1, time="1000ms", options=["--full"])[0])
         out, report = self.verify({"std/std.cpp": pause % 1100000}, 1, count=1, time="1000ms")
@@ -1066,6 +1066,22 @@ class PackageTest(unittest.TestCase):
         self.assertEqual([name for name in "abcd" if "- %s，" % name in failed], ["a", "b"])
         self.assertEqual([name for name in "abcd" if "- %s：" % name in pending], ["c", "d"])
         self.assertIn("2 题没有通过", message)
+
+    def test_batch_summary_separates_unsupported_steps(self):
+        def result(status, message=""):
+            return {"status": status, "message": message, "warnings": []}
+
+        with tempfile.TemporaryDirectory() as pdir:
+            with open(os.path.join(pdir, "spec.json"), "w", encoding="utf-8") as f:
+                json.dump({"judge": {"type": "interactive"}}, f)
+            self.assertEqual(batch_check.missing_reason(pdir, "stress"), batch_check.NO_STRESS)
+        results = {("a", "verify"): result("通过"), ("a", "stress"): result("不适用", batch_check.NO_STRESS),
+                   ("b", "verify"): result("通过"), ("b", "stress"): result("缺少", "没有暴力解法")}
+        lines, message = batch_check.summarize(["verify", "stress"], ["a", "b"], results, {})
+        text = "\n".join(lines)
+        self.assertIn("缺少文件，没有检查：\n\n- 对拍没有做，没有暴力解法（1 题）：b", text)
+        self.assertIn("不适用，不需要处理：\n\n- 对拍，这种题型不支持对拍（1 题）：a", text)
+        self.assertEqual(message, "共 2 题：1 题全部通过，0 题没有通过，1 题缺少文件，有的步骤没有做")
 
     def test_verify_answer_bound(self):
         for text, value in (("2*10^5 * 10^9", 2 * 10 ** 14), ("5000*4999*4998/6", 5000 * 4999 * 833), ("(1e9+7)^2-1", (10 ** 9 + 7) ** 2 - 1)):
