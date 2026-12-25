@@ -1,5 +1,6 @@
 import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemFiles, ProblemFileText, ProblemStatement, PublishJob, SavedCheck, ScoreBook, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
 import { type CredentialStore } from './credentials.js';
+import { BatchRunner } from './batch.js';
 import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
 export declare class BadRequestError extends Error {
@@ -67,6 +68,10 @@ export declare class WorkbenchService {
     /** DOMjudge passwords by {@link tokenName}, in memory only: its sessions end too soon to keep one instead. */
     private readonly passwords;
     private job;
+    /** Settles when the publication in {@link job} has ended. */
+    private jobDone;
+    /** Operations on many problems. */
+    readonly batch: BatchRunner;
     /** Latest verification of each problem, by path relative to the root. */
     private readonly verifications;
     /** Analyses started by this process, by contest plan id. */
@@ -151,6 +156,24 @@ export declare class WorkbenchService {
     private stress;
     /** Run `generator/make_data.py`. The script leaves `data/` alone unless every step succeeds. */
     private generate;
+    /** Several problem directories, each once. */
+    private requireProblemDirs;
+    /** Canonical directory of each problem by {@link ProblemEntry.name}; the order is kept. */
+    private namedDirs;
+    /** Start a batch, refusing a second one. */
+    private startBatch;
+    /** Run `generator/batch_check.py`, which verifies one problem at a time and keeps finished results when it is stopped. */
+    private batchCheck;
+    private batchBuild;
+    private batchContestBuild;
+    /** What publishing would do to each problem: a dry run for new ones, a comparison for those that were published from here. */
+    private batchPublishPlan;
+    /** Publish and update what the user confirmed, one problem at a time. New problems are hidden. */
+    private batchPublish;
+    /** Change the difficulty and tags of several problems; tags are matched and written by the names of the preset in use. */
+    private editProblems;
+    /** Run `generator/blind_batch.py export` for some problems. */
+    private exportBlind;
     /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
     private similar;
     /** Run `generator/review_problem.py`. An agent does the review; the script gives the instructions and keeps the result. */

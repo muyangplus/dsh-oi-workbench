@@ -78,7 +78,7 @@ The target judge cannot judge this problem correctly. For example, QDUOJ does no
 
 - Logins expire, on HOJ after one day. When you are told so, log in again in the OJ tab. For how long each judge keeps a login, see [Login methods](panel.md#login-methods).
 - With an environment variable, the value must be the password if the connection has a user name, and a cookie or token if it has none.
-- Enter the HOJ token as it is, without `Bearer` in front. Logging out on the website invalidates the old token.
+- When you provide the HOJ token in an environment variable, use it as it is, without `Bearer` in front. Logging out on the website invalidates the old token.
 - Hydro limits login attempts, so wait a while after repeated failures.
 - The address of SyncOJ must use the admin port (8000 by default), see [Publish to SyncOJ](publishing.md#publish-to-syncoj).
 

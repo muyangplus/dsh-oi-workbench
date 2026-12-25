@@ -118,7 +118,8 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/update.json` | 更新设置 |
 | `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |
 | `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](presets.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
-| `~/.algohone/topics.json` | [知识点](presets.md#知识点与难度)的名称、别名与自己添加的知识点 |
+| `~/.algohone/topics.json` | [知识点](presets.md#知识点与难度)的名称、别名、归类与自己添加的知识点 |
+| `~/.algohone/topic-groups.json` | 改过或自己添加的[知识点大类](presets.md#知识点与难度)与颜色 |
 | `~/.algohone/kb/`、`reference/` | 自定义知识库与参考题 |
 | `~/.algohone/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 

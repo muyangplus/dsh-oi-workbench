@@ -1,4 +1,4 @@
-import type { Preset, PresetDetail, PresetItem, TemplateKind, Topic } from './contract.js';
+import type { Preset, PresetDetail, PresetItem, TemplateKind, Topic, TopicGroup } from './contract.js';
 export declare const TEMPLATE_FILES: Readonly<Record<TemplateKind, string>>;
 export declare const TEMPLATE_KINDS: readonly TemplateKind[];
 /** What the contest description can be filled with. */
@@ -8,6 +8,8 @@ export declare class PresetError extends Error {
 }
 /** Replace the tags in the text of a `spec.json`, leaving the rest as the user formatted it. */
 export declare function replaceTags(text: string, tags: readonly string[]): string;
+/** Replace the difficulty in the text of a `spec.json`, leaving the rest as the user formatted it. */
+export declare function replaceDifficulty(text: string, difficulty: number): string;
 /** Choose what the statement shows in the text of a `spec.json`; fields that are not given here are kept. */
 export declare function replaceStatement(text: string, hide: readonly string[], misleading: boolean): string;
 /** Fill in a contest description. */
@@ -41,11 +43,31 @@ export declare class PresetStore {
         readonly aliases: unknown;
         readonly difficulty: unknown;
         readonly included?: unknown;
+        readonly group?: unknown;
     }): Topic;
     /** Make topics aliases of another one. */
+    /** Let new problems use some topics of a preset, or stop that. @returns the topics that changed. */
+    includeTopics(presetId: string, ids: unknown, included: unknown): Topic[];
     mergeTopics(from: unknown, into: unknown): Topic;
     /** Remove a topic the user added. */
     deleteTopic(id: unknown): Topic;
+    /** Every group of topics: the built-in ones with the user's changes, then the user's own. */
+    groups(): TopicGroup[];
+    /** Add a group, or change one. @param change.group - id of the group to change. */
+    saveGroup(change: {
+        readonly group?: unknown;
+        readonly name: unknown;
+        readonly color: unknown;
+    }): TopicGroup;
+    deleteGroup(id: unknown): TopicGroup;
+    /** Forget every change of the groups and of which topic is in which. */
+    resetGroups(): void;
+    private dropChoices;
+    private requireGroup;
+    private builtinGroups;
+    private groupEdits;
+    private saveGroupEdit;
+    private writeGroups;
     private require;
     private requireOwn;
     private freeName;

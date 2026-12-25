@@ -82,4 +82,4 @@ jobs:
         with:
           node-version: "20"
       - run: sudo apt-get update && sudo apt-get install -y g++
-      - run: node --test scripts/test_system.mjs scripts/test_publish.mjs scripts/test_update.mjs scripts/test_rename.mjs scripts/test_analysis.mjs scripts/test_git.mjs
+      - run: node --test scripts/test_system.mjs scripts/test_publish.mjs scripts/test_update.mjs scripts/test_rename.mjs scripts/test_analysis.mjs scripts/test_git.mjs scripts/test_batch.mjs

@@ -1,27 +1,27 @@
 /**
- * Signing in to one OJ connection, with a password or with a cookie or token, wherever it turns out to be missing.
+ * Signing in to one OJ connection, with a password or with a login copied from the browser, wherever it turns out to be missing.
  *
  * @module @muyangplus/algohone/client/credential
  */
 import { useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
-import { OJ_LABELS, TOKEN_LABELS } from '../api/contract.js'
+import { OJ_LABELS } from '../api/contract.js'
 import type { OjKind, OjProfile } from '../api/contract.js'
 import type { RunAction } from './shared.js'
 
-/** How to sign in: with a user name and password, or with a cookie or token. */
+/** How to sign in: with a user name and password, or with a login copied from the browser. */
 export type SignInMode = 'password' | 'token'
 
-const COPY_COOKIE = '在浏览器中登录后，打开开发者工具的「网络」，刷新页面，从任一请求的请求头中复制 Cookie 的值。'
+const COPY_REQUEST = '在浏览器中登录后，按 F12 打开「网络」并刷新页面，右键任一请求，选择「复制为 cURL」，整段粘贴到这里。只复制 Cookie 也可以，会自动识别。'
 
-const TOKEN_HINTS: Readonly<Record<OjKind, string>> = {
-  hydro: COPY_COOKIE,
-  hoj: '在浏览器中登录后，打开开发者工具的「网络」，从请求头中复制 Authorization 的值，一天后失效。',
-  syncoj: '在 SyncOJ 的「评测」→「题目」卡片 →「访问令牌」中签发。',
-  domjudge: `${COPY_COOKIE}约半小时不用就会失效，经常使用时建议用账号密码。`,
-  qduoj: `${COPY_COOKIE}开启了两步验证的账号只能用这种方式。`,
-  uoj: COPY_COOKIE,
+const PASTE_HINTS: Readonly<Record<OjKind, string>> = {
+  hydro: COPY_REQUEST,
+  hoj: '在浏览器中登录后，按 F12 打开「网络」并刷新页面，右键网址含 /api/ 的请求，选择「复制为 cURL」，整段粘贴到这里，会自动识别。登录状态一天后失效。',
+  syncoj: '在 SyncOJ 的「评测」→「题目」卡片 →「访问令牌」中签发，粘贴到这里。',
+  domjudge: `${COPY_REQUEST}约半小时不用就会失效，经常使用时建议用账号密码。`,
+  qduoj: `${COPY_REQUEST}开启了两步验证的账号只能用这种方式。`,
+  uoj: COPY_REQUEST,
 }
 
 const ONCE = '密码只用来登录这一次，不保存。'
@@ -36,7 +36,7 @@ const PASSWORD_HINTS: Readonly<Record<OjKind, string>> = {
 }
 
 export function signInHint(kind: OjKind, mode: SignInMode): string {
-  return mode === 'password' ? PASSWORD_HINTS[kind] : TOKEN_HINTS[kind]
+  return mode === 'password' ? PASSWORD_HINTS[kind] : PASTE_HINTS[kind]
 }
 
 /** Usual environment variable for the credential of a connection. */
@@ -45,15 +45,31 @@ export function usualCredentialName(kind: OjKind, mode: SignInMode): string {
   return `${kind.toUpperCase()}_${mode === 'password' ? 'PASSWORD' : kind === 'hoj' ? 'TOKEN' : 'COOKIE'}`
 }
 
-export function SignInModes(props: { readonly kind: OjKind; readonly value: SignInMode; readonly onChange: (mode: SignInMode) => void }): ReactElement {
+/** Name of signing in with text copied from the browser. */
+export const PASTE_LABEL = '粘贴登录信息'
+
+export function SignInModes(props: { readonly value: SignInMode; readonly onChange: (mode: SignInMode) => void }): ReactElement {
   return (
     <div className="aho-switch" role="group" aria-label="登录方式">
       {(['password', 'token'] as const).map((mode) => (
         <button key={mode} type="button" aria-pressed={props.value === mode} onClick={() => props.onChange(mode)}>
-          {mode === 'password' ? '账号密码' : TOKEN_LABELS[props.kind]}
+          {mode === 'password' ? '账号密码' : PASTE_LABEL}
         </button>
       ))}
     </div>
+  )
+}
+
+/** The password, or a masked field that keeps the line breaks of pasted text. */
+export function SecretField(props: { readonly mode: SignInMode; readonly value: string; readonly onChange: (value: string) => void; readonly placeholder?: string }): ReactElement {
+  const { mode, value, onChange, placeholder } = props
+  return (
+    <label className="aho-field">
+      <span>{mode === 'password' ? '密码' : PASTE_LABEL}</span>
+      {mode === 'password'
+        ? <input className="aho-input" type="password" autoComplete="off" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+        : <textarea className="aho-input aho-textarea aho-masked" rows={2} autoComplete="off" spellCheck={false} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />}
+    </label>
   )
 }
 
@@ -100,7 +116,7 @@ export function CredentialForm(props: {
         void submit()
       }}
     >
-      <SignInModes kind={profile.kind} value={mode} onChange={(next) => { setMode(next); setSecret('') }} />
+      <SignInModes value={mode} onChange={(next) => { setMode(next); setSecret('') }} />
       <div className="aho-fields">
         {byPassword ? (
           <label className="aho-field">
@@ -108,10 +124,7 @@ export function CredentialForm(props: {
             <input className="aho-input" autoComplete="off" value={user} onChange={(event) => setUser(event.target.value)} />
           </label>
         ) : null}
-        <label className="aho-field">
-          <span>{byPassword ? '密码' : TOKEN_LABELS[profile.kind]}</span>
-          <input className="aho-input" type="password" autoComplete="off" value={secret} onChange={(event) => setSecret(event.target.value)} />
-        </label>
+        <SecretField mode={mode} value={secret} onChange={setSecret} />
         <button type="submit" className="aho-btn primary" disabled={props.disabled || secret.trim() === '' || (byPassword && user.trim() === '')}>登录</button>
         {props.children}
       </div>

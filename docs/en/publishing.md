@@ -157,7 +157,7 @@ You need an account that can manage problems:
 
 In the panel:
 
-1. Add a connection in the OJ tab with the address of the home page, and log in with a password or cookie, see [Login methods](panel.md#login-methods);
+1. Add a connection in the OJ tab with the address of the home page, and log in with a password or paste a login, see [Login methods](panel.md#login-methods);
 2. In the Problems (题目) tab, open Publish (发布), select the connection, click Dry run (预演), and confirm.
 
 To change a published problem, see [Update a published problem](#update-a-published-problem). To create a contest, see [Contests](contests.md#create-the-contest).

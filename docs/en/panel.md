@@ -22,10 +22,10 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Tab | Purpose |
 |---|---|
 | Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
-| Problems (题目) | Search, filter, and [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
+| Problems (题目) | Search by name and topic, [filter](#filter-problems) by difficulty and topic, [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
 | OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, log in, and test the connection |
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
-| Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics and difficulty |
+| Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics, their groups, and difficulty |
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
 | Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
 | Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the update source, and the download route |
@@ -35,6 +35,15 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 - The Problems, OJ, Contests, and Environments tabs have a list and a details view. In a very narrow panel the list comes first, and you can go back after opening an item.
 - The panel refreshes when you switch back to its window.
 - Command output appears in the details of the selected problem. Output of other operations appears at the bottom of the panel.
+
+## Filter problems
+
+Each row of the problem list shows the difficulty and topics of a problem. Topics that do not fit are shown as a number such as `+2`. Hover over it to see their names.
+
+- The search box accepts problem names, topics, aliases, groups, and difficulty levels. Separate several words with spaces, and a problem must match all of them.
+- Click Filter (筛选) to show difficulty levels and topic groups, each with its number of problems. After you choose a group, you can choose topics in it.
+- A problem must match both the difficulty and the topics. If you choose several levels, one is enough, and the same goes for topics.
+- Difficulty and topics come from the problem's `spec.json`. Levels and colors are set in [Topics and difficulty](presets.md#topics-and-difficulty).
 
 ## Problem details
 
@@ -66,6 +75,25 @@ The buttons next to the title are always available: [check the problem](checking
 - Packages are generated next to the problem directory, and contest deliverables in `dist/<contest-id>/` under the root.
 - Import package (导入题目包) accepts zip files up to 1 GB. Import larger ones with `algohone import`.
 - Each contest plan keeps its latest post-contest analysis, which is deleted together with the plan. If you turn it on, individual scores are saved too, see [Where the data is stored](contests.md#where-the-data-is-stored).
+
+## Batch operations
+
+Tick the boxes in front of the titles in the Problems (题目) list, and a bar with operations appears at the bottom. Hold Shift and click to select a range. Select all (全选) only selects the problems that match the current filter.
+
+| Operation | Description |
+|---|---|
+| Check (检查) | Validate data, verify solutions, stress test, and check problems. You can choose only some of these. It is the same as [batch checking](checking.md#batch-checking) on the command line |
+| Edit difficulty and topics (改难度与知识点) | Lists each problem before and after the change, then asks you to confirm |
+| Add to contest (加入比赛) | Add to an existing contest plan or create a new one |
+| Export (导出) | Generate packages for the chosen judge, or export statements for a [blind review](checking.md#blind-review) |
+| Publish (发布到 OJ) | Compares each problem first, lists those to create and to update, then asks you to confirm |
+| More (更多) | Save versions, regenerate data, and choose where batch operations are shown |
+
+- Under More (更多) you can show batch operations on the right instead. Both layouts offer the same operations, and the panel remembers your choice.
+- A batch runs in the background, one problem after another, and only one batch runs at a time. You can switch to other tabs or stop it at any time. Finished results are kept.
+- When a problem fails, the batch goes on with the next one, and at the end the failed problems are listed first with the reasons. Publishing stops after three failures in a row.
+- Regenerating data rewrites `data/`, and updating overwrites online problems. Both list the problems first and only run after you confirm. Problems cannot be deleted in batches.
+- In the Contests (比赛) tab you can build and delete several contest plans. In the Templates (模板) tab you can enable, disable, and merge several topics. Copy a built-in preset first to enable or disable its topics.
 
 ## View problem files
 
@@ -116,20 +144,26 @@ Write a Hydro domain other than the default in the address, for example `https:/
 
 ### Login methods
 
-Every judge has two methods. Enter an account and password (账号密码), and the workbench logs in and keeps the login. Or enter a cookie or token you already have.
+Every judge has two methods. Enter an account and password (账号密码), and the workbench logs in and keeps the login. Or choose 粘贴登录信息 (paste login) and paste what you copied from the browser, and the workbench finds the login in it.
 The password is used once to log in and is not saved, except for DOMjudge.
 
-| Judge | After logging in with a password | Entered directly |
+| Judge | After logging in with a password | Pasted login |
 |---|---|---|
 | Hydro | Keeps the cookie, valid for about 30 days | The cookie from a browser login |
-| HOJ | Keeps the token, which expires after one day | The value of `Authorization` in the request headers of the website |
+| HOJ | Keeps the token, which expires after one day | The token in a request of the website. It is in the `Authorization` header, not in the cookie |
 | SyncOJ | Uses an administrator account to issue an access token for all sessions, valid for 7 days. It is named 算砚面板 and can be revoked in SyncOJ | An [access token](publishing.md#publish-to-syncoj) |
 | DOMjudge | Logins expire quickly, so the password stays in memory and is used to log in each time | The cookie from a browser login, which expires after about half an hour without use |
 | QDUOJ | Keeps the cookie | The cookie from a browser login, the only method for accounts with two-factor authentication |
 | UOJ Community | Keeps the cookie | The cookie from a browser login |
 
-To copy a cookie, log in with your browser, open the Network tab of the developer tools, reload the page, and copy the value of `Cookie` from the request headers of any request.
-It is as sensitive as a password, so do not share it.
+To paste a login:
+
+1. Log in to the judge with your browser, press F12, open the Network tab of the developer tools, and reload the page.
+2. Right-click any request to the judge and choose Copy as cURL. For HOJ, choose a request with `/api/` in its address.
+3. Paste all of it into the panel.
+
+You can also paste only the cookie, the token, all the request headers, or the cookie table of the developer tools. The workbench keeps only the login and drops the rest.
+What you copy is as sensitive as a password, so do not share it.
 
 A connection that is not logged in from the panel uses an environment variable. Its name is the credential name in the Advanced settings (高级设置), such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, and is filled in by default.
 If the connection uses an account and password, the variable holds the password, otherwise a cookie or token. For SyncOJ it can only be an access token.

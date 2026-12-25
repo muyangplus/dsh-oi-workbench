@@ -6,9 +6,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { OJ_LABELS, TOKEN_LABELS } from '../api/contract.js'
+import { OJ_LABELS } from '../api/contract.js'
 import type { CredentialStatus, OjKind, OjProfile, WorkbenchState } from '../api/contract.js'
-import { CredentialForm, SignInModes, signIn, signInHint, usualCredentialName } from './credential.js'
+import { CredentialForm, PASTE_LABEL, SecretField, SignInModes, signIn, signInHint, usualCredentialName } from './credential.js'
 import type { SignInMode } from './credential.js'
 import { CheckIcon, PlugIcon, PlusIcon, TrashIcon } from './icons.js'
 import { DetailHead, Dot, SplitView } from './layout.js'
@@ -121,7 +121,7 @@ export function OjTab(props: {
       return
     }
     if (draft.mode === 'password' && draft.user.trim() === '') {
-      setFormError(`请填写用户名，或改用 ${TOKEN_LABELS[draft.kind]} 登录`)
+      setFormError(`请填写用户名，或改用「${PASTE_LABEL}」`)
       return
     }
     const profile: OjProfile = {
@@ -187,7 +187,7 @@ export function OjTab(props: {
             </label>
           </div>
           <div className="aho-sign-in">
-            <SignInModes kind={draft.kind} value={draft.mode} onChange={(mode) => setDraft({ ...draft, mode, credentialEnv: '', secret: '' })} />
+            <SignInModes value={draft.mode} onChange={(mode) => setDraft({ ...draft, mode, credentialEnv: '', secret: '' })} />
             <div className="aho-form-grid">
               {draft.mode === 'token' ? null : (
                 <label className="aho-field">
@@ -201,17 +201,12 @@ export function OjTab(props: {
                   />
                 </label>
               )}
-              <label className="aho-field">
-                <span>{draft.mode === 'token' ? TOKEN_LABELS[draft.kind] : '密码'}</span>
-                <input
-                  className="aho-input"
-                  type="password"
-                  autoComplete="off"
-                  value={draft.secret}
-                  onChange={(event) => setDraft({ ...draft, secret: event.target.value })}
-                  placeholder={editing ? '留空则不重新登录' : '可以留空，之后再登录'}
-                />
-              </label>
+              <SecretField
+                mode={draft.mode}
+                value={draft.secret}
+                onChange={(secret) => setDraft({ ...draft, secret })}
+                placeholder={editing ? '留空则不重新登录' : '可以留空，之后再登录'}
+              />
             </div>
             <p className="aho-hint">
               {signInHint(draft.kind, draft.mode)}
@@ -324,7 +319,7 @@ export function OjTab(props: {
             <dt>地址</dt>
             <dd>{profile.base}</dd>
             <dt>用户名</dt>
-            <dd>{profile.user === '' ? `不需要，使用 ${TOKEN_LABELS[profile.kind]}` : profile.user}</dd>
+            <dd>{profile.user === '' ? '不需要，使用粘贴的登录信息' : profile.user}</dd>
             <dt>登录</dt>
             <dd className={credential?.configured === true ? 'aho-ok' : 'aho-warn'}>{credentialLabel(credential, profile.credentialEnv)}</dd>
             <dt>连接 id</dt>

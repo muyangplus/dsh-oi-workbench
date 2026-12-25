@@ -14,6 +14,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { ProcessCredentials } from '../lib/api/credentials.js'
+import { readLogin } from '../lib/api/login-text.js'
 import { verifiedState } from '../lib/api/flow.js'
 import { WorkbenchService } from '../lib/api/service.js'
 
@@ -588,7 +589,11 @@ for (const [kind, open, token] of [
     await connect({ kind, base: oj.base, user: '' })
     await assert.rejects(act({ kind: 'oj-sign-in', password: SECRET }), /用户名/)
 
-    await act({ kind: 'oj-credential-set', value: token, token: true })
+    // 整段粘贴浏览器复制的请求。
+    const header = kind === 'hoj' ? 'Authorization' : kind === 'syncoj' ? 'Authorization: Bearer' : 'Cookie'
+    const request = `curl '${oj.base}/api/x' \\\n  -H 'Accept: */*' \\\n  -H '${header}${header.includes(':') ? '' : ':'} ${token}' \\\n  --compressed`
+    await act({ kind: 'oj-credential-set', value: request, token: true })
+    assert.equal(stored.at(-1), token, '只应保存登录状态')
     const direct = await login()
     assert.equal(direct.ok, true, direct.message)
     await act({ kind: 'oj-credential-set', value: token.replace(/.$/, 'X'), token: true })
@@ -600,6 +605,40 @@ for (const [kind, open, token] of [
     for (const name of readdirSync(join(home, 'data'))) assert.ok(![SECRET, token].some((text) => readFileSync(join(home, 'data', name), 'utf8').includes(text)))
   })
 }
+
+test('粘贴登录信息：从浏览器能复制的各种内容中识别 Cookie 与 Token', () => {
+  const cookie = 'sid=abc; sid.sig=d-e_f'
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.s-g_1'
+  const url = 'https://oj.example.com/api/x'
+  const curl = (...args) => [`curl '${url}'`, "-H 'accept: */*'", ...args, '--compressed'].join(' \\\n  ')
+  for (const [name, text] of Object.entries({
+    '单独的 Cookie': cookie,
+    '带名称': `Cookie: ${cookie}`,
+    'cURL 的 -H': curl(`-H 'cookie: ${cookie}'`),
+    'cURL 的 -b': curl(`-b '${cookie}'`),
+    'cURL 的 $ 引号': curl(`-H $'cookie: ${cookie.replace('=', '\\u003d')}'`),
+    'Windows 的 cURL': `curl ^"${url}^" ^\r\n  -H ^"accept: */*^" ^\r\n  -b ^"${cookie}^" ^\r\n  --compressed`,
+    fetch: `fetch("${url}", {\n  "headers": {\n    "accept": "*/*",\n    "cookie": "${cookie}"\n  },\n  "method": "GET"\n});`,
+    PowerShell: `$session.Cookies.Add((New-Object System.Net.Cookie("sid", "abc", "/", "oj.example.com")))\n$session.Cookies.Add((New-Object System.Net.Cookie("sid.sig", "d-e_f", "/", "oj.example.com")))`,
+    '请求头': `GET /api/x HTTP/1.1\r\nHost: oj.example.com\r\nCookie: ${cookie}\r\nAccept: */*`,
+    '值在下一行的请求头': `accept\n*/*\ncookie\n${cookie}\nhost\noj.example.com`,
+    '响应头': 'Set-Cookie: sid=abc; Path=/; HttpOnly\nSet-Cookie: sid.sig=d-e_f; Path=/',
+    'Cookie 表格': 'sid\tabc\toj.example.com\t/\tSession\t6\nsid.sig\td-e_f\toj.example.com\t/\tSession\t12',
+    'cookies.txt': '# Netscape HTTP Cookie File\n#HttpOnly_oj.example.com\tFALSE\t/\tTRUE\t0\tsid\tabc\noj.example.com\tFALSE\t/\tTRUE\t0\tsid.sig\td-e_f',
+    JSON: JSON.stringify([{ name: 'sid', value: 'abc', path: '/' }, { name: 'sid.sig', value: 'd-e_f' }]),
+  })) assert.equal(readLogin('hydro', text), cookie, name)
+  assert.equal(readLogin('hydro', 'abc'), 'sid=abc')
+  assert.equal(readLogin('qduoj', ' abc\n'), 'sessionid=abc')
+
+  for (const text of [jwt, `Bearer ${jwt}`, `"${jwt}"`, `Authorization: ${jwt}`, `token\t${jwt}`, `{"token":"${jwt}"}`,
+    curl(`-H 'Authorization: ${jwt}'`, "-b 'lang=zh'"), `accept: */*\nauthorization: ${jwt}\nhost: oj.example.com`]) assert.equal(readLogin('hoj', text), jwt, text)
+  for (const text of [TOKEN, `Bearer ${TOKEN}`, `export SYNCOJ_TOKEN='${TOKEN}'`]) assert.equal(readLogin('syncoj', text), TOKEN, text)
+
+  assert.throws(() => readLogin('hoj', curl(`-b '${cookie}'`)), /不在 Cookie 里/)
+  assert.throws(() => readLogin('syncoj', curl("-H 'Authorization: Bearer session-value'")), /syncoj_/)
+  for (const text of ['', url, curl(), '你好', `{"a":1}`]) assert.throws(() => readLogin('hydro', text), /没有找到 Cookie/, text)
+  assert.throws(() => readLogin('hydro', curl("-H 'x-secret: s3cret'")), (error) => !error.message.includes('s3cret'))
+})
 
 test('HOJ：密码登录后携带令牌直传，默认私有', async (t) => {
   const { service, connect, publish } = workbench(t)
@@ -694,6 +733,79 @@ test('Hydro：核对线上题目，确认差异后更新，不动没有写在本
   const failed = await update({ expect: (await compare()).comparison.fingerprint })
   assert.equal(failed.job.status, 'failed')
   assert.match(failed.job.message, /更新中断.*备份在/)
+})
+
+test('批量发布：先核对，只新建与覆盖确认过的，编号重复时不发布', async (t) => {
+  const { home, service, connect } = workbench(t)
+  const oj = await hydro(t, home)
+  await connect({ kind: 'hydro', base: oj.base })
+  const spec = (name) => join(home, 'ws', name, 'spec.json')
+  for (const [name, pid] of [['pear', 'P2'], ['plum', 'P2'], ['fig', 'P4']]) {
+    cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+    writeFileSync(spec(name), readFileSync(spec(name), 'utf8').replace('P1001', pid))
+  }
+  const batch = async (action) => {
+    await service.act({ profileId: 'oj', ...action })
+    while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+    return service.batch.job
+  }
+  const dirs = ['apple', 'pear', 'plum', 'fig']
+  // 新建的题目不需要凭据就能核对，发布需要。
+  assert.equal((await batch({ kind: 'batch-publish-plan', dirs: ['apple'] })).items[0].plan.change, 'create')
+  assert.equal(oj.requests.length, 0)
+  await assert.rejects(service.act({ kind: 'batch-publish', profileId: 'oj', items: [{ dir: 'apple' }] }), /还没有登录/)
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+
+  const plan = await batch({ kind: 'batch-publish-plan', dirs })
+  assert.deepEqual(plan.items.map((item) => item.status), ['ok', 'ok', 'failed', 'ok'])
+  assert.match(plan.items[2].message, /编号 P2 与 pear 相同/)
+  const done = await batch({ kind: 'batch-publish', items: [{ dir: 'apple' }, { dir: 'pear' }] })
+  assert.deepEqual([done.status, done.done, ...done.items.map((item) => item.status)], ['done', 2, 'ok', 'ok'], JSON.stringify(done))
+  assert.deepEqual([...oj.problems.keys()], ['P1001', 'P2'])
+  assert.equal(oj.problems.get('P2').hidden, true)
+
+  revise(home)
+  const next = await batch({ kind: 'batch-publish-plan', dirs: ['apple', 'pear', 'fig'] })
+  assert.deepEqual(next.items.map((item) => item.plan.change), ['update', 'same', 'create'])
+  const { pid, expect, changes } = next.items[0].plan
+  assert.ok(changes.length > 0)
+  // 核对之后线上又变了，不能覆盖。
+  oj.problems.get('P1001').title = '别人改的'
+  const refused = await batch({ kind: 'batch-publish', items: [{ dir: 'apple', pid, expect }, { dir: 'fig' }] })
+  assert.deepEqual(refused.items.map((item) => item.status), ['failed', 'ok'], JSON.stringify(refused.items))
+  assert.equal(oj.problems.get('P1001').title, '别人改的')
+  const again = (await batch({ kind: 'batch-publish-plan', dirs: ['apple'] })).items[0].plan
+  assert.equal((await batch({ kind: 'batch-publish', items: [{ dir: 'apple', pid, expect: again.expect }] })).items[0].status, 'ok')
+  assert.equal(oj.problems.get('P1001').title, '果园分装')
+  assert.ok(!JSON.stringify(service.batch.job).includes(SECRET))
+})
+
+test('批量发布：连续三道失败后不再继续', async (t) => {
+  const { home, service, connect } = workbench(t)
+  const oj = await hydro(t, home, { importFails: true })
+  await connect({ kind: 'hydro', base: oj.base })
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: 'wrong' })
+  const dirs = ['a', 'b', 'c', 'd']
+  for (const name of dirs) cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+  await service.act({ kind: 'batch-publish', profileId: 'oj', items: dirs.map((dir) => ({ dir })) })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  const { status, message, items } = service.batch.job
+  assert.equal(status, 'failed')
+  assert.match(message, /连续 3 道失败/)
+  assert.deepEqual(items.map((item) => item.status), ['failed', 'failed', 'failed', 'skipped'])
+})
+
+test('批量发布：题目自身的问题不影响核对其余题目', async (t) => {
+  const { home, service, connect } = workbench(t)
+  await connect({ kind: 'hydro', base: 'http://127.0.0.1:9' })
+  const dirs = ['a', 'b', 'c', 'd']
+  for (const name of dirs) cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+  for (const name of dirs.slice(0, 3)) rmSync(join(home, 'ws', name, 'data/3.in'))
+  await service.act({ kind: 'batch-publish-plan', profileId: 'oj', dirs })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  const { status, items } = service.batch.job
+  assert.deepEqual([status, ...items.map((item) => item.status)], ['done', 'failed', 'failed', 'failed', 'ok'], JSON.stringify(items))
+  assert.ok(items.every((item) => !('local' in item)))
 })
 
 test('HOJ：核对线上题目，更新时保留语言、代码模板与可见性', async (t) => {

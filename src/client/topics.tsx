@@ -8,9 +8,11 @@ import type { ReactElement } from 'react'
 
 import type { DifficultyLevel, PresetDetail, ProblemEntry, Topic } from '../api/contract.js'
 import { foldTopic, MAX_DIFFICULTY, topicResolver } from '../api/pick.js'
+import { GroupsSection } from './groups.js'
 import { BackIcon, PlusIcon } from './icons.js'
-import { DetailHead } from './layout.js'
+import { DetailHead, useTicks } from './layout.js'
 import type { RunAction } from './shared.js'
+import { groupColor } from './tags.js'
 
 /** The topic being edited, or the start of a new one. */
 type Editing = { readonly topic: Topic } | { readonly name: string }
@@ -34,6 +36,7 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
   const [filter, setFilter] = useState('')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [adjusting, setAdjusting] = useState(false)
+  const ticks = useTicks()
 
   const { byTopic, unknown } = useMemo(() => {
     const resolve = topicResolver(topics)
@@ -45,14 +48,16 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
 
   const wanted = foldTopic(filter)
   const visible = topics.filter((topic) => wanted === '' || [topic.name, ...topic.aliases, topic.group, levelName(levels, topic.difficulty)].some((text) => foldTopic(text).includes(wanted)))
-  const groups = [...new Set(visible.map((topic) => topic.group))]
+  const groups = preset.groups.filter((group) => visible.some((topic) => topic.group === group.name))
+  const listed = groups.flatMap((group) => visible.filter((topic) => topic.group === group.name).map((topic) => topic.id))
+  const picked = topics.filter((topic) => ticks.picked.has(topic.id))
   const form = (topic: Topic | undefined, name: string): ReactElement => (
     <TopicForm key={topic?.id ?? name} {...props} topic={topic} initialName={name} related={topic === undefined ? [] : byTopic.get(topic.name) ?? []} onClose={() => setEditing(null)} />
   )
 
   return (
     <>
-      <DetailHead title={`${preset.name}的知识点与难度`} note={builtin ? '名称与别名由所有预设共用，可以修改。难度、收录范围与等级要先复制一份预设再改。' : '名称与别名由所有预设共用，难度、收录范围与等级只属于这套预设。'}>
+      <DetailHead title={`${preset.name}的知识点与难度`} note={builtin ? '名称、别名与大类由所有预设共用，可以修改。难度、收录范围与等级要先复制一份预设再改。' : '名称、别名与大类由所有预设共用，难度、收录范围与等级只属于这套预设。'}>
         <button type="button" className="aho-btn" onClick={props.onBack}><BackIcon size={13} />返回预设</button>
         <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => setEditing({ name: '' })}><PlusIcon size={13} />添加知识点</button>
       </DetailHead>
@@ -65,6 +70,7 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
         <p className="aho-hint">等级只是给 0–{MAX_DIFFICULTY} 的区间起名，题目保存的始终是数字。调整后，按等级组卷立即使用新的范围。</p>
         {adjusting ? <LevelsForm preset={preset} disabled={disabled} run={run} onClose={() => setAdjusting(false)} /> : null}
       </section>
+      <GroupsSection preset={preset} disabled={disabled} run={run} />
       {editing !== null && 'name' in editing ? form(undefined, editing.name) : null}
       {unknown.length === 0 ? null : (
         <section className="aho-section">
@@ -78,14 +84,15 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
         <input className="aho-input" type="search" aria-label="查找知识点" placeholder="按名称、别名、分类或等级查找" value={filter} onChange={(event) => setFilter(event.target.value)} />
         {visible.length === 0 ? <p className="aho-hint">没有找到，可以添加一个。</p> : null}
         {groups.map((group) => (
-          <div key={group}>
-            <h4 className="aho-topic-group">{group}</h4>
-            <ul className="aho-rows">
-              {visible.filter((topic) => topic.group === group).map((topic) => {
+          <div key={group.id}>
+            <h4 className="aho-topic-group"><span {...groupColor(group.color)}>{group.name}</span></h4>
+            <ul className="aho-rows aho-topic-ticks">
+              {visible.filter((topic) => topic.group === group.name).map((topic) => {
                 const open = editing !== null && 'topic' in editing && editing.topic.id === topic.id
                 const count = byTopic.get(topic.name)?.length ?? 0
                 return (
                   <li key={topic.id} className={`aho-preset-item${open ? ' is-open' : ''}${topic.included ? '' : ' is-off'}`}>
+                    <input type="checkbox" aria-label={`选择 ${topic.name}`} checked={ticks.picked.has(topic.id)} onChange={(event) => ticks.toggle(topic.id, (event.nativeEvent as MouseEvent).shiftKey ? listed : undefined)} />
                     <strong title={topic.name}>{topic.name}</strong>
                     <span className="aho-hint" title={topic.aliases.join('、')}>{topic.aliases.length === 0 ? '' : `别名：${topic.aliases.join('、')}`}</span>
                     <span className="aho-preset-state">{topic.included ? '' : '已停用，'}{count === 0 ? '' : `${count} 道题，`}{levelName(levels, topic.difficulty)} {topic.difficulty}</span>
@@ -98,7 +105,50 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
           </div>
         ))}
       </section>
+      {picked.length === 0 ? null : <TopicBar key={picked.map((topic) => topic.id).join()} {...props} picked={picked} byTopic={byTopic} onClear={() => ticks.set([])} />}
     </>
+  )
+}
+
+/** Operations on the ticked topics. Merging says which problems it retags before it does. */
+function TopicBar(props: ViewProps & { readonly picked: readonly Topic[]; readonly byTopic: ReadonlyMap<string, readonly ProblemEntry[]>; readonly onClear: () => void }): ReactElement {
+  const { preset, picked, disabled, run } = props
+  const [into, setInto] = useState<string | null>(null)
+  const target = picked.find((topic) => topic.id === into)
+  const from = picked.filter((topic) => topic.id !== into)
+  const related = [...new Set(from.flatMap((topic) => props.byTopic.get(topic.name) ?? []))]
+  const include = (included: boolean): void => {
+    void run('topics-include', `${included ? '启用' : '停用'} ${picked.length} 个知识点`, { kind: 'topics-include', preset: preset.id, topics: picked.map((topic) => topic.id), included }).then((ok) => { if (ok) props.onClear() })
+  }
+  const merge = (): void => {
+    void run('topic-merge', `并入 ${target!.name}`, { kind: 'topic-merge', from: from.map((topic) => topic.id), into: target!.id, retag: related.map((problem) => problem.path) }).then((ok) => { if (ok) props.onClear() })
+  }
+  return (
+    <div className="aho-dock is-inline" role="region" aria-label="批量操作知识点">
+      {target === undefined ? null : (
+        <div className="aho-dock-window">
+          <h3>合并知识点</h3>
+          <label className="aho-field">
+            <span>保留</span>
+            <select className="aho-select" value={target.id} onChange={(event) => setInto(event.target.value)}>
+              {picked.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
+            </select>
+          </label>
+          <p className="aho-hint">{from.map((topic) => topic.name).join('、')} 会成为“{target.name}”的别名，对所有预设生效。{related.length === 0 ? '没有题目在用它们。' : `${related.length} 道题的标签会改为“${target.name}”：${related.map((problem) => problem.name).join('、')}`}</p>
+          <div className="aho-row">
+            <button type="button" className="aho-btn danger is-confirm" disabled={disabled} onClick={merge}>确认合并 {from.length} 个</button>
+            <button type="button" className="aho-btn" onClick={() => setInto(null)}>取消</button>
+          </div>
+        </div>
+      )}
+      <div className="aho-dock-bar">
+        <strong>已选 {picked.length} 个知识点</strong>
+        <button type="button" className="aho-btn" disabled={disabled || preset.builtin || picked.every((topic) => topic.included)} title={preset.builtin ? '内置预设不能改，请先复制一份' : undefined} onClick={() => include(true)}>启用</button>
+        <button type="button" className="aho-btn" disabled={disabled || preset.builtin || picked.every((topic) => !topic.included)} title={preset.builtin ? '内置预设不能改，请先复制一份' : undefined} onClick={() => include(false)}>停用</button>
+        <button type="button" className="aho-btn" disabled={disabled || picked.length < 2} onClick={() => setInto(target === undefined ? picked[0]!.id : null)}>合并</button>
+        <button type="button" className="aho-btn ghost" onClick={props.onClear}>清除</button>
+      </div>
+    </div>
   )
 }
 
@@ -139,6 +189,7 @@ function TopicForm(props: ViewProps & {
   const [name, setName] = useState(props.initialName)
   const [aliases, setAliases] = useState((topic?.aliases ?? []).join('、'))
   const [difficulty, setDifficulty] = useState(topic === undefined ? '' : String(topic.difficulty))
+  const [group, setGroup] = useState(preset.groups.find((entry) => entry.name === (topic?.group ?? '自己添加'))?.id ?? preset.groups.find((entry) => entry.fallback)!.id)
   const [included, setIncluded] = useState(topic?.included ?? true)
   const [target, setTarget] = useState('')
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map())
@@ -162,7 +213,7 @@ function TopicForm(props: ViewProps & {
     const done = into !== undefined
       ? await run('topic-merge', `把 ${topic!.name} 并入 ${into.name}`, { kind: 'topic-merge', from: [topic!.id], into: into.id, retag })
       : await run('topic-save', `保存知识点 ${name}`, {
-        kind: 'topic-save', preset: preset.id, ...(topic === undefined ? {} : { topic: topic.id }), name, aliases: splitNames(aliases), difficulty: value, included, retag,
+        kind: 'topic-save', preset: preset.id, ...(topic === undefined ? {} : { topic: topic.id }), name, aliases: splitNames(aliases), difficulty: value, included, group, retag,
       })
     if (done) props.onClose()
   }
@@ -176,6 +227,12 @@ function TopicForm(props: ViewProps & {
         <label className="aho-field is-count">
           <span>难度</span>
           <input className="aho-input" inputMode="decimal" value={difficulty} placeholder={`0–${MAX_DIFFICULTY}`} disabled={disabled || into !== undefined || (preset.builtin && topic !== undefined)} onChange={(event) => setDifficulty(event.target.value)} />
+        </label>
+        <label className="aho-field is-short">
+          <span>大类</span>
+          <select className="aho-select" value={group} disabled={disabled || into !== undefined} onChange={(event) => setGroup(event.target.value)}>
+            {preset.groups.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
         </label>
         {topic === undefined ? null : (
           <label className="aho-field">
