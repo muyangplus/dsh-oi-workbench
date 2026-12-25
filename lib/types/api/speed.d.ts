@@ -27,8 +27,8 @@ export declare function compareWith(speed: SpeedReport, machine: ReferenceMachin
 /** Such as 慢 1.6 倍. */
 export declare function speedText(ratio: number): string;
 /**
- * Advice for the current rule. The gap matters when the factor no longer covers it: a solution that
- * just meets the limit on the standard machine takes `ratio` times the limit here.
+ * Advice for the current rule. Raising the factor to the whole gap would let solutions pass that are too slow, so it only
+ * has to leave room for model solutions, which are far below the limit. A busy computer gives no advice at all.
  */
 export declare function speedAdvice(speed: SpeedReport & {
     readonly machine?: string;

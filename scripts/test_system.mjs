@@ -160,13 +160,15 @@ test('引导与速度比对：只在第一次显示，给出倍数的建议', po
 
   const speed = (ratio, busy = null) => ({ ratio, low: ratio, high: ratio, parts: [], busy, standard: '' })
   const advise = (ratio, limitFactor = 1.2, standardMs = null, busy = null) => speedAdvice(speed(ratio, busy), { limitFactor, standardMs })
-  assert.deepEqual([advise(1).tone, advise(1.2).tone, advise(1.25).tone, advise(1.3).tone], ['ok', 'ok', 'ok', 'warn'])
-  assert.deepEqual([advise(1.64).factor, advise(1.7).factor, advise(30).factor], [1.7, 1.7, 10])
-  assert.equal(advise(1.64, 1.7).tone, 'ok', '按建议调整后不再提醒')
+  assert.deepEqual([advise(1).tone, advise(1.2).tone, advise(2.3).tone, advise(3).tone, advise(3.1).tone], ['ok', 'ok', 'ok', 'ok', 'warn'])
+  assert.equal(advise(2.3).factor, undefined, '标程够用时不建议调大，以免放过太慢的解法')
+  assert.match(advise(2.3).text, /约 52%/)
+  assert.deepEqual([advise(4.5).factor, advise(6).factor, advise(60).factor], [1.8, 2.4, 10])
+  assert.deepEqual([advise(6, 2.4).tone, advise(60, 10).tone], ['ok', 'ok'], '按建议调整后不再提醒')
   assert.equal(advise(1.1, 3).factor, 1.2)
   assert.deepEqual([advise(0.5).tone, advise(0.5).factor], ['warn', undefined])
   assert.equal(advise(3, 1.2, 1450).tone, 'ok')
-  assert.deepEqual([advise(3, 1.2, null, '忙').tone, advise(3, 1.2, null, '忙').factor], ['warn', undefined])
+  assert.deepEqual([advise(9, 1.2, null, '忙').tone, advise(9, 1.2, null, '忙').factor], ['warn', undefined])
 })
 
 test('代码模板与题解模板：设置、编译检查、状态中返回位置与清除', posix, async (t) => {
