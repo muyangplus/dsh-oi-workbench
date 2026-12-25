@@ -85,6 +85,34 @@ export interface StatementPart {
     /** Contestants see it. */
     readonly shown: boolean;
 }
+/** Group of a file in the panel. */
+export type ProblemFileGroup = 'statement' | 'solutions' | 'data' | 'tools' | 'other';
+/** One file of a problem. */
+export interface ProblemFile {
+    /** Slash-separated path relative to the problem directory. */
+    readonly path: string;
+    readonly group: ProblemFileGroup;
+    /** What it is for, when that is known. */
+    readonly note?: string;
+    /** Top directory it is folded into, because there can be many files like it. */
+    readonly folder?: string;
+}
+/** Files of one problem in display order. */
+export interface ProblemFiles {
+    readonly files: readonly ProblemFile[];
+    /** There are more files than listed. */
+    readonly more: boolean;
+}
+/** Content of one file. */
+export interface ProblemFileText {
+    /** Size of the whole file in bytes. */
+    readonly size: number;
+    /** The beginning of the file; null when it is not text. */
+    readonly text: string | null;
+    readonly truncated: boolean;
+    /** Rendered Markdown, safe to insert as is. */
+    readonly html?: string;
+}
 /** One step of the authoring workflow, judged by the files present. */
 export interface ProblemStage {
     readonly label: string;
