@@ -1,4 +1,4 @@
-import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemStatement, PublishJob, SavedCheck, ScoreBook, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
+import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemFiles, ProblemFileText, ProblemStatement, PublishJob, SavedCheck, ScoreBook, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
 import { type CredentialStore } from './credentials.js';
 import { BatchRunner } from './batch.js';
 import { Updater } from './update.js';
@@ -96,6 +96,18 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} when the directory is not a problem or has no readable `problem.md`.
      */
     statement(dir: unknown): Promise<ProblemStatement>;
+    /**
+     * Files of one problem, for the panel.
+     * @param dir - problem directory, absolute or relative to the root.
+     */
+    files(dir: unknown): Promise<ProblemFiles>;
+    /**
+     * Content of one file of a problem; long files are cut.
+     * @param dir - problem directory, absolute or relative to the root.
+     * @param name - path relative to the problem directory.
+     * @throws {BadRequestError} when it is not a file inside the problem directory.
+     */
+    fileText(dir: unknown, name: unknown): Promise<ProblemFileText>;
     /** Choose what the statement of a problem shows. */
     private saveStatement;
     /**

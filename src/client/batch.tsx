@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import { BATCH_STEPS, OJ_LABELS, PACKAGE_LABELS } from '../api/contract.js'
-import type { BatchItem, BatchJob, BatchStep, BuildTarget, GitState, ProblemEdit, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import type { BatchItem, BatchJob, BatchStep, GitState, PackageKind, ProblemEdit, ProblemEntry, WorkbenchState } from '../api/contract.js'
 import { MAX_DIFFICULTY, nextContestId } from '../api/pick.js'
 import { fetchBatch } from './api.js'
 import { CredentialForm } from './credential.js'
@@ -182,13 +182,13 @@ function ContestForm({ state, selected, disabled, run }: BatchContext): ReactEle
 }
 
 function ExportForm({ selected, disabled, run }: BatchContext): ReactElement {
-  const [target, setTarget] = useState<BuildTarget>('hydro')
+  const [target, setTarget] = useState<PackageKind>('hydro')
   return (
     <>
       <div className="aho-fields">
         <label className="aho-field">
           <span>目标 OJ</span>
-          <select className="aho-select" value={target} onChange={(event) => setTarget(event.target.value as BuildTarget)}>
+          <select className="aho-select" value={target} onChange={(event) => setTarget(event.target.value as PackageKind)}>
             {Object.entries(PACKAGE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>

@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
-import { API_PREFIX, type ActionOutcome, type AnalysisJob, type BatchJob, type ScoreBook, type ApiEnvelope, type GitDiff, type GitState, type GitVersion, type PresetDetail, type ProblemStatement, type PublishJob, type SavedCheck, type VerifyJob, type WorkbenchAction, type WorkbenchState } from './contract.js'
+import { API_PREFIX, type ActionOutcome, type AnalysisJob, type BatchJob, type ScoreBook, type ApiEnvelope, type GitDiff, type GitState, type GitVersion, type PresetDetail, type ProblemFiles, ProblemFileText, ProblemStatement, type PublishJob, type SavedCheck, type VerifyJob, type WorkbenchAction, type WorkbenchState } from './contract.js'
 import { BadRequestError, type WorkbenchService } from './service.js'
 
 /** Largest accepted `/action` request body, in bytes. */
@@ -323,6 +323,8 @@ export function createRoutes(service: WorkbenchService): WebRoute[] {
   const readRoutes = [
     readRoute<PresetDetail>('preset', '读取模板预设失败', (query) => service.preset(query.get('id') ?? undefined)),
     readRoute<BatchJob | null>('batch', '读取批量操作的进度失败', async () => service.batch.job),
+    readRoute<ProblemFiles>('files', '读取题目文件失败', (query) => service.files(query.get('dir'))),
+    readRoute<ProblemFileText>('file', '读取文件失败', (query) => service.fileText(query.get('dir'), query.get('path'))),
     readRoute<ScoreBook>('scores', '读取成绩失败', () => service.scores()),
     readRoute<GitState>('git', '读取 git 仓库失败', () => service.git()),
     readRoute<readonly GitVersion[]>('git-versions', '读取 git 仓库失败', (query) => service.gitVersions(query.get('dir'))),

@@ -11,7 +11,7 @@
  *
  * @module @muyangplus/algohone/client/api
  */
-import type { ActionOutcome, AnalysisJob, BatchJob, GitDiff, GitState, GitVersion, PresetDetail, ScoreBook, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, AnalysisJob, BatchJob, GitDiff, GitState, GitVersion, PresetDetail, ProblemFiles, ProblemFileText, ScoreBook, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Stylesheet of the formulas in a rendered statement. */
 export declare const KATEX_STYLESHEET = "/algohone/api/katex/katex.css";
 /** Readable success/failure result; never throws. */
@@ -29,6 +29,10 @@ export type ApiResult<T> = {
 export declare function fetchState(): Promise<ApiResult<WorkbenchState>>;
 /** Read the rendered statement of one problem. */
 export declare function fetchStatement(dir: string): Promise<ApiResult<ProblemStatement>>;
+/** List the files of one problem. */
+export declare function fetchFiles(dir: string): Promise<ApiResult<ProblemFiles>>;
+/** Read one file of a problem. */
+export declare function fetchFileText(dir: string, path: string): Promise<ApiResult<ProblemFileText>>;
 /** Read the texts and topics of one template preset. */
 export declare function fetchPreset(id: string): Promise<ApiResult<PresetDetail>>;
 /** Read the saved results of the checks of one problem. */

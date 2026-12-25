@@ -27,7 +27,7 @@ import type { LogEntry } from './log.js'
 import { OjTab } from './oj.js'
 import { OverviewTab } from './overview.js'
 import { PresetsTab } from './presets.js'
-import { ProblemsTab } from './problems.js'
+import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
 import { toMessage } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
@@ -302,10 +302,20 @@ function Workbench(): ReactElement {
     setConnecting(null)
     setTab(next)
   }
+  /** Kept the same between renders, so that the rows of a long list are not drawn again. */
+  const selectProblem = useCallback((name: string): void => {
+    setProblemView(null)
+    setProblemName(name)
+  }, [])
   const openProblem = (name: string, view: ProblemView | null = null): void => {
     setProblemView(view)
     setProblemName(name)
     openTab('problems')
+  }
+  /** Open a problem on the tools of its next step, for the buttons that name that step. */
+  const openStep = (name: string): void => {
+    const entry = problems.find((candidate) => candidate.name === name)
+    openProblem(name, entry === undefined ? null : viewOf(entry, state?.oj?.profiles ?? []))
   }
   /** Add an OJ connection, then come back to the page that needs it. */
   const connect = (): void => {
@@ -338,7 +348,7 @@ function Workbench(): ReactElement {
         view={problemView}
         onView={setProblemView}
         startOpen={problemName !== null}
-        onSelect={setProblemName}
+        onSelect={selectProblem}
         ticks={ticks}
         job={batch.job}
         onDismiss={batch.dismiss}
@@ -351,7 +361,7 @@ function Workbench(): ReactElement {
   } else if (tab === 'oj') {
     body = <OjTab state={state} busy={busy} run={run} startNew={connecting !== null} onConnected={() => { if (connecting !== null) openTab(connecting) }} />
   } else if (tab === 'contests') {
-    body = <ContestsTab state={state} busy={busy} run={run} onConnect={connect} onOpenProblem={openProblem} />
+    body = <ContestsTab state={state} busy={busy} run={run} onConnect={connect} onOpenProblem={openStep} />
   } else if (tab === 'templates') {
     body = <PresetsTab state={state} busy={busy} run={run} />
   } else if (tab === 'git') {
@@ -369,7 +379,7 @@ function Workbench(): ReactElement {
         busy={busy}
         run={run}
         onNavigate={openTab}
-        onOpenProblem={openProblem}
+        onOpenProblem={openStep}
       />
     )
   }
