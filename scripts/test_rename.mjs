@@ -202,7 +202,7 @@ test('以前的检查结果搬到新目录后仍然有效，不必重新验题',
 
   // 面板与脚本都可能先读到旧目录。
   const readers = {
-    面板: () => assert.equal(verifiedState(dir, data), 'ok'),
+    面板: async () => assert.equal(await verifiedState(dir, data), 'ok'),
     发布记录: () => assert.equal(publicationsOf(dir, data)[0].pid, 'P1'),
     已保存的结果: async () => assert.deepEqual(await service.savedChecks('apple'), saved),
     脚本: () => assert.doesNotMatch(python('tools/check_problem.py', dir).stdout, /过期|没有通过/),
@@ -219,14 +219,14 @@ test('以前的检查结果搬到新目录后仍然有效，不必重新验题',
     put(join(old, 'verify.json'), failed)
     put(join(old, 'stress.json'), '{}')
     utimesSync(join(old, 'verify.json'), new Date(0), new Date(0))
-    read()
+    await read()
     assert.ok(!existsSync(old) && existsSync(join(state, 'stress.json')))
     assert.equal(readFileSync(join(state, 'verify.json'), 'utf8'), record, '较旧的结果不覆盖')
     put(join(old, 'verify.json'), failed)
     const later = new Date(Date.now() + 60_000)
     utimesSync(join(old, 'verify.json'), later, later)
-    read()
-    assert.equal(verifiedState(dir, data), 'failed', '较新的结果留下')
+    await read()
+    assert.equal(await verifiedState(dir, data), 'failed', '较新的结果留下')
     assert.ok(!existsSync(old))
     put(join(state, 'verify.json'), record)
     rmSync(join(state, 'stress.json'))
