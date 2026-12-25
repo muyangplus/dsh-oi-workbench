@@ -957,6 +957,9 @@ class PackageTest(unittest.TestCase):
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "accept", None, **answer)], [("ok", 2), ("failed", 0)])
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, None, None, prefer="wide", **answer)], [("ok", 3), ("ok", 0)], "偏好设置")
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "strict", None, prefer="accept", **answer)], [("failed", 3), ("ok", 0)], "单独的选择优先")
+        for times, count in (([10, 1100, "WA"], 13), ([10, [1100, 990], "AC"], 4)):
+            self.assertEqual(next(choose("wrong", SlowWrong(times), None, None, **answer))[:2], ("failed" if count == 13 else "ok", count), "略超时限时重测，即使答错的测试点都超时")
+        self.assertNotIn("评测机快一点", str(self.report["warnings"]))
         every = SlowWrong([9000, 2500, 9000])
         self.assertEqual([one[0] for one in choose("wrong", every, None, "wide", **answer)], ["failed", "failed"], "放宽后仍超时")
         self.assertEqual(self.report["choices"], ["accept"])
