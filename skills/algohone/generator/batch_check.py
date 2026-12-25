@@ -5,7 +5,7 @@ batch_check.py —— 批量检查：对整个题库依次做校验、验题、�
 
 用法:
     python batch_check.py [<题库目录或题目目录> ...] [--steps validate,verify,stress,check]
-        [--jobs N] [--rerun | --failed] [--full] [--rounds 10000] [--seconds 120] [--root <题库目录>] [--json <文件>]
+        [--jobs N] [--rerun | --failed] [--full] [--rounds 10000] [--seconds 120] [--root <题库目录>] [--json <文件>] [--events]
 
     没有写目录时检查 AHO_ROOT 或当前目录中的全部题目，查找范围与管理面板相同。
 
@@ -204,6 +204,15 @@ class Runner:
             print("[note] 没有保存 %s 的结果，下次会重做: %s" % (self.name(pdir), error))
 
     # ── 运行 ────────────────────────────────────────────────────────────
+
+    def event(self, step, pdir, result=None):
+        """--events 时输出一行 JSON，供面板显示进度；result 为 None 表示开始做这一步。"""
+        if self.args.events:
+            done = {"status": result["status"], "message": result["message"], "warnings": len(result["warnings"]),
+                    "reused": bool(result.get("reused")), "unfinished": bool(result.get("unfinished"))} if result else {}
+            # 一次写出，前面也换行：主线程的 print 分两次写出文字与换行，可能正好写到一半。
+            sys.stdout.write("\n[event] %s\n" % json.dumps({"dir": pdir, "step": step, **done}))
+            sys.stdout.flush()
 
     def name(self, pdir):
         return os.path.relpath(pdir, self.root).replace(os.sep, "/") if pdir != self.root else os.path.basename(pdir)
@@ -424,9 +433,11 @@ def retest(runner, problems, jobs, results):
     for index, pdir in enumerate(waiting, 1):
         name = runner.name(pdir)
         before = results[name, "verify"]
+        runner.event("verify", pdir)
         result = runner.run(pdir, "verify", jobs, retest=True)
         result["seconds"] = round(result["seconds"] + before["seconds"], 1)
         results[name, "verify"] = result
+        runner.event("verify", pdir, result)
         print("[复测 %d/%d] %s  %s" % (index, len(waiting), name, cell(result)), flush=True)
         if result.get("unfinished"):
             print("机器仍然忙，其余的留到下次。空闲后再次运行同一条命令，只会重跑这些测试点", flush=True)
@@ -444,7 +455,11 @@ def run_step(runner, step, problems, jobs, results):
         with lock:      # 剩下的题比并行数少时，每题多分一些
             share = jobs if step == "verify" else max(1, jobs // min(workers, waiting[0]))
         try:
-            return runner.run(pdir, step, share)
+            runner.event(step, pdir)
+            result = runner.run(pdir, step, share)
+            if result is not None:
+                runner.event(step, pdir, result)
+            return result
         finally:
             with lock:
                 waiting[0] -= 1
@@ -490,6 +505,7 @@ def parse_args():
     parser.add_argument("--seconds", type=float, default=120, help="每题对拍最长多少秒，按占满全部核心计算，缺省 120")
     parser.add_argument("--root", metavar="题库目录", help="在这个目录中查找重名的题目，并保存汇总表")
     parser.add_argument("--json", metavar="文件", help="把完整结果写入 JSON 文件")
+    parser.add_argument("--events", action="store_true", help="每题每步开始与结束时各输出一行 [event] 加 JSON，供其他程序显示进度")
     args = parser.parse_args()
     given = [step.strip() for step in args.steps.split(",") if step.strip()]
     unknown = [step for step in given if step not in STEPS]

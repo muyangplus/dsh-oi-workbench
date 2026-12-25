@@ -74,7 +74,7 @@ The panel can put instructions, such as completing files or reviewing a problem,
 - The agent must be opened in the workbench directory, or in a directory above or below it, and must be [connected](installation.md).
 - You can also send when no agent is receiving, and the instruction waits to be fetched. You can withdraw it until then. After that, removing it only removes the record and does not stop the agent.
 - If no instruction arrives, the agent stops waiting after about one hour, or about four hours for Claude Code. Say the sentence again when you need it.
-- Tick "以后不再确认，直接发送" (send without asking from now on) to turn the confirmation off. Turn it on again under Instructions for agents (发给 agent 的指令) in the Overview tab.
+- Tick "以后跳过确认，直接发送" (send without asking from now on) to turn the confirmation off. Turn it on again under Instructions for agents (发给 agent 的指令) in the Overview tab.
 - If several agents are receiving, choose one in the confirmation window. With the confirmation off, DeepSeek Harness uses the most recent conversation, and otherwise the first agent to fetch the instruction gets it.
 - Instructions are kept on this computer in `~/.algohone/inbox/`, not in the problem directory, and are removed seven days after they are done.
 - If you cannot send, use Copy prompt (复制提示词) next to it and paste the text into the conversation.
@@ -109,6 +109,25 @@ The buttons next to the title are always available: [check the problem](checking
 - Packages are generated next to the problem directory, and contest deliverables in `dist/<contest-id>/` under the root.
 - Import package (导入题目包) accepts zip files up to 1 GB. Import larger ones with `algohone import`.
 - Each contest plan keeps its latest post-contest analysis, which is deleted together with the plan. If you turn it on, individual scores are saved too, see [Where the data is stored](contests.md#where-the-data-is-stored).
+
+## Batch operations
+
+Tick the boxes in front of the titles in the Problems (题目) list, and a bar with operations appears at the bottom. Hold Shift and click to select a range. Select all (全选) only selects the problems that match the current filter.
+
+| Operation | Description |
+|---|---|
+| Check (检查) | Validate data, verify solutions, stress test, and check problems. You can choose only some of these. It is the same as [batch checking](checking.md#batch-checking) on the command line |
+| Edit difficulty and topics (改难度与知识点) | Search for topics to add or remove. Lists each problem before and after the change, then asks you to confirm |
+| Add to contest (加入比赛) | Add to an existing contest plan or create a new one |
+| Export (导出) | Generate packages for the chosen judge, or export statements for a [blind review](checking.md#blind-review) |
+| Publish (发布到 OJ) | Compares each problem first, lists those to create and to update, then asks you to confirm |
+| More (更多) | Save versions, regenerate data, and choose where batch operations are shown |
+
+- Under More (更多) you can show batch operations on the right instead. Both layouts offer the same operations, and the panel remembers your choice.
+- A batch runs in the background, one problem after another, and only one batch runs at a time. You can switch to other tabs or stop it at any time. Finished results are kept.
+- When a problem fails, the batch goes on with the next one, and at the end the failed problems are listed first with the reasons. Publishing stops after three failures in a row.
+- Regenerating data rewrites `data/`, and updating overwrites online problems. Both list the problems first and only run after you confirm. Problems cannot be deleted in batches.
+- In the Contests (比赛) tab you can build and delete several contest plans. In the Templates (模板) tab you can enable, disable, and merge several topics. Copy a built-in preset first to enable or disable its topics.
 
 ## View problem files
 

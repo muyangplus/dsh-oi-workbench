@@ -197,7 +197,7 @@ function SendDialog(props: {
       {copied === false ? <p className="aho-warn" role="status">浏览器不允许自动复制，请选中上面的文字复制。</p> : null}
       <label className="aho-check">
         <input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} />
-        以后不再确认，直接发送
+        以后跳过确认，直接发送
       </label>
       <div className="aho-form-actions">
         <button type="button" className="aho-btn ghost" onClick={() => dialog.current?.close()}>取消</button>
@@ -222,12 +222,14 @@ export function SendPrompt(props: Instruction & {
   const latest = copied?.text === text ? copied : null
   return (
     <>
-      <button type="button" className={props.primary === true ? 'aho-btn primary' : 'aho-btn'} title={text} disabled={disabled} onClick={() => send({ label, text, ...(about === undefined ? {} : { about }) })}>
-        <SendIcon size={13} />{props.action ?? '发送给 agent'}
-      </button>
-      <button type="button" className="aho-btn" title={text} disabled={disabled} onClick={() => void copyText(text).then((ok) => setCopied({ text, ok }))}>
-        <TerminalIcon size={13} />{latest?.ok === true ? '已复制，粘贴给 agent' : '复制提示词'}
-      </button>
+      <span className="aho-send">
+        <button type="button" className={props.primary === true ? 'aho-btn primary' : 'aho-btn'} title={text} disabled={disabled} onClick={() => send({ label, text, ...(about === undefined ? {} : { about }) })}>
+          <SendIcon size={13} />{props.action ?? '发送给 agent'}
+        </button>
+        <button type="button" className="aho-btn" title={text} disabled={disabled} onClick={() => void copyText(text).then((ok) => setCopied({ text, ok }))}>
+          <TerminalIcon size={13} />{latest?.ok === true ? '已复制，粘贴给 agent' : '复制提示词'}
+        </button>
+      </span>
       {latest?.ok === false ? <p className="aho-prompt" role="status">浏览器不允许自动复制，请手动复制：{text}</p> : null}
     </>
   )

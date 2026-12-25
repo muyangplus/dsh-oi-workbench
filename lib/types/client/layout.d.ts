@@ -10,6 +10,14 @@ export interface SplitItem {
     /** Second line. */
     readonly extra?: ReactNode;
 }
+/** Ticked entries of a list, for operations on several of them. */
+export interface Ticks {
+    readonly picked: ReadonlySet<string>;
+    /** With `order`, everything listed between this entry and the last one ticked follows. */
+    readonly toggle: (key: string, order?: readonly string[]) => void;
+    readonly set: (keys: readonly string[]) => void;
+}
+export declare function useTicks(): Ticks;
 /**
  * List on the left, the selected entry on the right. A narrow panel shows one
  * of the two at a time, so the split also remembers whether the detail is open.
@@ -19,6 +27,8 @@ export declare function SplitView(props: {
     readonly items: readonly SplitItem[];
     readonly selected: string | undefined;
     readonly onSelect: (key: string) => void;
+    /** Adds a check box to every row. */
+    readonly ticks?: Ticks;
     /** Controls above the list. */
     readonly top?: ReactNode;
     /** Shown in place of an empty list. */

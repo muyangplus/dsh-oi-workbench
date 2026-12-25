@@ -3,13 +3,14 @@
  *
  * @module @muyangplus/algohone/client/problems
  */
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import { PACKAGE_LABELS } from '../api/contract.js'
-import type { DifficultyLevel, GitState, OjProfile, PackageKind, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import type { BatchJob, DifficultyLevel, GitState, OjProfile, PackageKind, ProblemEntry, WorkbenchState } from '../api/contract.js'
 import { chosenTopics, countGroups, indexProblems, matches } from '../api/filter.js'
 import type { IndexedProblem } from '../api/filter.js'
+import { BatchBar, BatchJobPage, BatchPage } from './batch.js'
 import { useSavedChecks } from './checks.js'
 import { CreateForm } from './create.js'
 import { DataTools } from './data-tools.js'
@@ -19,7 +20,7 @@ import type { Step } from './flow.js'
 import { changedFiles, GitSection } from './git.js'
 import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, UploadIcon } from './icons.js'
 import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.js'
-import type { SplitItem } from './layout.js'
+import type { SplitItem, Ticks } from './layout.js'
 import { presetOf } from './presets.js'
 import { PublishForm } from './publish.js'
 import { ReviewSection } from './review.js'
@@ -123,6 +124,11 @@ export function ProblemsTab(props: {
   readonly creating: boolean
   readonly onCreating: (creating: boolean) => void
   readonly onSelect: (name: string) => void
+  readonly ticks: Ticks
+  /** The running or last operation on several problems. */
+  readonly job: BatchJob | null
+  readonly onDismiss: () => void
+  readonly onOpen: (name: string) => void
   readonly onImport: (file: File) => void
   readonly onConnect: () => void
   /** Output of the last command on this problem. */
@@ -138,6 +144,10 @@ export function ProblemsTab(props: {
   const levels = presetOf(props.state, undefined).levels
   const index = useMemo(() => indexProblems(problems, levels, topics?.topics ?? [], topics?.groups ?? []), [problems, levels, topics])
   const counts = useMemo(() => countGroups(index, topics?.groups ?? []), [index, topics])
+  // With the batch page on the right, a click on a problem leaves it and ticking comes back to it.
+  const [away, setAway] = useState(false)
+  // A narrow panel shows the list or the page, so there the page is opened with a button.
+  const [opened, setOpened] = useState(false)
   const [targets, setTargets] = useState<Record<string, PackageKind>>({})
 
   const form = !props.creating ? null : (
@@ -146,13 +156,15 @@ export function ProblemsTab(props: {
       topics={topics}
       busy={props.busy}
       run={props.run}
-      onCreated={(name) => { props.onSelect(name); setQuery(''); setFilter('all'); setChoice(NO_CHOICE) }}
+      onCreated={(name) => { setAway(true); props.onSelect(name); setQuery(''); setFilter('all'); setChoice(NO_CHOICE) }}
       onCancel={() => props.onCreating(false)}
     />
   )
   const createButton = (
     <button type="button" className="aho-btn primary" disabled={props.busy !== null} onClick={() => props.onCreating(true)}><PlusIcon size={13} />新建题目</button>
   )
+  const toggle = props.ticks.toggle
+  const tick = useCallback((key: string, order?: readonly string[]): void => { setAway(false); toggle(key, order) }, [toggle])
 
   if (problem === undefined) {
     if (form !== null) return <div className="aho-page">{form}</div>
@@ -176,6 +188,19 @@ export function ProblemsTab(props: {
   const wanted = { text: query, levels: choice.levels, topics: chosenTopics(counts, choice.groups, choice.topics) }
   const shown = index.filter((entry, at) => (filter === 'all' || groups[at] === filter) && matches(entry, wanted))
   const chosen = choice.levels.size + choice.groups.size + choice.topics.size
+  const { ticks, job } = props
+  const picked = problems.filter((entry) => ticks.picked.has(entry.name))
+  const allShown = shown.length > 0 && shown.every((entry) => ticks.picked.has(entry.problem.name))
+  const tickShown = (): void => {
+    const names = new Set(shown.map((entry) => entry.problem.name))
+    const others = picked.map((entry) => entry.name).filter((name) => !names.has(name))
+    ticks.set(allShown ? others : [...others, ...names])
+  }
+  const paged = props.state.batchView === 'page'
+  const batch = { state: props.state, git: props.git, selected: picked, disabled: props.busy !== null, run: props.run, onConnect: props.onConnect, onClear: () => ticks.set([]) }
+  const page = !paged || away ? null
+    : job !== null ? <BatchJobPage job={job} state={props.state} disabled={props.busy !== null} run={props.run} onDismiss={props.onDismiss} onOpenProblem={(name) => { setAway(true); props.onOpen(name) }} />
+      : picked.length > 0 ? <BatchPage {...batch} /> : null
   const filters: readonly { readonly key: ProblemFilter; readonly label: string; readonly count: number }[] = [
     { key: 'all', label: '全部', count: problems.length },
     { key: 'wip', label: '制作中', count: groups.filter((group) => group === 'wip').length },
@@ -184,14 +209,16 @@ export function ProblemsTab(props: {
   ]
 
   return (
+    <>
     <SplitView
       label="题目列表"
       items={shown.map((entry) => problemRow(entry, levels, changedFiles(props.git, entry.problem.name), profiles))}
       selected={form === null ? problem.name : undefined}
-      onSelect={props.onSelect}
+      onSelect={(name) => { setAway(true); props.onSelect(name) }}
+      ticks={{ ...ticks, toggle: tick }}
       startOpen={props.startOpen}
-      forceOpen={form !== null}
-      onBack={() => props.onCreating(false)}
+      forceOpen={form !== null || page !== null && opened}
+      onBack={() => { props.onCreating(false); setOpened(false) }}
       top={(
         <div className="aho-list-top">
           <div className="aho-search-row">
@@ -226,12 +253,15 @@ export function ProblemsTab(props: {
             {createButton}
             <ImportButton busy={props.busy} onImport={props.onImport} />
           </div>
-          <div className="aho-list-count" aria-live="polite">{shown.length === problems.length ? `共 ${problems.length} 道` : `符合 ${shown.length} 道`}</div>
+          <div className="aho-list-count">
+            <span aria-live="polite">{shown.length === problems.length ? `共 ${problems.length} 道` : `符合 ${shown.length} 道`}{picked.length === 0 ? '' : `，已选 ${picked.length} 道`}</span>
+            <button type="button" className="aho-link" disabled={shown.length === 0} onClick={() => { setAway(false); tickShown() }}>{allShown ? '取消全选' : '全选'}</button>
+          </div>
         </div>
       )}
       empty={<p className="aho-list-empty">没有符合条件的题目</p>}
     >
-      {form ?? <ProblemDetail
+      {form ?? page ?? <ProblemDetail
         key={problem.name}
         state={props.state}
         git={props.git}
@@ -246,6 +276,16 @@ export function ProblemsTab(props: {
         output={props.output}
       />}
     </SplitView>
+    {form !== null || page !== null && opened || job !== null && !paged || picked.length === 0 && job === null ? null : !paged ? <BatchBar {...batch} /> : (
+      <div className={page === null ? 'aho-dock' : 'aho-dock is-narrow-only'} role="region" aria-label="批量操作">
+        <div className="aho-dock-bar">
+          <strong>{job !== null ? job.title : `已选 ${picked.length} 道题`}</strong>
+          <button type="button" className="aho-btn primary" onClick={() => { setAway(false); setOpened(true) }}>批量操作</button>
+          {job !== null ? null : <button type="button" className="aho-btn ghost" onClick={() => ticks.set([])}>清除</button>}
+        </div>
+      </div>
+    )}
+    </>
   )
 }
 

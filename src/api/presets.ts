@@ -136,6 +136,14 @@ export function replaceTags(text: string, tags: readonly string[]): string {
   return editSpec({ ...spec, tags }, replaceGroup(text, /"tags"\s*:\s*(\[[^\]]*\])/g, `[${tags.map((tag) => JSON.stringify(tag)).join(', ')}]`))
 }
 
+/** Replace the difficulty in the text of a `spec.json`, leaving the rest as the user formatted it. */
+export function replaceDifficulty(text: string, difficulty: number): string {
+  const spec = JSON.parse(text.replace(/^\uFEFF/, '')) as JsonRecord
+  return editSpec({ ...spec, difficulty }, spec.difficulty === undefined
+    ? [text.replace(/\s*\}\s*$/, (end) => `,${/\n[ \t]+(?=")/.exec(text)?.[0] ?? ' '}"difficulty": ${difficulty}${end}`)]
+    : replaceGroup(text, /"difficulty"\s*:\s*("[^"]*"|[^\s,}]+)/g, String(difficulty)))
+}
+
 /** Choose what the statement shows in the text of a `spec.json`; fields that are not given here are kept. */
 export function replaceStatement(text: string, hide: readonly string[], misleading: boolean): string {
   const spec = JSON.parse(text.replace(/^\uFEFF/, '')) as JsonRecord
@@ -382,6 +390,16 @@ export class PresetStore {
   }
 
   /** Make topics aliases of another one. */
+  /** Let new problems use some topics of a preset, or stop that. @returns the topics that changed. */
+  includeTopics(presetId: string, ids: unknown, included: unknown): Topic[] {
+    if (!Array.isArray(ids) || typeof included !== 'boolean') throw new PresetError('请选择知识点')
+    const { builtin, topics } = this.detail(presetId)
+    if (builtin) throw new PresetError('内置预设不能停用知识点，请先复制一份')
+    const changed = topics.filter((topic) => ids.includes(topic.id) && topic.included !== included)
+    for (const topic of changed) this.saveTopicChoice(presetId, topic.id, topic.difficulty, included)
+    return changed
+  }
+
   mergeTopics(from: unknown, into: unknown): Topic {
     const topics = this.topics()
     const target = topics.find((topic) => topic.id === into)

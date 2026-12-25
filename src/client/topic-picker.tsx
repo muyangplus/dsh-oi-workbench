@@ -97,6 +97,8 @@ export function TopicPicker(props: {
     else if (event.key === 'Backspace' && query === '' && value.length > 0) { onChange(value.slice(0, -1)); return }
     else return
     event.preventDefault()
+    // Escape closes only the list, not the window the field is in.
+    event.stopPropagation()
   }
 
   return (

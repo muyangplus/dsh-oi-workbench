@@ -133,7 +133,7 @@
     "check": "node scripts/check.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify": "node scripts/verify_plugin.mjs",
-    "test:system": "node --test scripts/test_system.mjs scripts/test_publish.mjs scripts/test_update.mjs scripts/test_rename.mjs scripts/test_analysis.mjs scripts/test_git.mjs",
+    "test:system": "node --test scripts/test_system.mjs scripts/test_publish.mjs scripts/test_update.mjs scripts/test_rename.mjs scripts/test_analysis.mjs scripts/test_git.mjs scripts/test_batch.mjs",
     "verify:boot": "node scripts/verify_boot.mjs"
   }
 }

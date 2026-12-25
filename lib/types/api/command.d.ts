@@ -8,6 +8,8 @@ export interface RunOptions {
     readonly env?: NodeJS.ProcessEnv;
     /** Receives stdout as it arrives; not called when output is captured through files. */
     readonly onStdout?: (chunk: string) => void;
+    /** Asks the command to end early; the result arrives once it has cleaned up and exited. */
+    readonly stop?: AbortSignal;
 }
 /**
  * Run one command asynchronously and capture its bounded output.
