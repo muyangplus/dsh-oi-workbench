@@ -283,14 +283,14 @@ function SpeedStep(props: {
   const advice = speedAdvice(speed, state.judging)
   return (
     <>
-      <div className="aho-speed-total">
+      {speed.busy !== null ? null : <div className="aho-speed-total">
         <strong>{speed.ratio >= 1.05 || speed.ratio <= 1 / 1.05 ? `${speedText(speed.ratio).replace(' ', '约 ')}` : '速度差不多'}</strong>
         <span className="aho-hint" title={speed.standard}>
           与「{speed.machine}」相比{speed.estimate === undefined ? '' : <>，<strong>估计值</strong>，实际可能在 {speed.estimate.low.toFixed(1)} 到 {speed.estimate.high.toFixed(1)} 倍之间</>}。条越长越慢，竖线是「{speed.machine}」。
         </span>
-      </div>
+      </div>}
       <MachineChoice state={state} task={choosing} run={choose} />
-      <SpeedBars speed={speed} />
+      {speed.busy !== null ? null : <SpeedBars speed={speed} />}
       <div className={advice.tone === 'warn' ? 'aho-guide-tip is-warn' : 'aho-guide-tip'} role="status">
         <strong>{advice.title}</strong>
         <span>{advice.text}</span>
@@ -301,7 +301,7 @@ function SpeedStep(props: {
             </button>
           )}
           {advice.standard !== true ? null : <button type="button" className="aho-btn small" aria-expanded={standard} onClick={() => setStandard(!standard)}>改用我的 OJ 作标准</button>}
-          <button type="button" className="aho-btn small ghost" onClick={props.onMeasure}>重新测速</button>
+          <button type="button" className={speed.busy === null ? 'aho-btn small ghost' : 'aho-btn small primary'} onClick={props.onMeasure}>重新测速</button>
         </div>
         {saving.error === undefined ? null : <span className="aho-form-error" role="alert">{saving.error}</span>}
       </div>
