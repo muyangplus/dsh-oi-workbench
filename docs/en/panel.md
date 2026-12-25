@@ -38,17 +38,18 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 
 ## Problem details
 
-The details are divided into five steps in the order of setting a problem. Each step shows its status. Click it to show its tools. What you have entered is kept when you switch:
+Opening a problem shows [its files](#view-problem-files) first. The five steps after that follow the order of setting a problem. Each step shows its status. Click it to show its tools. What you have entered is kept when you switch:
 
 | Step | Tools |
 |---|---|
+| Files (文件) | [View the statement, code, data, and other files](#view-problem-files) |
 | Write (编写) | See which files are missing, [duplicate search](checking.md#duplicate-search) |
 | Data (数据) | [Regenerate data](checking.md#regenerate-data), [validate data](checking.md#validate-data), [stress testing](checking.md#stress-testing) |
 | Verify (验题) | [Verify solutions](checking.md#verify-solutions), [local judging](checking.md#local-judging), [problem review](checking.md#problem-review) |
 | Publish (发布) | [Publish and update](#connect-a-judge-and-publish), [export packages](publishing.md#packaging) |
 | Versions (版本) | [Save, view, and restore this problem](#save-problem-versions) |
 
-The buttons next to the title are always available: [preview the statement](#preview-a-statement) (预览题面), [check the problem](checking.md#check-a-problem) (检查题目), and open the directory (打开目录).
+The buttons next to the title are always available: [check the problem](checking.md#check-a-problem) (检查题目) and open the directory (打开目录).
 
 "Next step" (下一步) at the top tells you what to do now. It is only a suggestion, and you can use the tools of other steps at any time:
 
@@ -66,9 +67,18 @@ The buttons next to the title are always available: [preview the statement](#pre
 - Import package (导入题目包) accepts zip files up to 1 GB. Import larger ones with `algohone import`.
 - Each contest plan keeps its latest post-contest analysis, which is deleted together with the plan. If you turn it on, individual scores are saved too, see [Where the data is stored](contests.md#where-the-data-is-stored).
 
-## Preview a statement
+## View problem files
 
-Select a problem in the Problems (题目) tab and click Preview statement (预览题面) to see the formulas, tables, samples, and images in `problem.md`. After editing the file, click refresh.
+When you open a problem, the left side lists its files by statement, solutions, samples and data, generators and validators, and others. The right side shows the selected file, which is the statement at first.
+Files can only be viewed here. After editing a file, click refresh.
+
+- Directories such as `data/` and `sample/` are folded. Click one to open it. Missing files are marked in the list.
+- Markdown files can be switched between Preview (预览) and Source (原文). Other files are shown as they are.
+- Only the beginning of a large file is shown: 1 MB for Markdown and 64 KB for others. Binary files, files starting with a dot, and symbolic links cannot be viewed here.
+
+### Preview a statement
+
+The preview of `problem.md` shows formulas, tables, samples, and images.
 Above the preview, you can tick the [parts the statement contains](authoring.md#choose-what-a-statement-contains) and turn on [misleading sample explanations](authoring.md#misleading-sample-explanations).
 
 - Formulas are rendered with KaTeX. Those that cannot be recognized are marked in red, with their number shown at the top.

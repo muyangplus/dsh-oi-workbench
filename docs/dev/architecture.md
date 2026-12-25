@@ -40,6 +40,7 @@ flowchart LR
 | `src/api/service.ts`、`routes.ts` | 系统主体与 HTTP 路由 |
 | `src/api/command.ts` | 运行内置脚本：查找 Python、取回输出与超时处理 |
 | `src/api/statement.ts` | 题面渲染，题面按不可信内容处理 |
+| `src/api/files.ts` | 列出并读取题目目录中的文件，供面板查看，只读 |
 | `src/api/desktop.ts` | 打开浏览器与目录，处理 WSL |
 | `src/api/git.ts` | 用 git 保存、退回与推送题目的版本，检查远程仓库是否公开 |
 | `src/api/environments.ts` | 把技能与 MCP 接入各 agent |
