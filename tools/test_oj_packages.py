@@ -745,6 +745,25 @@ class PackageTest(unittest.TestCase):
                 self.assertIn(message, out)
                 self.assertFalse(report["ok"])
 
+    def test_verify_harmless_timeouts(self):
+        """预期答错的错解已经答错时，个别测试点超时只提醒；会影响得分或没有答错时仍不符合预期。"""
+        code = 'int main() { int a, b; scanf("%%d%%d", &a, &b); if (%s) for (volatile int i = 0;; ) i = 1; printf("%%d\\n", a + b + (%s)); }'
+        wrong_is = lambda **entry: [{"source": "wrong.cpp", "expect": "WA", **entry}]
+        reminder = "1 个测试点超时，不影响结论"
+        out, report = self.verify({"wrong.cpp": code % ("a == 1", "a != 1")}, solutions=wrong_is())
+        self.assertIn(reminder, out)
+        wrong = report["solutions"][-1]
+        self.assertEqual((wrong["score"], wrong["problems"], wrong["choices"], len(wrong["timeouts"]), wrong["skipped"]), (0, [], [], 1, []))
+        for name, body, fields in (
+                ("得分可能超过上限", ("a == 1", "a == 2"), {"score": [0, 74]}),
+                ("得分可能超过预期", ("a == 1", "a != 1"), {"score": 0}),
+                ("没有答错", ("a == 1", "0"), {})):
+            with self.subTest(name):
+                out, report = self.verify({"wrong.cpp": code % body}, code=1, solutions=wrong_is(**fields))
+                self.assertIn("预期之外的 TLE", out)
+                self.assertNotIn(reminder, out)
+                self.assertEqual(report["solutions"][-1]["choices"], ["wide", "accept"])
+
     def test_verify_time_margins(self):
         pause = 'int main() { int a, b; scanf("%%d%%d", &a, &b); usleep(%d); printf("%%d\\n", a + b); }'
         out, report = self.verify({"std/std.cpp": pause % 800000, "wrong.cpp": pause % 1500000}, count=1, time="1000ms")
@@ -862,6 +881,8 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(first, ("pending", "至少 80 分，2 个测试点未确定", 10, 2))
         self.assertEqual(go(busy, 2), ("pending", "至少 80 分，2 个测试点未确定", 2, 2))
         self.assertEqual(go(idle, 1), ("ok", "100 分", 2, 0))
+        self.assertEqual(verify("wrong", ["WA"] * 8 + [600, 10], busy, 2, kind="idea", expect=["WA"])[0],
+                         ("ok", "至少 10 分，1 个测试点未确定", 10, 0), "已经答错，超时与否都不影响结论")
         self.assertEqual(verify("std", [9000] + [10] * 9, busy, 2)[0], ("failed", "90 分", 10, 0), "多等一会儿就能确定，不必复测")
         self.assertEqual(verify("std", [400] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 1), "对错已定，只重测用时")
         self.assertEqual(verify("std", [100] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 0), "忙时也很快，不必重测")
@@ -919,7 +940,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(verify("brute", [[1100, 990]] + rest, score=[90, 90])[0], ("ok", "90 分", 10, 0))
         self.assertEqual(verify("brute", [[1100, 990]] + rest, score=[100, 100])[0], ("ok", "100 分", 11, 0), "预期得分取决于它时重测")
 
-        # 不该超时的解法超时：可以放宽界限或接受，换处理方式时沿用已有的结果。时限 1000ms，测试点依次为 AC、慢的 WA、WA。
+        # 不该超时的解法超时：可以放宽界限或接受，换处理方式时沿用已有的结果。时限 1000ms，测试点依次为 AC、慢的 WA、AC。
         self.judging()
         answer = {"kind": "idea", "expect": ["WA"]}
 
@@ -945,7 +966,7 @@ class PackageTest(unittest.TestCase):
                     case.verdict = "WA"
                 yield case
         Fake.run = run
-        slow_wrong = SlowWrong([10, 2500, "WA"])
+        slow_wrong = SlowWrong([10, 2500, 10])
         late = ["2.in"]
         both = ["wide", "accept"]
         self.assertEqual(list(choose("wrong", slow_wrong, None, "wide", **answer)), [("failed", 3, late, both), ("ok", 1, [], [])], "只重跑超时的测试点")
@@ -954,13 +975,14 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(list(choose("wrong", slow_wrong, None, "accept", **answer)), [("failed", 3, late, both), ("ok", 0, late, [])], "接受时不用重跑")
         self.assertIn("只提醒：2", str(self.report["warnings"]))
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "wide", None, **answer)], [("ok", 3), ("failed", 3)], "不再放宽时全部重跑")
-        self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "accept", None, **answer)], [("ok", 2), ("failed", 0)])
+        self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "accept", None, **answer)], [("ok", 2), ("failed", 1)], "改回时补上没有运行的")
+        self.assertEqual([one[:2] for one in choose("wrong", SlowWrong([10, 2500, "WA"]), "accept", None, **answer)], [("ok", 2), ("ok", 1)], "没有运行的答错了")
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, None, None, prefer="wide", **answer)], [("ok", 3), ("ok", 0)], "偏好设置")
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "strict", None, prefer="accept", **answer)], [("failed", 3), ("ok", 0)], "单独的选择优先")
         for times, count in (([10, 1100, "WA"], 13), ([10, [1100, 990], "AC"], 4)):
-            self.assertEqual(next(choose("wrong", SlowWrong(times), None, None, **answer))[:2], ("failed" if count == 13 else "ok", count), "略超时限时重测，即使答错的测试点都超时")
+            self.assertEqual(next(choose("wrong", SlowWrong(times), None, None, **answer))[:2], ("ok", count), "略超时限时重测，即使答错的测试点都超时")
         self.assertNotIn("评测机快一点", str(self.report["warnings"]))
-        every = SlowWrong([9000, 2500, 9000])
+        every = SlowWrong([9000] * 3)
         self.assertEqual([one[0] for one in choose("wrong", every, None, "wide", **answer)], ["failed", "failed"], "放宽后仍超时")
         self.assertEqual(self.report["choices"], ["accept"])
         self.assertEqual(list(choose("std", [10, 2500], None, "wide"))[1], ("ok", 1, [], []), "标程也可以放宽")

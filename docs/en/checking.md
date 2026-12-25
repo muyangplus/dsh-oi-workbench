@@ -242,6 +242,7 @@ A solution whose expected results do not include TLE can still time out, for exa
 | `wide` | Only these solutions get 3 times the limit. You can change the factor |
 | `accept` | The limit stays the same, and a timeout of a wrong or brute-force solution is only a warning. A timeout of the model solution still does not match |
 
+- For a wrong solution that is expected to give wrong answers (WA), timeouts are only a warning, and you do not need to choose, if it already gave a wrong answer on another test and its score still meets the expected score and the maximum with every timeout counted as correct.
 - Solutions that are expected to time out, and wrong solutions without `expect`, are not affected. You get a warning when a solution passes only because of the wider limit.
 - After verification, choose 「放宽后重测」 (retest with a wider limit) or 「接受超时」 (accept the timeouts) next to a result in the panel. If the problem has not changed, only the tests that timed out run again. Tick 「以后都这样处理」 (always do this) to make it the default.
 - Batch checking does not ask in between. When it is done, you can choose for all these problems together.
