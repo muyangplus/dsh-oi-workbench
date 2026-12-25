@@ -107,7 +107,7 @@ function textOf(result: ToolResult): string {
 
 function problem(dir: string): Problem {
   let entry = problems.get(dir)
-  if (entry === undefined) problems.set(dir, entry = { dir, source: '', target: 'both' })
+  if (entry === undefined) problems.set(dir, entry = { dir, source: '', target: 'hydro' })
   return entry
 }
 
@@ -228,7 +228,7 @@ function detailView(entry: Problem): HTMLElement {
     }
     const judge = action('algohone_judge')
     judge.title = `评测${entry.source === '' ? '标程' : ` ${entry.source}`}`
-    const target = h('select', '', ...Object.entries({ both: 'Hydro 与 HOJ', ...PACKAGE_LABELS }).map(([value, label]) => {
+    const target = h('select', '', ...Object.entries(PACKAGE_LABELS).map(([value, label]) => {
       const option = h('option', '', label)
       option.value = value
       return option

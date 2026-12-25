@@ -3,8 +3,7 @@
  *
  * @module @muyangplus/algohone/client/shared
  */
-import { PACKAGE_LABELS } from '../api/contract.js'
-import type { ActionOutcome, BuildTarget, ContestEntry, ProblemEntry, WorkbenchAction } from '../api/contract.js'
+import type { ActionOutcome, ContestEntry, ProblemEntry, WorkbenchAction } from '../api/contract.js'
 
 /** Tabs of the workbench page. */
 export type TabKey = 'overview' | 'problems' | 'oj' | 'contests' | 'templates' | 'git' | 'environments' | 'update' | 'help'
@@ -22,11 +21,6 @@ export function toMessage(error: unknown): string {
 export function formatTime(iso: string): string {
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('zh-CN', { hour12: false })
-}
-
-/** `BuildTarget` → display label. */
-export function targetLabel(target: BuildTarget): string {
-  return target === 'both' ? 'Hydro 与 HOJ' : PACKAGE_LABELS[target]
 }
 
 /** Folder part and last part of a problem path. */

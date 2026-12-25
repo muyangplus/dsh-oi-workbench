@@ -1,4 +1,9 @@
-import type { ActionOutcome, BuildTarget, ContestEntry, ProblemEntry, WorkbenchAction } from '../api/contract.js';
+/**
+ * Helpers shared by the pages of the panel.
+ *
+ * @module @muyangplus/algohone/client/shared
+ */
+import type { ActionOutcome, ContestEntry, ProblemEntry, WorkbenchAction } from '../api/contract.js';
 /** Tabs of the workbench page. */
 export type TabKey = 'overview' | 'problems' | 'oj' | 'contests' | 'templates' | 'git' | 'environments' | 'update' | 'help';
 /** Runs one host action and resolves to whether it actually succeeded; `onOutcome` receives the data of the answer. */
@@ -7,8 +12,6 @@ export type RunAction = (key: string, title: string, action: WorkbenchAction, on
 export declare function toMessage(error: unknown): string;
 /** Format an ISO timestamp for display; invalid input is shown verbatim. */
 export declare function formatTime(iso: string): string;
-/** `BuildTarget` → display label. */
-export declare function targetLabel(target: BuildTarget): string;
 /** Folder part and last part of a problem path. */
 export declare function splitName(name: string): {
     readonly folder: string;

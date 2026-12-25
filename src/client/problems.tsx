@@ -7,7 +7,7 @@ import { useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import { PACKAGE_LABELS } from '../api/contract.js'
-import type { BuildTarget, GitState, OjProfile, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import type { GitState, OjProfile, PackageKind, ProblemEntry, WorkbenchState } from '../api/contract.js'
 import { useSavedChecks } from './checks.js'
 import { DataTools } from './data-tools.js'
 import { agentPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
@@ -18,7 +18,7 @@ import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.
 import type { SplitItem } from './layout.js'
 import { PublishForm } from './publish.js'
 import { CopyPrompt, ReviewSection } from './review.js'
-import { splitName, targetLabel } from './shared.js'
+import { splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SimilarSection } from './similar.js'
 import { StatementPreview } from './statement.js'
@@ -120,7 +120,7 @@ export function ProblemsTab(props: {
   const { problem } = props
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ProblemFilter>('all')
-  const [targets, setTargets] = useState<Record<string, BuildTarget>>({})
+  const [targets, setTargets] = useState<Record<string, PackageKind>>({})
 
   if (problem === undefined) {
     return (
@@ -196,7 +196,7 @@ export function ProblemsTab(props: {
         run={props.run}
         view={props.view}
         onView={props.onView}
-        target={targets[problem.name] ?? 'both'}
+        target={targets[problem.name] ?? 'hydro'}
         onTarget={(target) => setTargets((current) => ({ ...current, [problem.name]: target }))}
         onConnect={props.onConnect}
         output={props.output}
@@ -257,8 +257,8 @@ function ProblemDetail(props: {
   readonly run: RunAction
   readonly view: ProblemView | null
   readonly onView: (view: ProblemView) => void
-  readonly target: BuildTarget
-  readonly onTarget: (target: BuildTarget) => void
+  readonly target: PackageKind
+  readonly onTarget: (target: PackageKind) => void
   readonly onConnect: () => void
   readonly output: ReactNode
 }): ReactElement {
@@ -388,10 +388,10 @@ function ProblemDetail(props: {
                   className="aho-select"
                   value={target}
                   disabled={disabled}
-                  onChange={(event) => props.onTarget(event.target.value as BuildTarget)}
+                  onChange={(event) => props.onTarget(event.target.value as PackageKind)}
                 >
-                  {(['both', ...Object.keys(PACKAGE_LABELS)] as BuildTarget[]).map((value) => (
-                    <option key={value} value={value}>{targetLabel(value)}</option>
+                  {(Object.keys(PACKAGE_LABELS) as PackageKind[]).map((value) => (
+                    <option key={value} value={value}>{PACKAGE_LABELS[value]}</option>
                   ))}
                 </select>
               </label>
@@ -399,7 +399,7 @@ function ProblemDetail(props: {
                 type="button"
                 className="aho-btn"
                 disabled={disabled}
-                onClick={() => void props.run(`build:${problem.path}`, `构建 ${problem.name}（${targetLabel(target)}）`, { kind: 'build', dir: problem.path, target })}
+                onClick={() => void props.run(`build:${problem.path}`, `构建 ${problem.name}（${PACKAGE_LABELS[target]}）`, { kind: 'build', dir: problem.path, target })}
               >
                 <BoxIcon size={13} />构建
               </button>
