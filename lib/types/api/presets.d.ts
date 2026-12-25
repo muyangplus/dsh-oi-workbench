@@ -1,10 +1,29 @@
-import type { Preset, PresetDetail, PresetItem, TemplateKind, Topic, TopicGroup } from './contract.js';
+import type { DifficultyLevel, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, SeriesId, SeriesPlan, TemplateKind, Topic, TopicGroup } from './contract.js';
 export declare const TEMPLATE_FILES: Readonly<Record<TemplateKind, string>>;
 export declare const TEMPLATE_KINDS: readonly TemplateKind[];
 /** What the contest description can be filled with. */
 export declare const CONTEST_FIELDS: readonly ["比赛名称", "题数", "赛制", "开始时间", "结束时间", "时长"];
 /** The request asks for something a preset cannot hold; the message is shown to the user. */
 export declare class PresetError extends Error {
+}
+/** `preset.json` of a user preset; absent fields follow the base. */
+interface PresetFile {
+    readonly name?: string;
+    readonly base?: string;
+    /** The user decides the defaults, so it belongs to no series. */
+    readonly custom?: boolean;
+    /** Machine contestants are judged on, only in built-in presets. */
+    readonly machine?: string;
+    /** Fields that differ from the base. Files saved before 0.8.0 hold all of them. */
+    readonly rules?: Partial<PresetRules>;
+    readonly parts?: Partial<PresetParts>;
+    readonly cover?: Partial<PresetCover>;
+    readonly levels?: readonly DifficultyLevel[];
+    readonly topics?: {
+        readonly difficulty?: Readonly<Record<string, number>>;
+        readonly excluded?: readonly string[]; /** Left out by the base, but wanted. */
+        readonly included?: readonly string[];
+    };
 }
 /** Replace the tags in the text of a `spec.json`, leaving the rest as the user formatted it. */
 export declare function replaceTags(text: string, tags: readonly string[]): string;
@@ -25,8 +44,29 @@ export declare class PresetStore {
     list(): Preset[];
     /** @param id - omitted: the preset in use. */
     detail(id?: string): PresetDetail;
+    /**
+     * @param file - what `preset.json` holds, or would hold.
+     * @param ignored - own texts that do not count.
+     */
+    private detailOf;
     /** Every topic, with the difficulty and the selection of one preset. */
-    topics(id?: string): Topic[];
+    topics(id?: string, file?: PresetFile): Topic[];
+    /** Topics new problems leave out: those of the base, with the user's changes. */
+    private excludedTopics;
+    private baseOf;
+    /** Id of the machine that belongs to a preset, one of `knowledge-base/machines.json`. */
+    machine(id?: string): string;
+    /** Id of the machine that belongs to a series. */
+    seriesMachine(series: SeriesId): string;
+    /**
+     * Make the preset in use follow a series. What the user changed stays; everything else comes from the series.
+     * @param preview - only tell what would change.
+     */
+    useSeries(series: unknown, preview: boolean): Omit<SeriesPlan, 'contests'>;
+    /** The file of a preset based on another built-in one, with only the fields the user changed. */
+    private rebased;
+    /** What differs for new work between two presets, in words. */
+    private compare;
     use(id: string): Preset;
     copy(id: string, name: unknown): Preset;
     rename(id: string, name: unknown): Preset;
@@ -84,3 +124,4 @@ export declare class PresetStore {
     private allTopics;
     private saveTopicChoice;
 }
+export {};

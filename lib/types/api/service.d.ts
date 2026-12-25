@@ -187,6 +187,11 @@ export declare class WorkbenchService {
     private doctor;
     /** Compare this computer with the standard judge machine and keep the result for the panel. */
     private checkSpeed;
+    /** Every judge machine to compare with, and the one in use: the user's choice, or that of the series. */
+    private machines;
+    private changeMachines;
+    /** Let the defaults follow a series of contests, or tell what that would change. */
+    private useSeries;
     /** A template preset with its texts and topics. @param id - omitted: the one in use. */
     preset(id?: string): Promise<PresetDetail>;
     /** Change the template presets or the topics. */
@@ -414,7 +419,7 @@ export declare class WorkbenchService {
     private writeJsonAtomic;
 }
 /** What an agent needs to know before it writes something new, as the status tools report it. */
-export declare function presetSummary({ id, name, rules, parts, levels, texts }: PresetDetail): JsonRecord;
+export declare function presetSummary({ id, name, series, rules, parts, levels, texts }: PresetDetail): JsonRecord;
 /** Topics that new problems may use, one line per group with the difficulty after each name. */
 export declare function topicLines(topics: readonly Topic[]): string[];
 /** The text that would become public, what is wrong with it, and where to paste it once nothing is. */

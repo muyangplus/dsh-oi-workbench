@@ -25,7 +25,10 @@ from spec_support import CompileOptions, factors_text
 from statement_parts import PARTS
 
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUILTIN = ("noi", "xcpc")
+BUILTIN = ("noi", "xcpc", "ioi")
+# 与 src/api/contract.ts 的 SERIES 和 CONTEST_LANGUAGES 一致。
+SERIES = {"noi": "NOI 系列", "xcpc": "ICPC / CCPC", "ioi": "IOI", "custom": "自定义"}
+LANGUAGES = {"cpp": "C++", "c": "C", "java": "Java", "kotlin": "Kotlin", "python": "Python"}
 MINE = "mine"
 FILES = {"code": "solution.cpp", "editorial": "solution.md", "statement": "statement.md",
          "requirements": "requirements.md", "misleading": "misleading.md", "contest": "contest.md"}
@@ -78,6 +81,8 @@ class Preset:
         own = read_json(os.path.join(folder_of(self.id), "preset.json"), dict)
         self.base = self.id if self.id in BUILTIN else own.get("base") if own.get("base") in BUILTIN else "noi"
         base = read_json(os.path.join(folder_of(self.base), "preset.json"), dict)
+        self.series = "custom" if own.get("custom") is True and self.id not in BUILTIN else self.base
+        self.base_excluded = [] if self.id in BUILTIN else (base.get("topics") or {}).get("excluded", [])
         self.name = own.get("name") or "我的预设"
         self.rules, self.cover, self.parts = ({**base[key], **(own[key] if isinstance(own.get(key), dict) else {})} for key in ("rules", "cover", "parts"))
         self.levels = own["levels"] if isinstance(own.get("levels"), list) else base["levels"]
@@ -89,6 +94,10 @@ class Preset:
         statement = {**({"hide": self.parts["hide"]} if self.parts["hide"] else {}),
                      **({"misleading": True} if self.parts["misleading"] else {})}
         return {"compile": {"cpp": options.flags}, "timeFactors": self.rules["timeFactors"], **({"statement": statement} if statement else {})}
+
+    def languages_text(self):
+        """选手可以使用的语言。"""
+        return "、".join(LANGUAGES[name] for name in LANGUAGES if name in self.rules["languages"])
 
     def parts_text(self):
         """题面写哪些部分、不写哪些部分，各一行。"""
@@ -113,7 +122,9 @@ class Preset:
         changed = self.changes.get("difficulty")
         changed = changed if isinstance(changed, dict) else {}
         excluded = self.changes.get("excluded")
-        excluded = excluded if isinstance(excluded, list) else []
+        included = self.changes.get("included")
+        included = included if isinstance(included, list) else []
+        excluded = [*(name for name in self.base_excluded if name not in included), *(excluded if isinstance(excluded, list) else [])]
         return [{**{key: topic[key] for key in ("name", "aliases", "group")}, "difficulty": changed.get(topic["id"], topic["difficulty"])}
                 for topic in all_topics() if topic["id"] not in excluded]
 
@@ -183,16 +194,19 @@ def main():
         return
     files = {item: preset.path(item) for item in FILES}
     if args.json:
-        print(json.dumps({"id": preset.id, "name": preset.name, "base": preset.base, "rules": preset.rules,
+        print(json.dumps({"id": preset.id, "name": preset.name, "base": preset.base, "series": preset.series, "rules": preset.rules,
                           "specFields": preset.spec_fields(),
                           "parts": preset.parts, "cover": preset.cover, "levels": preset.levels, "files": files}, ensure_ascii=False))
         return
     print("模板预设：%s（%s）" % (preset.name, preset.id))
+    print("赛事系列：%s" % SERIES[preset.series])
     print("计分：%s" % SCORING[preset.rules["scoring"]])
     print("读写：%s" % IO[preset.rules["io"]])
     print("赛制：%s" % preset.rules["contest"])
     print("C++ 编译选项：-std=%s -%s" % (preset.rules["cppStandard"], preset.rules["optimize"]))
     print("其他语言的时限：%s" % factors_text(preset.rules["timeFactors"]))
+    print("选手可用的语言：%s" % preset.languages_text())
+    print("默认限制：时限 %d 毫秒，空间 %d MB" % (preset.rules["timeMs"], preset.rules["memoryMb"]))
     print("新题写进 spec.json：%s" % json.dumps(preset.spec_fields(), ensure_ascii=False)[1:-1])
     shown, hidden = preset.parts_text()
     print("题面要写的部分：%s" % shown)

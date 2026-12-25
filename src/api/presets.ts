@@ -8,12 +8,12 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ContestRule, DifficultyLevel, GroupColor, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, StatementPartKey, TemplateKind, Topic, TopicGroup, UserTemplate } from './contract.js'
-import { CPP_STANDARDS, GROUP_COLORS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, RELAXED_LANGUAGES, STATEMENT_PARTS, TEMPLATE_LABELS } from './contract.js'
+import type { ContestLanguage, ContestRule, DifficultyLevel, GroupColor, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, SeriesId, SeriesPlan, StatementPartKey, TemplateKind, Topic, TopicGroup, UserTemplate } from './contract.js'
+import { CONTEST_LANGUAGES, CPP_STANDARDS, GROUP_COLORS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, RELAXED_LANGUAGES, SERIES, STATEMENT_PARTS, TEMPLATE_LABELS } from './contract.js'
 import { foldTopic, MAX_DIFFICULTY } from './pick.js'
 
 /** Read-only presets, in display order. */
-const BUILTIN = ['noi', 'xcpc'] as const
+const BUILTIN = ['noi', 'xcpc', 'ioi'] as const
 type BuiltinId = typeof BUILTIN[number]
 
 /** The preset every user has. It lives in `templates/`, where templates were kept before there were presets. */
@@ -23,6 +23,11 @@ export const TEMPLATE_FILES: Readonly<Record<TemplateKind, string>> = {
   code: 'solution.cpp', editorial: 'solution.md', statement: 'statement.md', requirements: 'requirements.md', misleading: 'misleading.md', contest: 'contest.md',
 }
 export const TEMPLATE_KINDS = Object.keys(TEMPLATE_FILES) as readonly TemplateKind[]
+
+const SCORING_LABELS: Readonly<Record<PresetRules['scoring'], string>> = { points: '按测试点给分', subtasks: '按子任务给分', all: '全部通过才算通过' }
+const IO_LABELS: Readonly<Record<PresetRules['io'], string>> = { file: '文件读写', standard: '标准输入输出' }
+const RULE_LABELS: Readonly<Record<ContestRule, string>> = { oi: 'OI', ioi: 'IOI', acm: 'ACM' }
+const ITEM_LABELS: Readonly<Record<Preset['changed'][number], string>> = { ...TEMPLATE_LABELS, rules: '赛制与评测', parts: '题面包含的部分', cover: '封面与注意事项', knowledge: '知识点与难度' }
 
 const MAX_TEMPLATE_BYTES = 100 * 1024
 const MAX_NAME = 40
@@ -40,12 +45,16 @@ type JsonRecord = Record<string, unknown>
 interface PresetFile {
   readonly name?: string
   readonly base?: string
-  /** Saved before 0.6.4, it has no compiler options and time factors. */
+  /** The user decides the defaults, so it belongs to no series. */
+  readonly custom?: boolean
+  /** Machine contestants are judged on, only in built-in presets. */
+  readonly machine?: string
+  /** Fields that differ from the base. Files saved before 0.8.0 hold all of them. */
   readonly rules?: Partial<PresetRules>
-  readonly parts?: PresetParts
-  readonly cover?: PresetCover
+  readonly parts?: Partial<PresetParts>
+  readonly cover?: Partial<PresetCover>
   readonly levels?: readonly DifficultyLevel[]
-  readonly topics?: { readonly difficulty?: Readonly<Record<string, number>>; readonly excluded?: readonly string[] }
+  readonly topics?: { readonly difficulty?: Readonly<Record<string, number>>; readonly excluded?: readonly string[]; /** Left out by the base, but wanted. */ readonly included?: readonly string[] }
 }
 
 /** One built-in topic; its name is also its id. */
@@ -178,7 +187,33 @@ function requireRules(value: unknown): PresetRules {
     cppStandard: requireOneOf(value.cppStandard, CPP_STANDARDS, 'C++ 标准'),
     optimize: requireOneOf(value.optimize, OPTIMIZE_LEVELS, '优化级别'),
     timeFactors: requireTimeFactors(value.timeFactors),
+    languages: requireLanguages(value.languages),
+    timeMs: requireAmount(value.timeMs, '默认时限（毫秒）', 600_000),
+    memoryMb: requireAmount(value.memoryMb, '默认空间（MB）', 65_536),
+    hours: requireHours(value.hours),
   }
+}
+
+function requireLanguages(value: unknown): ContestLanguage[] {
+  const keys = Object.keys(CONTEST_LANGUAGES) as ContestLanguage[]
+  if (!Array.isArray(value) || value.length === 0 || value.some((entry) => !keys.includes(entry as ContestLanguage))) throw new PresetError(`可用语言应至少选一种：${keys.join('、')}`)
+  return keys.filter((key) => value.includes(key))
+}
+
+function requireAmount(value: unknown, label: string, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) throw new PresetError(`${label}应为 1–${max} 之间的整数`)
+  return value
+}
+
+function requireHours(value: unknown): number {
+  if (typeof value !== 'number' || !(value > 0 && value <= 720)) throw new PresetError('比赛时长应为 720 小时以内的正数')
+  return value
+}
+
+/** The fields of an item that differ from the preset it is based on. */
+function differing<T extends object>(value: Partial<T>, base: T): Partial<T> | undefined {
+  const entries = Object.entries(value).filter(([key, entry]) => JSON.stringify(entry) !== JSON.stringify(base[key as keyof T]))
+  return entries.length === 0 ? undefined : Object.fromEntries(entries) as Partial<T>
 }
 
 function requireTimeFactors(value: unknown): PresetRules['timeFactors'] {
@@ -277,23 +312,120 @@ export class PresetStore {
 
   /** @param id - omitted: the preset in use. */
   detail(id: string = this.current()): PresetDetail {
-    const preset = this.summary(this.require(id))
+    return this.detailOf(this.require(id), this.file(id))
+  }
+
+  /**
+   * @param file - what `preset.json` holds, or would hold.
+   * @param ignored - own texts that do not count.
+   */
+  private detailOf(id: string, file: PresetFile, ignored: readonly TemplateKind[] = []): PresetDetail {
+    const preset = this.summary(id, file, ignored)
     const read = (kind: TemplateKind): UserTemplate => {
       const name = TEMPLATE_FILES[kind]
       const builtin = this.builtinTemplate(preset.base as BuiltinId, kind)
       const own = join(this.folder(id), name)
-      const text = preset.builtin ? '' : readText(own)
+      const text = preset.changed.includes(kind) ? readText(own) : ''
       const inherited = kind === 'code' ? '' : builtin.text
       return { path: text !== '' || inherited === '' ? own : builtin.path, text: text === '' ? inherited : text, example: builtin.text }
     }
-    return { ...preset, texts: Object.fromEntries(TEMPLATE_KINDS.map((kind) => [kind, read(kind)])) as Record<TemplateKind, UserTemplate>, topics: this.topics(id), groups: this.groups() }
+    return { ...preset, texts: Object.fromEntries(TEMPLATE_KINDS.map((kind) => [kind, read(kind)])) as Record<TemplateKind, UserTemplate>, topics: this.topics(id, file), groups: this.groups() }
   }
 
   /** Every topic, with the difficulty and the selection of one preset. */
-  topics(id: string = this.current()): Topic[] {
-    const { topics = {} } = this.file(id)
-    const excluded = new Set(topics.excluded ?? [])
+  topics(id: string = this.current(), file: PresetFile = this.file(id)): Topic[] {
+    const { topics = {} } = file
+    const excluded = this.excludedTopics(id, file)
     return this.allTopics().map((topic) => ({ ...topic, difficulty: topics.difficulty?.[topic.id] ?? topic.difficulty, included: !excluded.has(topic.id) }))
+  }
+
+  /** Topics new problems leave out: those of the base, with the user's changes. */
+  private excludedTopics(id: string, file: PresetFile): Set<string> {
+    const { topics = {} } = file
+    const excluded = new Set([...this.file(this.baseOf(id, file)).topics?.excluded ?? [], ...topics.excluded ?? []])
+    for (const topic of topics.included ?? []) excluded.delete(topic)
+    return excluded
+  }
+
+  private baseOf(id: string, { base }: PresetFile = this.file(id)): BuiltinId {
+    if (isBuiltin(id)) return id
+    return base !== undefined && isBuiltin(base) ? base : 'noi'
+  }
+
+  /** Id of the machine that belongs to a preset, one of `knowledge-base/machines.json`. */
+  machine(id: string = this.current()): string {
+    return this.seriesMachine(this.summary(id).series)
+  }
+
+  /** Id of the machine that belongs to a series. */
+  seriesMachine(series: SeriesId): string {
+    return series === 'custom' ? 'own' : this.file(series).machine ?? 'builtin'
+  }
+
+  /**
+   * Make the preset in use follow a series. What the user changed stays; everything else comes from the series.
+   * @param preview - only tell what would change.
+   */
+  useSeries(series: unknown, preview: boolean): Omit<SeriesPlan, 'contests'> {
+    if (typeof series !== 'string' || !Object.hasOwn(SERIES, series)) throw new PresetError(`赛事系列应为 ${Object.keys(SERIES).join('、')} 之一`)
+    const wanted = series as SeriesId
+    const before = this.detail()
+    if (before.series === wanted) return { series: wanted, changes: [], kept: [] }
+    // A built-in preset cannot be changed, so another one takes its place.
+    const target = !before.builtin ? before.id : wanted === 'custom' ? MINE : wanted
+    const own = this.file(target)
+    const next = isBuiltin(target) ? own : this.rebased(target, wanted === 'custom' ? this.baseOf(target) : wanted, wanted === 'custom')
+    // Copies of a built-in text are no change of the user's; they would hide the text of the series.
+    const copies = isBuiltin(target) ? [] : TEMPLATE_KINDS.filter((kind) => {
+      const text = readText(join(this.folder(target), TEMPLATE_FILES[kind])).trim()
+      return kind !== 'code' && text !== '' && text === this.builtinTemplate(this.baseOf(target), kind).text.trim()
+    })
+    const after = this.detailOf(target, next, copies)
+    const plan = { series: wanted, changes: this.compare(before, after), kept: after.changed.map((item) => ITEM_LABELS[item]) }
+    if (preview) return plan
+    if (!isBuiltin(target)) {
+      for (const kind of copies) rmSync(join(this.folder(target), TEMPLATE_FILES[kind]))
+      this.saveFile(target, next)
+    }
+    if (target !== before.id) this.use(target)
+    return plan
+  }
+
+  /** The file of a preset based on another built-in one, with only the fields the user changed. */
+  private rebased(id: string, base: BuiltinId, custom: boolean): PresetFile {
+    const { custom: _, rules, parts, cover, levels, ...rest } = this.file(id)
+    const origin = this.file(this.baseOf(id))
+    const kept = {
+      rules: differing(rules ?? {}, origin.rules as PresetRules),
+      parts: differing(parts ?? {}, origin.parts as PresetParts),
+      cover: differing(cover ?? {}, origin.cover as PresetCover),
+      levels: JSON.stringify(levels) === JSON.stringify(origin.levels) ? undefined : levels,
+    }
+    return { ...rest, ...Object.fromEntries(Object.entries(kept).filter(([, value]) => value !== undefined)), base, ...(custom ? { custom } : {}) }
+  }
+
+  /** What differs for new work between two presets, in words. */
+  private compare(before: PresetDetail, after: PresetDetail): SeriesPlan['changes'] {
+    const changes: { label: string; from: string; to: string }[] = []
+    const add = (label: string, describe: (preset: PresetDetail) => string): void => {
+      const [from, to] = [describe(before), describe(after)]
+      if (from !== to) changes.push({ label, from, to })
+    }
+    add('计分', ({ rules }) => SCORING_LABELS[rules.scoring])
+    add('比赛规则', ({ rules }) => RULE_LABELS[rules.contest])
+    add('读写方式', ({ rules }) => IO_LABELS[rules.io])
+    add('可用语言', ({ rules }) => rules.languages.map((key) => CONTEST_LANGUAGES[key]).join('、'))
+    add('C++ 编译选项', ({ rules }) => `${rules.cppStandard.replace('c', 'C')} -${rules.optimize}`)
+    add('其他语言的时限', ({ rules }) => (Object.keys(RELAXED_LANGUAGES) as (keyof typeof RELAXED_LANGUAGES)[]).map((key) => `${RELAXED_LANGUAGES[key]} ${rules.timeFactors[key]} 倍`).join('、'))
+    add('默认限制', ({ rules }) => `${rules.timeMs} 毫秒，${rules.memoryMb} MB`)
+    add('比赛时长', ({ rules }) => `${rules.hours} 小时`)
+    add('题面不写的部分', ({ parts }) => parts.hide.map((key) => STATEMENT_PARTS[key]).join('、') || '无')
+    add('难度等级', ({ levels }) => levels.map((level) => level.name).join('、'))
+    add('知识点范围', ({ topics }) => `${topics.filter((topic) => topic.included).length} 个知识点`)
+    const texts = TEMPLATE_KINDS.filter((kind) => before.texts[kind].text !== after.texts[kind].text).map((kind) => TEMPLATE_LABELS[kind])
+    if (JSON.stringify(before.cover) !== JSON.stringify(after.cover)) texts.push(ITEM_LABELS.cover)
+    if (texts.length > 0) changes.push({ label: '文字', from: texts.join('、'), to: `改用「${after.builtin ? after.name : after.baseName}」的` })
+    return changes
   }
 
   use(id: string): Preset {
@@ -340,7 +472,10 @@ export class PresetStore {
     if (item === 'rules' || item === 'parts' || item === 'cover' || item === 'levels') {
       const { [item]: _, ...rest } = this.file(id)
       const checked = value === null ? undefined : item === 'rules' ? requireRules(isRecord(value) ? { ...this.summary(id).rules, ...value } : value) : item === 'parts' ? requireParts(value) : item === 'cover' ? requireCover(value) : requireLevels(value)
-      this.saveFile(id, { ...rest, ...(checked === undefined ? {} : { [item]: checked }) })
+      // Only what differs is kept, so that the other fields still follow the base.
+      const base = this.file(this.baseOf(id))
+      const own = checked === undefined ? undefined : Array.isArray(checked) ? checked : differing(checked, base[item] as typeof checked)
+      this.saveFile(id, { ...rest, ...(own === undefined ? {} : { [item]: own }) })
       return
     }
     if (!Object.hasOwn(TEMPLATE_FILES, item)) throw new PresetError(`未知的项目：${String(item)}`)
@@ -529,22 +664,21 @@ export class PresetStore {
 
   private saveFile(id: string, { topics = {}, ...rest }: PresetFile): void {
     const difficulty = Object.entries(topics.difficulty ?? {})
-    const excluded = topics.excluded ?? []
+    const { excluded = [], included = [] } = topics
     writeJson(join(this.folder(id), 'preset.json'), {
       ...rest,
-      ...(difficulty.length + excluded.length === 0 ? {} : { topics: { difficulty: Object.fromEntries(difficulty), excluded } }),
+      ...(difficulty.length + excluded.length + included.length === 0 ? {} : { topics: { difficulty: Object.fromEntries(difficulty), excluded, ...(included.length === 0 ? {} : { included }) } }),
     })
   }
 
-  private summary(id: string): Preset {
-    const own = this.file(id)
+  private summary(id: string, own: PresetFile = this.file(id), ignored: readonly TemplateKind[] = []): Preset {
     const builtin = isBuiltin(id)
     const base: BuiltinId = builtin ? id : own.base !== undefined && isBuiltin(own.base) ? own.base : 'noi'
     const origin = builtin ? own : this.file(base)
     const changed: Preset['changed'][number][] = builtin ? [] : [
       ...(own.rules === undefined ? [] : ['rules'] as const),
       ...(own.parts === undefined ? [] : ['parts'] as const),
-      ...TEMPLATE_KINDS.filter((kind) => readText(join(this.folder(id), TEMPLATE_FILES[kind])) !== ''),
+      ...TEMPLATE_KINDS.filter((kind) => !ignored.includes(kind) && readText(join(this.folder(id), TEMPLATE_FILES[kind])) !== ''),
       ...(own.cover === undefined ? [] : ['cover'] as const),
       ...(own.levels === undefined && own.topics === undefined ? [] : ['knowledge'] as const),
     ]
@@ -554,11 +688,12 @@ export class PresetStore {
       builtin,
       base,
       baseName: origin.name!,
-      summary: builtin ? (own as { summary: string }).summary : `复制自 ${origin.name!}，${changed.length === 0 ? '还没有修改' : `改了 ${changed.length} 项`}`,
+      series: own.custom === true ? 'custom' : base,
+      summary: builtin ? (own as { summary: string }).summary : `以 ${origin.name!} 为基础，${changed.length === 0 ? '还没有修改' : `改了 ${changed.length} 项`}`,
       changed,
       rules: { ...origin.rules!, ...own.rules } as PresetRules,
-      parts: { ...origin.parts!, ...own.parts },
-      cover: { ...origin.cover!, ...own.cover },
+      parts: { ...origin.parts, ...own.parts } as PresetParts,
+      cover: { ...origin.cover, ...own.cover } as PresetCover,
       levels: own.levels ?? origin.levels!,
     }
   }
@@ -609,11 +744,14 @@ export class PresetStore {
     const file = this.file(presetId)
     const { [id]: _, ...others } = file.topics?.difficulty ?? {}
     const standard = this.allTopics().find((topic) => topic.id === id)!.difficulty
+    const dropped = this.file(this.baseOf(presetId, file)).topics?.excluded?.includes(id) === true
+    const wanted = [...(file.topics?.included ?? []).filter((entry) => entry !== id), ...(included && dropped ? [id] : [])]
     this.saveFile(presetId, {
       ...file,
       topics: {
         difficulty: difficulty === standard ? others : { ...others, [id]: difficulty },
-        excluded: [...(file.topics?.excluded ?? []).filter((entry) => entry !== id), ...(included ? [] : [id])],
+        excluded: [...(file.topics?.excluded ?? []).filter((entry) => entry !== id), ...(included || dropped ? [] : [id])],
+        included: wanted,
       },
     })
   }

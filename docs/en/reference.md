@@ -29,7 +29,8 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone inbox wait [--agent <name>] [--timeout <seconds>] [--json]` | Wait for an [instruction from the panel](panel.md#send-instructions-to-an-agent), print it, and exit. Waits up to 110 minutes by default |
 | `algohone inbox done <id> [--summary <result>] [--failed]` | Report the result of an instruction |
 | `algohone doctor [--json]` | Check the environment: Python, g++, static builds, testlib, other solution languages, and XeLaTeX, with suggested fixes |
-| `algohone speed [--json]` | [Compare the speed of your computer](checking.md#comparing-the-speed-of-your-computer) with the built-in standard environment, and suggest a factor for timeouts |
+| `algohone speed [--share] [--json]` | [Compare the speed of your computer](checking.md#comparing-the-speed-of-your-computer) with the reference machine, and suggest a factor for timeouts. `--share` prints only one line, to [send to someone else](checking.md#measuring-on-another-machine) |
+| `algohone series [<series>] [--dry-run] [--json]` | View or choose the [contest series](presets.md#contest-series): `noi`, `xcpc`, `ioi`, `custom`. `--dry-run` only lists the defaults that would change |
 | `algohone preset [use\|copy\|rename\|delete <preset> [<name>]] [--json]` | View, switch, copy, rename, or delete [template presets](presets.md#template-presets) |
 | `algohone template [<template> [<file>\|none]] [--json]` | View, set, or restore a template of the preset in use: `code`, `editorial`, `statement`, `requirements`, `misleading`, `contest` |
 | `algohone --help`, `algohone --version` | Show usage and version |
@@ -124,6 +125,7 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `~/.algohone/update.json` | Update settings |
 | `~/.algohone/cache/` | Compiled checkers, interactors, validators, and acceleration core, and the latest update check. Can be deleted at any time |
 | `~/.algohone/templates/`, `presets/`, `presets.json` | [Template presets](presets.md#template-presets): "My preset", other presets you created, and which one is in use |
+| `~/.algohone/machines.json` | [Reference machines](checking.md#reference-machine) you added |
 | `~/.algohone/topics.json` | Names, aliases, and groups of [topics](presets.md#topics-and-difficulty), and topics you added |
 | `~/.algohone/topic-groups.json` | [Topic groups](presets.md#topics-and-difficulty) and colors you changed or added |
 | `~/.algohone/kb/`, `reference/` | Custom knowledge base and reference problems |

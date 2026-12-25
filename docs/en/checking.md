@@ -234,10 +234,33 @@ algohone speed
 
 - It compares integer arithmetic, memory access, sorting and STL, and reading and writing data, then takes the average. How much slower a computer is depends on the program, so the smallest and largest of the four are the approximate range.
 - If your computer is slower by more than the current factor for timeouts, a solution that just meets the limit times out locally, so a larger factor is suggested. If the factor is more than half again as large as the gap, solutions that are too slow may pass, and a smaller one is suggested.
-- It only makes suggestions and changes no settings. It is not [the machine that judges officially](#how-timeouts-are-decided), and your judge will differ from it. If you know the time on your judge, set your own standard environment instead.
+- It only makes suggestions. It changes no settings and never decides timeouts. If you know the time on your judge, set your own [standard environment](#how-timeouts-are-decided) instead.
 - The result is unreliable when the computer is busy. You are then asked to close other programs and measure again.
 
-The [guide](panel.md#guide) of the panel contains this step as well.
+#### Reference machine
+
+The [guide](panel.md#guide) of the panel contains this step as well, and there you can choose the machine to compare with. The default depends on the [contest series](presets.md#contest-series):
+
+| Option | Data |
+|---|---|
+| The national judge machines of recent and earlier years, and the Luogu judge | Estimates, derived from public processor benchmarks and clock speeds. The panel shows the range, the basis, and the source of the configuration |
+| The IOI judge machine | Configuration only. The actual clock speed is not published, which is not enough for an estimate, so the built-in standard environment is used instead |
+| The built-in standard environment | Measured. The default for ICPC / CCPC, which publish no judge model |
+| Machines you added | Measured, see below |
+
+The estimates do not account for memory and system differences and only serve suggestions.
+
+#### Measuring on another machine
+
+If someone has access to a machine, ask them to run this once and send you the line it prints:
+
+```bash
+npx @muyangplus/algohone speed --share
+```
+
+- It needs Python and g++ and takes a few seconds. The line contains only the times and the processor model, and nothing is sent over the network.
+- If you can only submit code to a judge, run `<skill-dir>/generator/speed_check.cpp` in its online editor, without input. It takes about two seconds and prints the same kind of line.
+- In the step Speed of your computer (这台电脑的速度) of the guide, click Add a measured result (添加实测结果), enter a name, and paste the line. You can then choose it as the reference machine.
 
 ### Answer bound
 

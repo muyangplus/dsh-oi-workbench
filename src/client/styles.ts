@@ -1801,6 +1801,44 @@ export const STYLES = `
 .aho-guide-checks .aho-hint {
   overflow-wrap: anywhere;
 }
+.aho-guide-series {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.aho-guide-series > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--aho-track);
+  border-radius: 11px;
+  cursor: pointer;
+}
+.aho-guide-series > .is-chosen {
+  border-color: var(--aho-brand-fill);
+  background: var(--aho-subtle);
+}
+.aho-guide-series .aho-hint {
+  grid-column: 2;
+}
+.aho-guide-changes {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+.aho-guide-changes > div {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr);
+}
+.aho-guide-changes dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.aho-guide-machine {
+  flex-wrap: nowrap;
+}
 .aho-guide-tip {
   display: flex;
   flex-direction: column;

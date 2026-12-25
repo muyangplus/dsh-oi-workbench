@@ -140,7 +140,7 @@ export async function runMcpServer(options: McpOptions): Promise<void> {
 
   server.registerTool('algohone_preset', {
     description: '查看模板预设：计分与读写的默认值、各模板文件的位置、出题要求全文、难度等级，以及可以使用的知识点与难度。锁定知识点之前调用。为某场比赛出题时传入该比赛的 preset；不传则为正在使用的预设。只决定新内容，已有题目不按它改写。',
-    inputSchema: { preset: z.string().min(1).optional().describe('预设 id，例如 noi、xcpc') },
+    inputSchema: { preset: z.string().min(1).optional().describe('预设 id，例如 noi、xcpc、ioi') },
     annotations: { readOnlyHint: true },
   }, ({ preset: id }) => guard(async () => {
     const workbench = await service()
