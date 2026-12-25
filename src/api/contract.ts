@@ -990,8 +990,12 @@ export interface GitProblem {
   readonly changed: number
   /** The first of those files. */
   readonly files: readonly GitChange[]
-  /** `saved`: test data is part of the versions; `unsaved`: it exists but is left out. */
+  /** `saved`: all test data is part of the versions; `unsaved`: some of it is left out. */
   readonly data: 'saved' | 'unsaved' | 'none'
+  /** Number of unsaved files in `data/` that `.gitignore` excludes; saving them needs a confirmation. */
+  readonly ignored: number
+  /** The first of those files. */
+  readonly ignoredFiles: readonly string[]
   /** The test data can be regenerated. */
   readonly generator: boolean
 }
@@ -1044,6 +1048,10 @@ export interface GitPushPlan {
   readonly visibility: GitVisibility
   readonly versions: number
   readonly files: number
+  /** Number of those files that `.gitignore` excludes, probably committed by mistake. */
+  readonly ignored: number
+  /** The first of them, relative to the repository. */
+  readonly ignoredFiles: readonly string[]
 }
 
 /** Result of one spawned Python tool run. */
@@ -1306,8 +1314,10 @@ export type WorkbenchAction =
     /** Several problems in one version; not together with `dir`. */
     readonly dirs?: readonly string[]
     readonly message?: string
-    /** Also save `data/`, which from then on is part of every version; only with `dir`. */
+    /** Also save the test data; only with `dir`. */
     readonly data?: boolean
+    /** {@link GitProblem.ignored} the user confirmed; refused when there are more. */
+    readonly ignored?: number
   }
   /** Bring back an older version of one problem, saving the current content first. */
   | { readonly kind: 'git-restore'; readonly dir: string; readonly version: string }
@@ -1315,6 +1325,8 @@ export type WorkbenchAction =
     readonly kind: 'git-push'
     /** The visibility the user confirmed; without it nothing is pushed and the plan is returned. */
     readonly accept?: GitVisibility
+    /** {@link GitPushPlan.ignored} the user confirmed; refused when there are more. */
+    readonly ignored?: number
   }
   /** Send an instruction to an agent that is already open. */
   | {
