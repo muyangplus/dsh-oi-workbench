@@ -52,10 +52,11 @@ If you already have problems, contests, or judge connections, the guide does not
 
 ## Filter problems
 
-Each row of the problem list shows the difficulty and topics of a problem. Topics that do not fit are shown as a number such as `+2`. Hover over it to see their names.
+Each row of the problem list shows the English name, Chinese title, difficulty, and topics of a problem. The title comes from `title` in `spec.json`. Topics that do not fit are shown as a number such as `+2`. Hover over it to see their names.
 
-- The search box accepts problem names, topics, aliases, groups, and difficulty levels. Separate several words with spaces, and a problem must match all of them.
+- The search box accepts English names, Chinese titles, topics, aliases, groups, and difficulty levels. Separate several words with spaces, and a problem must match all of them.
 - Click Filter (筛选) to show difficulty levels and topic groups, each with its number of problems. After you choose a group, you can choose topics in it.
+- If the open problem does not match, it stays on the right with a notice above it. Click Show all problems (显示全部题目) to clear all conditions.
 - A problem must match both the difficulty and the topics. If you choose several levels, one is enough, and the same goes for topics.
 - Difficulty and topics come from the problem's `spec.json`. Levels and colors are set in [Topics and difficulty](presets.md#topics-and-difficulty).
 
@@ -64,6 +65,7 @@ Each row of the problem list shows the difficulty and topics of a problem. Topic
 In the Problems (题目) tab, click New problem (新建题目), fill in the form, and click New problem (新建题目) in the form. This step does not use AI.
 
 - The directory is relative to the workspace root and ends with the English name, for example `graph/last-metro`. Missing parent directories are created, up to four levels. An existing directory is never overwritten.
+  The form warns about repeated names as you type. The same directory cannot be used. A name that a problem in another directory already has is allowed, but the two problems cannot be in the same contest.
 - Search for topics by name, alias, or group, and choose with the arrow keys and Enter. Click a chosen topic to remove it. The list comes from the [template preset](presets.md) in use.
 - The panel creates `spec.json`, a statement template, an editorial template, and a skeleton of the model solution from the template preset in use. A template that has not been edited does not count as done, so the progress still shows it as missing.
 - For special judge and interactive problems, write `checker/checker.cpp` or `checker/interactor.cpp` yourself.

@@ -2168,6 +2168,7 @@ export class WorkbenchService {
     const cases = isRecord(spec) && Array.isArray(spec.cases) ? spec.cases : []
     // Packages take 0 for "not set", and a number written as text as well.
     const difficulty = isRecord(spec) && ['number', 'string'].includes(typeof spec.difficulty) ? Number(spec.difficulty) : 0
+    const title = isRecord(spec) && typeof spec.title === 'string' ? spec.title.trim() : ''
     const untouched = untouchedFiles(dir)
     const written = (path: string): boolean => existsSync(join(dir, path)) && !untouched.has(path)
     return {
@@ -2177,6 +2178,7 @@ export class WorkbenchService {
       hasSpec: true,
       caseCount: cases.length,
       hasData: dataFiles.some((name) => name.endsWith('.in')),
+      ...(title === '' ? {} : { title }),
       ...(difficulty > 0 && difficulty <= MAX_DIFFICULTY ? { difficulty } : {}),
       partial: !passesAsWhole(spec),
       tags: isRecord(spec) && Array.isArray(spec.tags) ? spec.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim() !== '') : [],

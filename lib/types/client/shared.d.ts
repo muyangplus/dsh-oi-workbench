@@ -17,5 +17,7 @@ export declare function splitName(name: string): {
     readonly folder: string;
     readonly title: string;
 };
+/** Title of a problem from `spec.json`, unless it only repeats the English name. */
+export declare function localTitle(problem: ProblemEntry): string | undefined;
 /** Problem count of a contest and how many of them are packaged. */
 export declare function contestStatus(contest: ContestEntry, problems: readonly ProblemEntry[]): string;

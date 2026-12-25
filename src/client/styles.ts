@@ -354,7 +354,7 @@ export const STYLES = `
 /* Rows outside the visible part of a long list are not laid out or painted. */
 .aho-items > li {
   content-visibility: auto;
-  contain-intrinsic-size: auto 84px;
+  contain-intrinsic-size: auto 104px;
 }
 .aho-item {
   appearance: none;
