@@ -73,7 +73,7 @@ import { contestsByProblem, describeGroup, MAX_DIFFICULTY, foldTopic, pickProble
 import { BatchRunner, checkListener, isBatchJobs, readBatchSettings, saveBatchSettings } from './batch.js'
 import { Inbox, TEXT_LIMIT } from './inbox.js'
 import { fillContest, PresetError, PresetStore, replaceDifficulty, replaceStatement, replaceTags } from './presets.js'
-import { isJudgingNumber, readJudging, saveJudging } from './judging.js'
+import { isJudgingNumber, isTimeoutRule, readJudging, saveJudging } from './judging.js'
 import { readGuide, readMachine, saveGuide } from './guide.js'
 import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
 import { compareWith, speedAdvice, speedText } from './speed.js'
@@ -916,12 +916,14 @@ export class WorkbenchService {
     const names = await this.namedDirs(action.dirs)
     const steps = (Object.keys(BATCH_STEPS) as BatchStep[]).filter((step) => Array.isArray(action.steps) && action.steps.includes(step))
     if (steps.length === 0) throw new BadRequestError('请选择要做的检查')
+    if (action.onTimeout !== undefined && !isTimeoutRule(action.onTimeout)) throw new BadRequestError('超时的处理方式无效')
     const script = this.requireScript(join(this.skillsDir, 'generator', 'batch_check.py'))
     const title = `${steps.length === 1 ? BATCH_STEPS[steps[0]!] : '检查'} ${names.size} 道题`
     if (heavyRun !== undefined) throw new BadRequestError(`${heavyRun}，同时运行会影响计时，请等待完成`)
     return this.startBatch({ op: 'check', title, steps }, [...names.keys()], names.size * steps.length, () => this.runAlone(`正在${title}`, async () => {
       const command = await this.runPython(script, [
         ...names.values(), '--steps', steps.join(','), '--root', this.rootDir, '--events', ...(action.rerun === true ? ['--rerun'] : []),
+        ...(action.onTimeout === undefined ? [] : ['--on-timeout', action.onTimeout]),
       ], {
         timeoutMs: BATCH_TIMEOUT_MS,
         stop: this.batch.signal,
@@ -1314,10 +1316,22 @@ export class WorkbenchService {
     const dir = await this.requireProblemDir(action.dir)
     const script = this.requireScript(join(this.skillsDir, 'generator', 'verify_solutions.py'))
     const problem = this.toRootRelative(action.dir)
-    return this.runAlone(`正在验题 ${problem}`, () => this.runVerification(dir, script, problem))
+    const options = action.onTimeout === undefined ? [] : ['--on-timeout', this.timeoutChoice(action.onTimeout)]
+    return this.runAlone(`正在验题 ${problem}`, () => {
+      // Once it is the setting, the solution follows the setting instead of keeping a choice of its own.
+      const { rule, remember } = action.onTimeout ?? {}
+      if (remember === true && isTimeoutRule(rule)) saveJudging(this.homeDir, { onTimeout: rule })
+      return this.runVerification(dir, script, problem, options)
+    })
   }
 
-  private async runVerification(dir: string, script: string, problem: string): Promise<ActionOutcome> {
+  private timeoutChoice(choice: unknown): string {
+    const { source, rule, remember } = isRecord(choice) ? choice : {}
+    if (rule !== 'default' && !isTimeoutRule(rule)) throw new BadRequestError('超时的处理方式无效')
+    return `${requireString(source, 'source')}=${remember === true ? 'default' : rule}`
+  }
+
+  private async runVerification(dir: string, script: string, problem: string, options: readonly string[]): Promise<ActionOutcome> {
     let job: VerifyJob = { problem, status: 'running', step: 0, steps: 0, message: '准备评测' }
     const update = (change: Partial<VerifyJob>): void => {
       job = { ...job, ...change }
@@ -1326,7 +1340,7 @@ export class WorkbenchService {
     update({})
     const reportFile = join(tmpdir(), `aho-verify-${randomUUID()}.json`)
     try {
-      const command = await this.runPython(script, [dir, '--json', reportFile], {
+      const command = await this.runPython(script, [dir, '--json', reportFile, ...options], {
         timeoutMs: VERIFY_TIMEOUT_MS,
         onStdout: stepListener((step, steps, message) => update({ step, steps, message })),
       })
@@ -2081,10 +2095,16 @@ export class WorkbenchService {
 
   /** Change how local judging decides that a solution is too slow. */
   private async saveJudging(action: Extract<WorkbenchAction, { kind: 'judging-save' }>): Promise<ActionOutcome> {
-    const { limitFactor, standardMs } = isRecord(action.settings) ? action.settings as Record<string, unknown> : {}
-    if (limitFactor !== undefined && !isJudgingNumber('limitFactor', limitFactor)) throw new BadRequestError('倍数应在 1 到 10 之间')
+    const { limitFactor, wideFactor, onTimeout, standardMs } = isRecord(action.settings) ? action.settings as Record<string, unknown> : {}
+    if (limitFactor !== undefined && !isJudgingNumber('limitFactor', limitFactor) || wideFactor !== undefined && !isJudgingNumber('wideFactor', wideFactor)) throw new BadRequestError('倍数应在 1 到 10 之间')
+    if (onTimeout !== undefined && !isTimeoutRule(onTimeout)) throw new BadRequestError('超时的处理方式无效')
     if (standardMs !== undefined && standardMs !== null && !isJudgingNumber('standardMs', standardMs)) throw new BadRequestError('标准环境的用时应在 100 到 60000 毫秒之间')
-    const rule = saveJudging(this.homeDir, { ...(limitFactor === undefined ? {} : { limitFactor }), ...(standardMs === undefined ? {} : { standardMs }) })
+    const rule = saveJudging(this.homeDir, {
+      ...(limitFactor === undefined ? {} : { limitFactor }),
+      ...(wideFactor === undefined ? {} : { wideFactor }),
+      ...(onTimeout === undefined ? {} : { onTimeout }),
+      ...(standardMs === undefined ? {} : { standardMs }),
+    })
     return { ok: true, message: rule.standardMs === null ? `已保存，超过时限的 ${rule.limitFactor} 倍算超时` : '已保存，超时按标准环境换算判断', state: await this.state() }
   }
 

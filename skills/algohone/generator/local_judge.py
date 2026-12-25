@@ -69,7 +69,7 @@ if os.name != "nt":
 
 import languages
 import runner
-from benchmark import Machine, relaxation
+from benchmark import Machine, relaxation, widen
 from legacy import home_dir, setting
 from solutions import main_std
 from spec_support import (DEFAULT_MEMORY, case_points, factors_text, find_checker_source, grader_path, limit_errors, parse_memory_mb,
@@ -838,6 +838,18 @@ class Evaluator:
         return sum(points for points, _, _ in rows), rows
 
 
+def timeout_mode(evaluator, source):
+    """这份源码是题目的一份解法时，返回验题时超时后的处理方式；不是时返回 strict。"""
+    from check_state import timeout_choices
+    from solutions import SolutionError, load_solutions
+    name = os.path.relpath(source, evaluator.pdir).replace(os.sep, "/")
+    try:
+        solution = next((one for one in load_solutions(evaluator.pdir, evaluator.spec) if one.source == name), None)
+    except SolutionError:
+        solution = None
+    return solution.on_timeout(timeout_choices(evaluator.pdir).get(name)) if solution else "strict"
+
+
 def main():
     ap = argparse.ArgumentParser(description="本地 OI 评测器（standard/file IO，spj，三态计分）")
     ap.add_argument("problem_dir")
@@ -863,6 +875,9 @@ def main():
         if evaluator.factor_of(source) != 1:
             print("[options] %s 的时限是 %dms，C++ 的 %g 倍" % (program.language.name, evaluator.time_of(source), evaluator.factor_of(source)))
         relax, reason = relaxation([evaluator.measure()])
+        if timeout_mode(evaluator, source) == "wide":
+            relax = widen(relax)
+            reason = "即时限的 %.3g 倍，按你选择的处理方式放宽" % relax
         limit_ms = evaluator.limits_of(program, relax).time_ms
         print("[speed] 按 %dms 判断是否超时，%s" % (limit_ms, reason))
         verdicts, times, squeezed, too_slow = {}, [], [], False

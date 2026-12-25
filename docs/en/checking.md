@@ -223,6 +223,32 @@ algohone config standard-ms none    # clear it
 - The conversion is an estimate: how much slower one machine is depends on the program. If the time limit is tight, check again on the judge.
 - For interactive problems, only the CPU time of the solution counts, not the time it waits for the interactor. Windows cannot measure this, so elapsed time is used there.
 
+### Unexpected timeouts
+
+A solution whose expected results do not include TLE can still time out, for example the model solution or a wrong solution that should only give wrong answers. Your computer may simply be slow, but a larger factor for everything would let solutions pass that are too slow. You can choose what such a timeout means:
+
+| Setting | Meaning |
+|---|---|
+| `strict` | The same factor as for other solutions, and a timeout does not match the expectation. The default |
+| `wide` | Only these solutions get more time: they time out beyond 3 times the limit. You can change the factor |
+| `accept` | The factor stays the same, and a timeout of a wrong or brute-force solution is only a warning. A timeout of the model solution still does not match |
+
+- Solutions that are expected to time out, and wrong solutions without `expect`, are not affected. You get a warning when a solution passes only because of the wider limit.
+- After verification, choose 「放宽后重测」 (retest with a wider limit) or 「接受超时」 (accept the timeouts) next to a result in the panel. If the problem has not changed, only the tests that timed out run again. Tick 「以后都这样处理」 (always do this) to make it the default.
+- Batch checking does not ask in between. When it is done, you can choose for all these problems together.
+- A choice for one solution is kept in `.aho/timeouts.json` of the problem, applies to this computer only, and can be cleared.
+
+Change the default below the button of 「一键验题」 (verify) in the panel, or with commands:
+
+```bash
+algohone config on-timeout wide     # strict, wide, or accept
+algohone config wide-factor 2.5     # wide allows 2.5 times the limit
+python <skill-dir>/generator/verify_solutions.py apple --on-timeout wrong_int.cpp=wide      # for one solution only; default clears it
+algohone batch --steps verify --failed --on-timeout wide                               # for all solutions that timed out unexpectedly last time
+```
+
+With a standard environment, `wide` extends the converted limit by the ratio of the two factors.
+
 ### Comparing the speed of your computer
 
 AlgoHone contains the measurements of a standard environment, an ordinary cloud server. This command runs the same measurement on your computer and takes a few seconds:

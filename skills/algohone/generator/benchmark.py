@@ -15,6 +15,7 @@ benchmark.py —— 决定本机评测时按多少毫秒判断超时，并衡量
         换算用时 = 本机用时 × 标准环境跑一轮的用时 / 本机此刻跑一轮的用时
 标准环境是正式评测的机器：把 benchmark.cpp 当作普通程序提交到 OJ（没有输入，时限设为 10 秒），
 把 OJ 显示的毫秒数填给 --set-reference。换算只是估计，不同的程序快慢之比不同，时限很紧时以 OJ 为准。
+没有标准环境时，不该超时的解法超时后怎么办可以选择，见 solutions.py 的 ON_TIMEOUT；放宽时用另一个倍数，缺省 3。
 benchmark.cpp 的计算量变化后，以前填写的用时失效，按没有标准环境处理，并提示重新填写。
 设置保存在 ~/.algohone/benchmark.json，面板与 algohone config 也可以修改。
 
@@ -45,6 +46,8 @@ FULL_ROUNDS, WARM_UP, SAMPLES = 10, 1, 1
 VERSION = 2
 # 没有标准环境时，超过时限的这么多倍算超时，以及允许设置的范围。
 LIMIT_FACTOR, FACTOR_RANGE, STANDARD_RANGE = 1.2, (1, 10), (100, 60000)
+# 不该超时的解法超时后怎么办，以及放宽时用的倍数。
+ON_TIMEOUT, WIDE_FACTOR = ("strict", "wide", "accept"), 3
 # 不知道本机平时的速度时，用一台较慢的云服务器跑一轮的毫秒数估计正忙时慢了多少，只决定要不要复测。
 ORDINARY_MS = 190.0
 # 超过这些倍数就认为机器正忙。
@@ -96,17 +99,37 @@ def limit_factor():
     return value if value and FACTOR_RANGE[0] <= value <= FACTOR_RANGE[1] else LIMIT_FACTOR
 
 
+def on_timeout():
+    """不该超时的解法超时后的处理方式，ON_TIMEOUT 之一。"""
+    value = _read(settings_path()).get("onTimeout")
+    return value if value in ON_TIMEOUT else ON_TIMEOUT[0]
+
+
+def wide_factor():
+    """放宽时，超过时限的多少倍算超时。"""
+    value = _positive(_read(settings_path()).get("wideFactor"))
+    return value if value and FACTOR_RANGE[0] <= value <= FACTOR_RANGE[1] else WIDE_FACTOR
+
+
+def widen(relax):
+    """relax 是平常的界限，时限的几倍；返回放宽后的。按标准环境换算时，按同样的比例放宽。"""
+    if reference_ms():
+        relax *= wide_factor() / limit_factor()
+    return max(relax, wide_factor())
+
+
 def rules():
-    """判断超时的设置。改动后以前的验题结果不再沿用。"""
+    """判断超时的设置。改动后以前的验题结果不再沿用。超时后的处理方式记在每份解法的结果中，不在这里。"""
     return [limit_factor(), reference_ms()]
 
 
 def rule_text():
+    extra = {"strict": "", "wide": "；不该超时的解法放宽到 %g 倍" % wide_factor(), "accept": "；不该超时的错解与暴力超时只提醒"}[on_timeout()]
     if reference_ms():
-        return "超时按标准环境换算判断"
+        return "超时按标准环境换算判断" + extra
     if reference_outdated():
-        return "超过时限的 %g 倍算超时，基准程序已更换，以前填写的标准环境用时不能使用，请重新提交 benchmark.cpp 并填写" % limit_factor()
-    return "超过时限的 %g 倍算超时，没有设置标准环境，本机比正式评测的机器慢时结果可能偏严" % limit_factor()
+        return "超过时限的 %g 倍算超时基准程序已更换，以前填写的标准环境用时不能使用，请重新提交 benchmark.cpp 并填写" % limit_factor() + extra
+    return "超过时限的 %g 倍算超时，没有设置标准环境，本机比正式评测的机器慢时结果可能偏严" % limit_factor() + extra
 
 
 def relaxation(samples):

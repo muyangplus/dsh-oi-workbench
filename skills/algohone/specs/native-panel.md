@@ -74,7 +74,7 @@
 | `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本 |
 | `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
 | `retest` | 对象 | 超时后的重测设置：`enabled`、`times` |
-| `judging` | 对象 | 判断超时的设置：`limitFactor`，`standardMs`（没有标准环境时为 `null`），`standardOutdated`（以前填写的用时来自旧版基准程序，需要重新填写时为 `true`） |
+| `judging` | 对象 | 判断超时的设置：`limitFactor`，`onTimeout`（不该超时的解法超时后怎么办，`strict`、`wide` 或 `accept`），`wideFactor`（`wide` 时放宽到的倍数），`standardMs`（没有标准环境时为 `null`），`standardOutdated`（以前填写的用时来自旧版基准程序，需要重新填写时为 `true`） |
 
 ### 3.2 GET /algohone/api/problems
 
@@ -122,7 +122,7 @@
 | `check` | `dir` | 检查完整性、题面与配置及数据的一致性、检查结果是否过期，以及根目录中有没有英文名相同的题目 | `python tools/check_problem.py <dir> --root <根目录>` |
 | `build` | `dir`、`target`：`both`（Hydro 与 HOJ）或单个 OJ | 打题目包 | `python generator/build_package.py` / `build_hoj_package.py` / `build_oj_package.py --target <OJ>` |
 | `judge` | `dir`、`source`、`timeLimitMs`（省略时用 `spec.json` 的 `time`） | 本地逐点评测 | `python generator/local_judge.py <dir> --source <source> --time <ms>` |
-| `verify` | `dir` | 运行全部解法，核对预期结果与得分上限，为得分过高的错解寻找反例，同一时间只进行一次，进度用 §3.5 查询 | `python generator/verify_solutions.py <dir>` |
+| `verify` | `dir`、`onTimeout`（可省略：`source`、`rule`、`remember`，为一份解法选择意外超时的处理方式，`rule` 为 `default` 时清除，`remember` 为真时改为默认） | 运行全部解法，核对预期结果与得分上限，为得分过高的错解寻找反例，同一时间只进行一次，进度用 §3.5 查询 | `python generator/verify_solutions.py <dir>` |
 | `validate` | `dir` | 用题目的 `validator.cpp` 校验全部输入；没有校验程序时只提示 | `python generator/validate_data.py <dir>` |
 | `stress` | `dir`、`source`（省略时为标程）、`rounds`（省略时为 10000） | 随机小数据对拍，反例保存到 `stress/`；被测程序不是标程时，找到反例也算成功 | `python generator/stress_test.py <dir> [--source <source>] [--rounds <n>]` |
 | `generate` | `dir`、`answersOnly`（缺省为假） | 用生成器重造全部输入并用标程生成答案；有变化的旧文件备份到 `data-backup/`，失败时不改动 `data/` | `python generator/make_data.py <dir> [--answers]` |
@@ -176,7 +176,7 @@
 | `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `algohone config` |
 | `problems-edit` | `dirs`、`difficulty`、`add`、`remove`、`dryRun` | 修改多道题的难度与知识点，改动前后的内容在 `edits`。`dryRun` 缺省为真 | 写入 `spec.json` |
 | `blind-export` | `dirs` | 导出多道题的盲审题面 | `algohone blind export` |
-| `batch-check` | `dirs`、`steps`、`rerun` | 批量检查，`steps` 含 `data` 时重造数据。在后台进行，用 §3.12 查询，下同 | `python generator/batch_check.py <dir>...` |
+| `batch-check` | `dirs`、`steps`、`rerun`、`onTimeout` | 批量检查，`onTimeout` 为上次意外超时的解法一起选择处理方式，`steps` 含 `data` 时重造数据。在后台进行，用 §3.12 查询，下同 | `python generator/batch_check.py <dir>...` |
 | `batch-build` | `dirs`、`target` | 批量打包 | 逐题同 `build` |
 | `batch-publish-plan` | `dirs`、`profileId` | 逐题核对，列出要新建与更新的题目，不改动 OJ | 逐题同 `publish` 预演与 `oj-compare` |
 | `batch-publish` | `profileId`、`items`（每项 `dir`、`pid`、`expect`） | 按核对过的名单发布，带 `expect` 的更新线上题目 | 逐题同 `publish` 与 `oj-update` |
@@ -185,7 +185,7 @@
 | `batch-view` | `view`：`bar` 或 `page` | 批量操作显示在底部还是右侧，默认 `bar` | 无 |
 | `batch-jobs` | `jobs`：1 到 256，`null` 表示处理器核数 | 批量检查最多同时处理几道题 | `algohone config batch-jobs` |
 | `retest-save` | `settings`：`enabled`、`times`（1 到 100）中的若干项 | 超时后是否自动重测，适用于这台电脑上的全部题目 | `algohone config retest` |
-| `judging-save` | `settings`：`limitFactor`（1 到 10）、`standardMs`（100 到 60000，`null` 表示清除）中的若干项 | 怎样判断超时，适用于这台电脑上的全部题目 | `algohone config limit-factor`、`standard-ms` |
+| `judging-save` | `settings`：`limitFactor`（1 到 10）、`onTimeout`、`wideFactor`（1 到 10）、`standardMs`（100 到 60000，`null` 表示清除）中的若干项 | 怎样判断超时，适用于这台电脑上的全部题目 | `algohone config limit-factor`、`on-timeout`、`wide-factor`、`standard-ms` |
 | `speed-check` | 无 | 比对这台电脑与内置标准环境的速度，返回 `speed`：`ratio`（慢几倍）、`low`、`high`、`parts` 与 `busy`；结果保存在数据目录的 `guide.json` | `algohone speed` |
 | `guide-done` | 无 | 记下引导已经走完或跳过，之后打开面板时不自动显示 | 无 |
 

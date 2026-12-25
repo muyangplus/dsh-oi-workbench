@@ -185,6 +185,19 @@ def state_folder(pdir):
     return ignored_folder(state_path(pdir))
 
 
+TIMEOUTS = "timeouts"
+
+
+def timeout_choices(pdir):
+    """用户为各份解法选择的超时处理方式，{源码: 方式}，见 solutions.Solution.on_timeout。只对这台电脑有效。"""
+    try:
+        with open(state_path(pdir, TIMEOUTS + ".json"), encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {source: mode for source, mode in saved.items() if isinstance(mode, str)} if isinstance(saved, dict) else {}
+
+
 def write_record(pdir, name, record):
     """写入 .aho/<name>.json。先写临时文件再改名，中断时保留原来的记录。"""
     path = os.path.join(state_folder(pdir), name + ".json")
