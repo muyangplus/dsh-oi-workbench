@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-benchmark.py —— 决定本机评测时按多少毫秒判断超时，并衡量本机快慢。
+benchmark.py —— 决定本机评测时怎样判断超时，并衡量本机快慢。
 
 用法:
     python generator/benchmark.py                        # 显示现在的判断方式，并测一次本机速度，约一秒
-    python generator/benchmark.py --limit-factor 1.5     # 没有标准环境时，按时限的 1.5 倍判断
+    python generator/benchmark.py --limit-factor 1.5     # 用到时限的 1.5 倍才强制结束
     python generator/benchmark.py --set-reference 1450   # 设置标准环境：benchmark.cpp 在你的 OJ 上用了 1450ms
     python generator/benchmark.py --reset                # 清除标准环境
 
-超时的判断方式有两种：
-    没有标准环境（缺省）：超过时限的 1.2 倍算超时，倍数可以修改。不按本机快慢换算，用时都是本机实测。
-    设置了标准环境：把本机用时换算成标准环境上的用时，换算后超过时限算超时。本机比标准环境快时不收紧。
+判断超时的规则：
+    用时超过时限就算超时；
+    在时限的 1.2 倍以内跑完的可以重测，有一次没有超过时限就算通过；
+    到 1.2 倍还没有跑完就强制结束，判为超时，不重测。倍数可以修改，只决定强制结束的时间与重测的范围，不放宽时限。
+用时怎样算有两种：
+    没有标准环境（缺省）：用本机实测的用时，不按本机快慢换算。
+    设置了标准环境：把本机用时换算成标准环境上的用时，再按同样的规则判断。本机比标准环境快时不收紧。
         换算用时 = 本机用时 × 标准环境跑一轮的用时 / 本机此刻跑一轮的用时
 标准环境是正式评测的机器：把 benchmark.cpp 当作普通程序提交到 OJ（没有输入，时限设为 10 秒），
 把 OJ 显示的毫秒数填给 --set-reference。换算只是估计，不同的程序快慢之比不同，时限很紧时以 OJ 为准。
-没有标准环境时，不该超时的解法超时后怎么办可以选择，见 solutions.py 的 ON_TIMEOUT；放宽时用另一个倍数，缺省 3。
+不该超时的解法超时后怎么办可以选择，见 solutions.py 的 Solution.on_timeout；选择放宽时，时限按 3 倍计算，倍数可以修改。
 benchmark.cpp 的计算量变化后，以前填写的用时失效，按没有标准环境处理，并提示重新填写。
 设置保存在 ~/.algohone/benchmark.json，面板与 algohone config 也可以修改。
 
@@ -44,7 +48,7 @@ SOURCE = os.path.join(HERE, "benchmark.cpp")
 FULL_ROUNDS, WARM_UP, SAMPLES = 10, 1, 1
 # benchmark.cpp 计算量的版本，与 src/api/judging.ts 相同。标准环境的用时是用别的版本测的，就不能与本机的用时比较。
 VERSION = 2
-# 没有标准环境时，超过时限的这么多倍算超时，以及允许设置的范围。
+# 用到时限的这么多倍就强制结束，以及允许设置的范围。
 LIMIT_FACTOR, FACTOR_RANGE, STANDARD_RANGE = 1.2, (1, 10), (100, 60000)
 # 不该超时的解法超时后怎么办，以及放宽时用的倍数。
 ON_TIMEOUT, WIDE_FACTOR = ("strict", "wide", "accept"), 3
@@ -94,7 +98,7 @@ def reference_outdated():
 
 
 def limit_factor():
-    """没有标准环境时，超过时限的多少倍算超时。"""
+    """用到时限的多少倍就强制结束。超过时限、但在这之内跑完的可以重测。"""
     value = _positive(_read(settings_path()).get("limitFactor"))
     return value if value and FACTOR_RANGE[0] <= value <= FACTOR_RANGE[1] else LIMIT_FACTOR
 
@@ -106,16 +110,14 @@ def on_timeout():
 
 
 def wide_factor():
-    """放宽时，超过时限的多少倍算超时。"""
+    """选择放宽时，时限按多少倍计算。"""
     value = _positive(_read(settings_path()).get("wideFactor"))
     return value if value and FACTOR_RANGE[0] <= value <= FACTOR_RANGE[1] else WIDE_FACTOR
 
 
 def widen(relax):
-    """relax 是平常的界限，时限的几倍；返回放宽后的。按标准环境换算时，按同样的比例放宽。"""
-    if reference_ms():
-        relax *= wide_factor() / limit_factor()
-    return max(relax, wide_factor())
+    """relax 是平常时限放宽几倍，按标准环境换算时大于 1；返回选择放宽后的倍数。"""
+    return relax * wide_factor()
 
 
 def rules():
@@ -124,21 +126,22 @@ def rules():
 
 
 def rule_text():
-    extra = {"strict": "", "wide": "；不该超时的解法放宽到 %g 倍" % wide_factor(), "accept": "；不该超时的错解与暴力超时只提醒"}[on_timeout()]
+    extra = {"strict": "", "wide": "；不该超时的解法，时限放宽到 %g 倍" % wide_factor(), "accept": "；不该超时的错解与暴力超时只提醒"}[on_timeout()]
+    stop = "，到 %g 倍强制结束" % limit_factor()
     if reference_ms():
-        return "超时按标准环境换算判断" + extra
+        return "用时按标准环境换算后超过时限算超时" + stop + extra
     if reference_outdated():
-        return "超过时限的 %g 倍算超时基准程序已更换，以前填写的标准环境用时不能使用，请重新提交 benchmark.cpp 并填写" % limit_factor() + extra
-    return "超过时限的 %g 倍算超时，没有设置标准环境，本机比正式评测的机器慢时结果可能偏严" % limit_factor() + extra
+        return "超过时限算超时" + stop + "。基准程序已更换，以前填写的标准环境用时不能使用，请重新提交 benchmark.cpp 并填写" + extra
+    return "超过时限算超时" + stop + "。没有设置标准环境，本机比正式评测的机器慢时结果可能偏严" + extra
 
 
 def relaxation(samples):
     """评测时时限放宽几倍，samples 是测到的本机速度，可以含 None。返回 (倍数, 判断方式的说明)。"""
     samples = [sample for sample in samples if sample]
     if not reference_ms() or setting("AHO_IGNORE_BUSY") == "1":
-        return limit_factor(), "即时限的 %g 倍，没有按标准环境换算" % limit_factor()
+        return 1.0, "没有按标准环境换算"
     if not samples:
-        return limit_factor(), "即时限的 %g 倍，没有测到本机速度，不能按标准环境换算" % limit_factor()
+        return 1.0, "没有测到本机速度，不能按标准环境换算"
     return sum(sample.relax for sample in samples) / len(samples), "已按标准环境换算"
 
 
@@ -277,7 +280,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--set-reference", type=float, metavar="毫秒", help="benchmark.cpp 在你的 OJ 上的用时")
     group.add_argument("--reset", action="store_true", help="清除标准环境")
-    group.add_argument("--limit-factor", type=float, metavar="倍数", help="没有标准环境时，超过时限的多少倍算超时，缺省 1.2")
+    group.add_argument("--limit-factor", type=float, metavar="倍数", help="用到时限的多少倍就强制结束，缺省 1.2；在这之内跑完的可以重测")
     args = parser.parse_args()
     if args.reset:
         _write(settings_path(), {**_read(settings_path()), "referenceMs": None})

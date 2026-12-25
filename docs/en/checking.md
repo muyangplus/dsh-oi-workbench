@@ -174,12 +174,12 @@ This requires a small-data generator, `generator/gen_small.py`. A solution that 
 ### Stopping early
 
 Once a wrong solution has exceeded the time limit and the remaining tests cannot make its score too high, the remaining tests are skipped and the score is shown as "不超过 N 分" (at most N points).
-A test that times out is stopped at the [limit for timeouts](#how-timeouts-are-decided), without measuring its actual time.
+A test that times out is [stopped](#how-timeouts-are-decided) at 1.2 times the limit, without measuring its actual time.
 To run everything and measure actual times, pass `--full` to `verify_solutions.py`. You then also get a reminder if a wrong solution is less than 30% over that limit.
 
 ### Retesting after a timeout
 
-Times vary, and the same code is sometimes just over the limit. A test that times out is run again, up to 10 times. Every run uses the same [limit for timeouts](#how-timeouts-are-decided) and is stopped there, and the first run within it counts.
+Times vary, and the same code is sometimes just over the limit. A test that finishes after the limit but within 1.2 times the limit is run again, up to 10 times, and the first run within the limit counts. Tests that were [stopped](#how-timeouts-are-decided) are not run again.
 If one test times out every time, the solution is really too slow, and the others are not run again.
 
 - The result shows how many times a test was run again, and a reminder lists the tests that only just passed. It means the time limit is tight and the judge may report a timeout, so relax the limit or use smaller data.
@@ -206,16 +206,24 @@ If the computer is slower but steady, for example to save power or because it is
 
 ### How timeouts are decided
 
-The time limit is meant for the machine that judges officially, and your computer may be slower. Verification, batch checking, and local judging use one of two rules, and the result says which:
+The rules are the same as on most judges, and apply to verification, batch checking, and local judging:
 
-- **Without a standard environment**, the default: a test is stopped and times out when its local time exceeds 1.2 times the limit. You can change the factor. It does not depend on the speed of your computer, so results may be too strict on a slow one.
-- **With a standard environment**: local times are converted to times on that machine, and a test times out when the converted time exceeds the limit. The factor is not used. On a faster computer the limit is not tightened.
+- A test times out when it takes longer than the time limit.
+- A test that finishes after the limit but within 1.2 times the limit can be [run again](#retesting-after-a-timeout), and passes if one run stays within the limit.
+- A test that is still running at 1.2 times the limit is stopped. It times out and is not run again.
+
+You can change the factor. It only decides when a program is stopped and which tests are run again, and never extends the time limit.
+
+The time limit is meant for the machine that judges officially, and your computer may be slower. Times are counted in one of two ways, and the result says which:
+
+- **Without a standard environment**, the default: the time measured on your computer counts, so results may be too strict on a slow one.
+- **With a standard environment**: local times are converted to times on that machine, and then the rules above apply. On a faster computer the limit is not tightened.
 
 The standard environment is the machine that judges officially. Submit `<skill-dir>/generator/benchmark.cpp` to your judge, in a problem with no input and a 10-second limit, and enter the number of milliseconds it shows. When the benchmark program changes, a time you entered before is no longer used, and the panel and the results ask you to enter it again.
 You can view, change, and clear it below the button of 「一键验题」 (verify) in the panel, or with commands:
 
 ```bash
-algohone config limit-factor 1.5    # without a standard environment, time out beyond 1.5 times the limit
+algohone config limit-factor 1.5    # stop at 1.5 times the limit; tests that finish before that can be run again
 algohone config standard-ms 1450    # set the standard environment
 algohone config standard-ms none    # clear it
 ```
@@ -225,13 +233,13 @@ algohone config standard-ms none    # clear it
 
 ### Unexpected timeouts
 
-A solution whose expected results do not include TLE can still time out, for example the model solution or a wrong solution that should only give wrong answers. Your computer may simply be slow, but a larger factor for everything would let solutions pass that are too slow. You can choose what such a timeout means:
+A solution whose expected results do not include TLE can still time out, for example the model solution or a wrong solution that should only give wrong answers. Your computer may simply be slow, but a longer limit for everything would let solutions pass that are too slow. You can choose what such a timeout means:
 
 | Setting | Meaning |
 |---|---|
-| `strict` | The same factor as for other solutions, and a timeout does not match the expectation. The default |
-| `wide` | Only these solutions get more time: they time out beyond 3 times the limit. You can change the factor |
-| `accept` | The factor stays the same, and a timeout of a wrong or brute-force solution is only a warning. A timeout of the model solution still does not match |
+| `strict` | The same limit as for other solutions, and a timeout does not match the expectation. The default |
+| `wide` | Only these solutions get 3 times the limit. You can change the factor |
+| `accept` | The limit stays the same, and a timeout of a wrong or brute-force solution is only a warning. A timeout of the model solution still does not match |
 
 - Solutions that are expected to time out, and wrong solutions without `expect`, are not affected. You get a warning when a solution passes only because of the wider limit.
 - After verification, choose 「放宽后重测」 (retest with a wider limit) or 「接受超时」 (accept the timeouts) next to a result in the panel. If the problem has not changed, only the tests that timed out run again. Tick 「以后都这样处理」 (always do this) to make it the default.
@@ -247,7 +255,7 @@ python <skill-dir>/generator/verify_solutions.py apple --on-timeout wrong_int.cp
 algohone batch --steps verify --failed --on-timeout wide                               # for all solutions that timed out unexpectedly last time
 ```
 
-With a standard environment, `wide` extends the converted limit by the ratio of the two factors.
+With a standard environment, `wide` extends the converted limit by the same factor.
 
 ### Comparing the speed of your computer
 
