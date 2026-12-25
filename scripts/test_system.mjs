@@ -560,7 +560,7 @@ test('盲审：导出的内容不含结论，报告要对应最近一次导出�
   assert.doesNotMatch(plan.text, /网络流|## 难度评估/)
   const folder = /题面目录：(.+)/.exec(plan.text)[1]
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  assert.deepEqual(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).sort(), ['1.in', 'README.md', 'big.zip', 'pic.png', 'problem.md'])
+  assert.deepEqual(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).sort(), ['1.in', 'README.md', 'attachment-2.zip', 'image-1.png', 'problem.md'])
   const [statement, guide] = ['problem.md', 'README.md'].map((name) => readFileSync(join(folder, name), 'utf8'))
   assert.doesNotMatch(statement, /秘密提示/)
   assert.match(statement, /样例内容/, '代码块中的内容原样保留')
@@ -1624,6 +1624,52 @@ test('检查：题库中英文名相同的题目只提醒，不区分大小写�
   const alone = (...args) => names(python('../tools/check_problem.py', args, env).out)
   assert.deepEqual(alone(join(home, 'new/apple')), [], '没有说明题库时只查同级目录')
   assert.deepEqual(alone(join(home, 'new/apple'), '--root', home), [['apple', 'old/Apple']])
+})
+
+test('盲审：附件、压缩包、读写文件名与题面都不露出英文题名', (t) => {
+  const { home, env, run } = sandbox(t)
+  const pack = (name, spec, statement, files = {}) => {
+    const dir = join(home, 'lib', name)
+    put(join(dir, 'spec.json'), JSON.stringify({ title: '题', ...spec }))
+    put(join(dir, 'problem.md'), statement)
+    for (const [file, text] of Object.entries(files)) put(join(dir, file), text)
+    return dir
+  }
+  const dir = pack('p01-segment-tree', { io: { type: 'file', input: 'segtree.in', output: 'segtree.out' } }, [
+    '# 维护序列（Segment Tree）', '从文件 segtree.in 读取，输出到 segtree.out。维护 segment_tree 时 $segtree_i$ 不变。',
+    '下载 [segtree_samples.zip](file://segtree_samples.zip)，![segtree 示意](file://segtree-fig.png)，再看一次 ![](file://segtree-fig.png)。',
+    '见选手目录下的 seg/3.in 与 seg/3.out。', '```text', 'segtree 1', '```', ''].join('\n\n'),
+  { 'additional_file/segtree-fig.png': 'x', 'sample/segtree1.in': '1' })
+  const zip = (code, ...args) => {
+    const result = spawnSync('python3', ['-c', `import sys, zipfile\n${code}`, ...args], { encoding: 'utf8', env })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  zip("z = zipfile.ZipFile(sys.argv[1], 'w'); z.writestr('segtree/3.in', 'abc'); z.writestr('segtree/', ''); z.close()", join(dir, 'additional_file/segtree_samples.zip'))
+  // 恰好也是普通单词的题名：公式与正文不动，只换文件名，并提醒出题人。
+  pack('max', {}, '# 最大\n\n求 $\\max a_i$，记为 max。见 a/b，见选手目录下的 max/3.in。\n')
+  pack('broken', {}, '# 坏包\n\n[样例](file://broken.zip)\n', { 'additional_file/broken.zip': '不是压缩包' })
+
+  const folder = join(home, 'packs')
+  const { code, out } = run('blind', 'export', join(home, 'lib'), '--out', folder)
+  assert.equal(code, 0, out)
+  assert.match(out, /broken：压缩包 broken\.zip 不能改名/)
+  assert.match(out, /max：题面正文中还有英文题名 max/)
+  assert.doesNotMatch(out, /segment-tree：题面正文/)
+  const place = (name) => join(folder, new RegExp(`(\\d+/\\d+) +\\| ${name}`).exec(out)[1])
+  const read = (name) => readFileSync(join(place(name), 'problem.md'), 'utf8')
+
+  const text = read('p01-segment-tree')
+  assert.match(text, /^# 维护序列（problem）\n\n从文件 problem\.in 读取，输出到 problem\.out。维护 problem 时 \$segtree_i\$ 不变。/)
+  assert.match(text, /\[attachment-1\.zip\]\(files\/attachment-1\.zip\)，!\[problem 示意\]\(files\/image-2\.png\)，再看一次 !\[\]\(files\/image-2\.png\)/)
+  assert.match(text, /目录下的 problem\/3\.in 与 problem\/3\.out/)
+  assert.match(text, /```text\n\nsegtree 1/, '样例数据不改')
+  const root = place('p01-segment-tree')
+  const names = readdirSync(root, { recursive: true }).map(String)
+  assert.ok(names.every((name) => !/seg/i.test(name)), names.join())
+  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /文件 problem\.in 与 problem\.out/)
+  assert.equal(zip("z = zipfile.ZipFile(sys.argv[1]); print(z.namelist(), z.read('problem/3.in'))", join(root, 'files/attachment-1.zip')).trim(), "['problem/3.in', 'problem/'] b'abc'")
+  assert.equal(read('max'), '# 最大\n\n求 $\\max a_i$，记为 max。见 a/b，见选手目录下的 problem/3.in。\n')
 })
 
 test('批量盲审：分组导出不泄露题目，陆续收回报告并汇总', (t) => {
