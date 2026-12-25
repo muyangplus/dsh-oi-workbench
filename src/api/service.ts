@@ -35,6 +35,8 @@ import type {
   PickGroup,
   ProblemBadges,
   ProblemEntry,
+  ProblemFiles,
+  ProblemFileText,
   ProblemStatement,
   StatementPartKey,
   PublishJob,
@@ -68,6 +70,7 @@ import { isRetestNumber, readRetest, saveRetest } from './retest.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
+import { listProblemFiles, readProblemFile } from './files.js'
 import { renderStatement } from './statement.js'
 
 /** Package root, resolved from `lib/api/service.js`. */
@@ -459,6 +462,31 @@ export class WorkbenchService {
     } finally {
       await unlink(output).catch(() => undefined)
     }
+  }
+
+  /**
+   * Files of one problem, for the panel.
+   * @param dir - problem directory, absolute or relative to the root.
+   */
+  async files(dir: unknown): Promise<ProblemFiles> {
+    const path = await this.requireProblemDir(dir)
+    return listProblemFiles(path, await readJsonFile(join(path, 'spec.json')))
+  }
+
+  /**
+   * Content of one file of a problem; long files are cut.
+   * @param dir - problem directory, absolute or relative to the root.
+   * @param name - path relative to the problem directory.
+   * @throws {BadRequestError} when it is not a file inside the problem directory.
+   */
+  async fileText(dir: unknown, name: unknown): Promise<ProblemFileText> {
+    const path = await this.requireProblemDir(dir)
+    const file = await realpath(resolve(path, requireString(name, 'path'))).catch(() => undefined)
+    if (file === undefined) throw new BadRequestError(`文件不存在：${String(name)}`)
+    if (!isInside(path, file) || !(await stat(file)).isFile()) throw new BadRequestError(`不是题目目录中的文件：${String(name)}`)
+    const content = await readProblemFile(file)
+    if (content.text === null || content.truncated || extname(file).toLowerCase() !== '.md') return content
+    return { ...content, html: (await renderStatement(content.text, path)).html }
   }
 
   /** Choose what the statement of a problem shows. */

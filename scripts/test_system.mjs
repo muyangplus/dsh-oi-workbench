@@ -280,6 +280,39 @@ test('题面包含的部分：预设决定新题，单题可以单独选择，�
   for (const value of [{ hide: ['输入格式'], misleading: false }, { hide: ['explanation'], misleading: true }, { hide: [] }]) await assert.rejects(act('parts', value), /题面|样例解释/)
 })
 
+test('题目文件：按用途列出，只读取题目目录中的文本，大文件只给开头', posix, async (t) => {
+  const { home } = sandbox(t)
+  const root = join(home, 'bank')
+  bankProblem(home, 'a', { solutions: [{ source: 'greedy.cpp', expect: 'WA' }, { source: 'alt.cpp', expect: 'AC' }] })
+  bankProblem(home, 'b', {})
+  const texts = {
+    'greedy.cpp': 'g', 'alt.cpp': 'a', 'brute.cpp': 'b', 'wrong_int.cpp': 'w', 'validator.cpp': 'v', 'generator/gen.py': 'p', 'solution/solution.md': '# 题解\n\n$x$\n',
+    'sample/1.in': '1', 'data/10.in': '1', 'data/2.in': '1', '.aho/x.json': '{}', '__pycache__/x.pyc': 'x', 'big.txt': '汉'.repeat(30000), 'image.bin': 'a\0b', 'long.md': '字'.repeat(400000),
+  }
+  for (const [name, text] of Object.entries(texts)) put(join(root, 'a', name), text)
+  symlinkSync(join(root, 'b/spec.json'), join(root, 'a/link.json'))
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
+
+  const { files, more } = await service.files('a')
+  assert.equal(more, false)
+  assert.deepEqual(files.map(({ path, note }) => (note === undefined ? path : `${path} ${note}`)), [
+    'problem.md', 'std/std.cpp 标程', 'brute.cpp 暴力', 'alt.cpp 解法', 'greedy.cpp 错解', 'wrong_int.cpp 错解',
+    'sample/1.in', 'data/1.in', 'data/1.out', 'data/2.in', 'data/10.in', 'validator.cpp', 'generator/gen.py',
+    'solution/solution.md 题解', 'spec.json 配置', 'big.txt', 'image.bin', 'long.md',
+  ])
+  assert.deepEqual([...new Set(files.map((file) => file.folder))], [undefined, 'sample', 'data'])
+
+  assert.deepEqual(await service.fileText('a', 'brute.cpp'), { size: 1, text: 'b', truncated: false })
+  assert.match((await service.fileText('a', 'solution/solution.md')).html, /<h1>题解<\/h1>[\s\S]*katex/)
+  const big = await service.fileText('a', 'big.txt')
+  assert.deepEqual([big.size, big.truncated, /^汉+$/.test(big.text)], [90000, true, true], '截断处不出现乱码')
+  const long = await service.fileText('a', 'long.md')
+  assert.deepEqual([long.truncated, long.html], [true, undefined])
+  assert.equal((await service.fileText('a', 'image.bin')).text, null)
+  for (const name of ['link.json', '../b/spec.json', join(root, 'b/spec.json'), 'data', 'none', '']) await assert.rejects(service.fileText('a', name), /不是题目目录中的文件|文件不存在|path/, name)
+})
+
 test('知识点：改名与合并后组卷两种写法都认得，题目标签只改选中的', posix, async (t) => {
   const { home, env } = sandbox(t)
   const root = join(home, 'bank')
@@ -1445,6 +1478,9 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   const statement = (headers) => hit(`/algohone/api/statement?dir=${encodeURIComponent(problem.path)}`, { headers })
   assert.equal((await statement({})).status, 403)
   assert.ok(JSON.parse((await statement({ cookie })).text).value.html.includes('<h1>'))
+  const spec = (headers) => hit(`/algohone/api/file?${new URLSearchParams({ dir: problem.path, path: 'spec.json' })}`, { headers })
+  assert.equal((await spec({})).status, 403)
+  assert.equal(JSON.parse((await spec({ cookie })).text).value.text, readFileSync(join(problem.path, 'spec.json'), 'utf8'))
   const css = await hit('/algohone/api/katex/katex.css', { headers: { cookie } })
   assert.match(css.headers['content-type'], /^text\/css/)
   const font = /url\(([^)]+)\)/.exec(css.text)[1]
