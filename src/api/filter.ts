@@ -1,5 +1,5 @@
 /**
- * Search and filter of the problem list by name, difficulty and knowledge points. Pure and dependency-free.
+ * Search and filter of the problem list by name, title, difficulty and knowledge points. Pure and dependency-free.
  *
  * @module @muyangplus/algohone/api/filter
  */
@@ -57,10 +57,10 @@ export function indexProblems(
   const byName = new Map(known.map((topic) => [topic.name, topic]))
   const groupByName = new Map(groups.map((group) => [group.name, group]))
   return problems.map((problem) => {
-    const { difficulty, tags } = problem.badges
+    const { title = '', difficulty, tags } = problem.badges
     const level = levelOf(difficulty, levels)
     const topics = [...new Set(tags.map(resolve))].map((name): ProblemTopic => ({ name, group: groupByName.get(byName.get(name)?.group ?? '') }))
-    const texts = [problem.name, level, ...tags, ...topics.flatMap(({ name, group }) => [name, group?.name ?? '', ...byName.get(name)?.aliases ?? []])]
+    const texts = [problem.name, title, level, ...tags, ...topics.flatMap(({ name, group }) => [name, group?.name ?? '', ...byName.get(name)?.aliases ?? []])]
     return { problem, level, topics, texts: [...new Set(texts.map(foldTopic))].filter((text) => text !== '') }
   })
 }
@@ -72,6 +72,18 @@ export function matches({ level, topics, texts }: IndexedProblem, query: Problem
   // `背包 DP` is one topic, so the text as a whole may match where its words are apart.
   const whole = foldTopic(query.text)
   return texts.some((text) => text.includes(whole)) || query.text.trim().split(/\s+/).every((word) => texts.some((text) => text.includes(foldTopic(word))))
+}
+
+/**
+ * What already uses the English name of a new problem: the last part of its directory, compared without regard to case.
+ * @param dir - directory of the new problem relative to the root.
+ * @returns the problem in that very directory, and those elsewhere whose name is the same.
+ */
+export function sameName(dir: string, problems: readonly Pick<ProblemEntry, 'name'>[]): { readonly taken: string | undefined; readonly others: readonly string[] } {
+  const wanted = dir.toLowerCase()
+  const last = (name: string): string => name.slice(name.lastIndexOf('/') + 1)
+  const names = last(wanted) === '' ? [] : problems.map(({ name }) => name).filter((name) => last(name.toLowerCase()) === last(wanted))
+  return { taken: names.find((name) => name.toLowerCase() === wanted), others: names.filter((name) => name.toLowerCase() !== wanted) }
 }
 
 /** A topic with the number of problems that have it. */
