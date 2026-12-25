@@ -138,6 +138,11 @@ test('批量停用知识点，记住批量操作的显示位置', async (t) => {
 
   assert.equal((await service.state()).batchView, 'bar')
   assert.equal((await service.act({ kind: 'batch-view', view: 'page' })).state.batchView, 'page')
+  assert.equal((await service.state()).batchJobs, null)
+  const chosen = (await service.act({ kind: 'batch-jobs', jobs: 3 })).state
+  assert.deepEqual([chosen.batchJobs, chosen.batchView], [3, 'page'])
+  await assert.rejects(service.act({ kind: 'batch-jobs', jobs: 0 }), /1 到 256/)
+  assert.equal((await service.act({ kind: 'batch-jobs', jobs: null })).state.batchJobs, null)
   mkdirSync(join(home, 'data'), { recursive: true })
   writeFileSync(join(home, 'data/panel.json'), '坏')
   assert.equal((await service.state()).batchView, 'bar')

@@ -15,6 +15,7 @@ import { AGENT_IDS, compareVersions, EnvironmentError, EnvironmentManager, agent
 import { findPython } from './api/command.js'
 import { nextContestId } from './api/pick.js'
 import { isJudgingNumber, JUDGING_RANGES, readJudging, saveJudging } from './api/judging.js'
+import { BATCH_JOBS, isBatchJobs, readBatchSettings, saveBatchSettings } from './api/batch.js'
 import { isRetestTimes, readRetest, RETEST_TIMES, saveRetest } from './api/retest.js'
 import { updateSummary, Updater } from './api/update.js'
 import { nextStage, progressLine } from './api/progress.js'
@@ -85,6 +86,7 @@ ${AGENT_IDS.map((id) => `  ${id.padEnd(10)}${agentLabel(id)}`).join('\n')}
   retest-times   最多重测几次，1 到 100，默认 10
   limit-factor   没有标准环境时，超过时限的多少倍算超时，1 到 10，默认 1.2
   standard-ms    标准环境运行 benchmark.cpp 的毫秒数，设置后按换算用时判断是否超时，默认 none
+  batch-jobs     批量检查最多同时处理几道题，1 到 256，默认 none（处理器核数）
 
 环境变量：
   AHO_ROOT    工作台根目录，等同 --root
@@ -375,10 +377,14 @@ function configure(name: string | undefined, value: string | undefined): void {
   if (name !== undefined) {
     const retest = Object.hasOwn(RETEST_SETTINGS, name)
     const judging = Object.hasOwn(JUDGING_SETTINGS, name)
-    if (!retest && !judging && !Object.hasOwn(SETTINGS, name)) throw new UsageError(`未知的设置：${name}，可选 ${[...Object.keys(SETTINGS), ...Object.keys(RETEST_SETTINGS), ...Object.keys(JUDGING_SETTINGS)].join(' / ')}`)
+    if (!retest && !judging && name !== 'batch-jobs' && !Object.hasOwn(SETTINGS, name)) throw new UsageError(`未知的设置：${name}，可选 ${[...Object.keys(SETTINGS), ...Object.keys(RETEST_SETTINGS), ...Object.keys(JUDGING_SETTINGS), 'batch-jobs'].join(' / ')}`)
     if (value === undefined) throw new UsageError(`缺少 ${name} 的值，可用 algohone --help 查看`)
     const field = SETTINGS[name as keyof typeof SETTINGS]
-    if (retest) {
+    if (name === 'batch-jobs') {
+      const jobs = value === 'none' ? null : /^\d+$/.test(value) ? Number(value) : undefined
+      if (jobs !== null && !isBatchJobs(jobs)) throw new UsageError(`${name} 的值应为 ${BATCH_JOBS.join(' 到 ')} 的整数，或为 none`)
+      saveBatchSettings(homeDir(), { batchJobs: jobs })
+    } else if (retest) {
       configureRetest(name as keyof typeof RETEST_SETTINGS, value)
     } else if (judging) {
       configureJudging(name as keyof typeof JUDGING_SETTINGS, value)
@@ -398,6 +404,7 @@ function configure(name: string | undefined, value: string | undefined): void {
     const note = field === 'standardMs' && settings.standardOutdated === true ? '（基准程序已更换，请重新提交 benchmark.cpp 并填写）' : ''
     console.log(`${key.padEnd(15)}${typeof current === 'boolean' ? (current ? 'on' : 'off') : current || 'none'}${note}`)
   }
+  console.log(`${'batch-jobs'.padEnd(15)}${readBatchSettings(homeDir()).batchJobs ?? 'none'}`)
 }
 
 /** 处理整个题库的命令。可能运行几小时，所以直接显示脚本的输出，参数也由脚本解析。 */

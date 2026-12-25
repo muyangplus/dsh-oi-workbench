@@ -98,7 +98,7 @@ python <技能目录>/generator/make_data.py apple --answers   # 只改了标程
 ```
 
 运行 `generator/gen.py` 生成全部输入，校验后用标程生成答案。任何一步失败都不会改动 `data/`；
-有变化的旧文件备份到 `data-backup/`，确认后可以自行删除。样例与附件不会改动，需要时另行更新。
+有变化的旧文件备份到 `data-backup/`，git 会忽略它，确认后可以自行删除。样例与附件不会改动，需要时另行更新。
 
 生成器的第一个参数是输出目录，要写出全部 `.in` 文件，并固定随机种子。名称不同、有多个生成器或需要逐点写命令时，
 在 `spec.json` 的 `generator` 中说明，格式见[生成器说明](../skills/algohone/generator/README.md#一键重造数据make_datapy)。
@@ -290,7 +290,7 @@ python <技能目录>/generator/batch_check.py   # 没有 algohone 命令时
 | 选项 | 作用 |
 |---|---|
 | `--steps <步骤>` | 选择步骤：`data` 重造数据、`validate` 校验、`verify` 验题、`stress` 对拍、`check` 检查题目。默认做后四项，`data` 会改写 `data/`，要写明才做 |
-| `--jobs <N>` | 最多同时处理几道题，默认为处理器核数。想边检查边用电脑时调小 |
+| `--jobs <N>` | 最多同时处理几道题，默认为处理器核数。想边检查边用电脑时调小。面板的批量操作中可以选择，也可以用 `algohone config batch-jobs <N>` 改变默认值，`none` 恢复 |
 | `--rerun` | 全部重做，不沿用以前的结果 |
 | `--failed` | 只重跑上次没有通过或待复测的题目，上次通过的沿用，更新工具后也不重做 |
 | `--full` | 验题时，[得分已有定论](#提前停止)也运行剩下的测试点 |

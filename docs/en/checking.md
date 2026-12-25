@@ -98,7 +98,7 @@ python <skill-dir>/generator/make_data.py apple --answers   # recompute answers 
 ```
 
 This runs `generator/gen.py` to generate all inputs, validates them, and generates the answers with the model solution. If any step fails, `data/` is not changed.
-Old files that changed are backed up to `data-backup/`, which you can delete once you are sure. Samples and attachments are not touched, so update them separately if needed.
+Old files that changed are backed up to `data-backup/`, which git ignores and you can delete once you are sure. Samples and attachments are not touched, so update them separately if needed.
 
 The first argument of the generator is the output directory. It must write all `.in` files and use a fixed random seed. If it has another name, there are several generators, or each test needs its own command,
 describe that in `generator` in `spec.json`. The format is in the [generator notes](../../skills/algohone/generator/README.md#一键重造数据make_datapy) (Chinese).
@@ -290,7 +290,7 @@ python <skill-dir>/generator/batch_check.py  # without the algohone command
 | Option | Purpose |
 |---|---|
 | `--steps <steps>` | Choose steps: `data` regenerates data, `validate` validates, `verify` verifies solutions, `stress` stress tests, `check` checks the problem. The last four run by default. `data` rewrites `data/`, so it runs only if you ask for it |
-| `--jobs <N>` | Maximum number of problems handled at once, by default the number of processor cores. Lower it if you want to keep using the computer |
+| `--jobs <N>` | Maximum number of problems handled at once, by default the number of processor cores. Lower it if you want to keep using the computer. You can choose it in the batch operations of the panel, or change the default with `algohone config batch-jobs <N>`; `none` restores it |
 | `--rerun` | Run everything again without reusing earlier results |
 | `--failed` | Run only problems that failed or need a retest last time. Those that passed are reused, even after updating the tool |
 | `--full` | When verifying, run the remaining tests even if [the score is already decided](#stopping-early) |

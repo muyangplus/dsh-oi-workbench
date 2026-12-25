@@ -951,6 +951,13 @@ class PackageTest(unittest.TestCase):
             machine.samples = []
             self.assertIsNone(machine.report())
 
+    def test_batch_jobs_setting(self):
+        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"AHO_HOME": home}):
+            for text, jobs in (('{"batchJobs": 3}', 3), ('{"batchJobs": 0}', os.cpu_count()), ('{"batchJobs": true}', os.cpu_count()), ("[]", os.cpu_count())):
+                with open(os.path.join(home, "panel.json"), "w", encoding="utf-8") as f:
+                    f.write(text)
+                self.assertEqual(batch_check.default_jobs(), jobs, text)
+
     def test_batch_summary_lists_a_problem_once(self):
         def result(status, unfinished=False):
             return {"status": status, "message": status, "unfinished": unfinished, "warnings": []}
