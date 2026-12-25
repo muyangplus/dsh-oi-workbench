@@ -121,7 +121,7 @@ First prepare the SyncOJ admin site:
 1. Create a session (场次). Every problem in SyncOJ belongs to one;
 2. Under Judging (评测), in the Problems (题目) card, open Access tokens (访问令牌) and click Issue (签发). Enter a name, session, and expiry. The token is shown only once.
 
-Access tokens are available from the version after SyncOJ 0.6.0. If the server is too old, publishing stops and asks you to upgrade. You can then import the package manually.
+Access tokens require SyncOJ 0.7.0 or later. If the server is too old, publishing stops and asks you to upgrade. You can then import the package manually.
 
 Then, in the panel:
 

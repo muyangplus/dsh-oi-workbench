@@ -14,7 +14,7 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone install --agent <name>` | Connect an agent: install the skill and register the MCP server, plus the built-in panel for OpenCode |
 | `algohone uninstall --agent <name>` | Disconnect an agent |
 | `algohone update [--project <directory>]` | Update to the latest version and show the changelog |
-| `algohone config [<name> <value>]` | View or change the [update settings](#update-settings) and the [retest settings](checking.md#retesting-after-a-timeout) |
+| `algohone config [<name> <value>]` | View or change the settings for [updates](#update-settings), [retesting](checking.md#retesting-after-a-timeout), [timeouts](checking.md#how-timeouts-are-decided), and [batch checks](checking.md#batch-checking) |
 | `algohone list [--project <directory>]` | Show what is connected |
 | `algohone status [--root <directory>] [--json]` | Show the progress and next step of each problem |
 | `algohone check <problem> [--json]` | Check whether a problem is complete |
@@ -123,6 +123,8 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `~/.algohone/backups/` | Online content backed up before updating published problems, never cleaned automatically |
 | `~/.algohone/inbox/`, `inbox.json` | [Instructions sent to agents](panel.md#send-instructions-to-an-agent) from the panel and their results, readable only by the current user and removed seven days after they are done, and whether to ask before sending |
 | `~/.algohone/update.json` | Update settings |
+| `~/.algohone/retest.json`, `benchmark.json` | Settings for [retesting](checking.md#retesting-after-a-timeout) and [timeouts](checking.md#how-timeouts-are-decided), including the standard environment |
+| `~/.algohone/panel.json`, `guide.json` | Where batch operations are shown and how many problems run at once; whether the [guide](panel.md#guide) was shown, and the latest speed comparison |
 | `~/.algohone/cache/` | Compiled checkers, interactors, validators, and acceleration core, and the latest update check. Can be deleted at any time |
 | `~/.algohone/templates/`, `presets/`, `presets.json` | [Template presets](presets.md#template-presets): "My preset", other presets you created, and which one is in use |
 | `~/.algohone/machines.json` | [Reference machines](checking.md#reference-machine) you added |

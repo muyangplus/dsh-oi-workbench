@@ -14,7 +14,7 @@
 | `algohone install --agent <名称>` | 接入 agent：安装技能并登记 MCP 服务，OpenCode 另外安装内置面板 |
 | `algohone uninstall --agent <名称>` | 断开 agent |
 | `algohone update [--project <目录>]` | 更新到最新版本，并显示更新日志 |
-| `algohone config [<名称> <值>]` | 查看或修改[更新设置](#更新设置)与[重测设置](checking.md#超时后重测) |
+| `algohone config [<名称> <值>]` | 查看或修改设置：[更新](#更新设置)、[重测](checking.md#超时后重测)、[判断超时](checking.md#怎样判断超时)与[批量检查](checking.md#批量检查) |
 | `algohone list [--project <目录>]` | 查看接入状态 |
 | `algohone status [--root <目录>] [--json]` | 查看各题进度与下一步 |
 | `algohone check <题目目录> [--json]` | 检查题目是否齐全 |
@@ -123,6 +123,8 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/backups/` | 更新已发布的题目之前，备份的线上内容，不会自动清理 |
 | `~/.algohone/inbox/`、`inbox.json` | 从面板[发送给 agent 的指令](panel.md#把指令发送给-agent)与结果，只有当前用户能读取，完成七天后清理；发送前是否确认 |
 | `~/.algohone/update.json` | 更新设置 |
+| `~/.algohone/retest.json`、`benchmark.json` | [重测](checking.md#超时后重测)与[判断超时](checking.md#怎样判断超时)的设置，包括标准环境 |
+| `~/.algohone/panel.json`、`guide.json` | 批量操作的显示位置与同时处理的题数；是否看过[引导](panel.md#引导)，最近一次测速的结果 |
 | `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |
 | `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](presets.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
 | `~/.algohone/machines.json` | 添加的[参考环境](checking.md#参考环境) |

@@ -25,6 +25,7 @@ cp -r <skill-dir>/examples/demo demo
 `<skill-dir>` is where `skills/algohone` is on your computer, see [Where the skill directory is](installation.md#where-the-skill-directory-is).
 
 To set a new problem right away, open an agent session in this directory and describe the level, topic, and number of tests. See the [authoring guide](authoring.md#ask-an-agent-to-set-a-problem) for how to phrase it.
+You can also [create a problem](panel.md#create-a-problem) in the panel without AI.
 
 ## 3. View progress
 
@@ -73,6 +74,8 @@ You can do all of the steps above with buttons in the management panel:
 ```bash
 algohone panel
 ```
+
+The first time you open the panel in a directory without problems, it shows the [guide](panel.md#guide). Here you already have `demo`, so the Overview (总览) tab only mentions it once.
 
 Open the Problems (题目) tab and select `demo`. "Next step" (下一步) tells you what to do next. In DeepSeek Harness, click "算砚" in the sidebar.
 
