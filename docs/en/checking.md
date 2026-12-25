@@ -192,6 +192,7 @@ If one test times out every time, the solution is really too slow, and the other
 
 - The result shows how many times a test was run again, and a reminder lists the tests that only just passed. It means the time limit is tight and the judge may report a timeout, so relax the limit or use smaller data.
 - Verification only runs a test again if passing it decides whether the solution matches the expectation, as for the model solution. A wrong solution that is too slow is supposed to time out, so it is not run again and cannot pass by luck.
+  A wrong solution that is expected to give wrong answers (WA) and already gave one is not run again either, if it meets the expectation whether those tests are right or wrong. The reminder says that they were not run again and gives the highest possible score.
 - If the [computer is busy](#when-the-computer-is-busy), an uncertain timeout is marked "待复测" first. It is run again this way only if it still times out when the computer is idle.
 - Both verification and [local judging](#local-judging) do this. It is on by default, and you can turn it off below the button of 「一键验题」 (verify) in the panel. The setting applies to all problems on this computer.
   Change the number of runs with a command:

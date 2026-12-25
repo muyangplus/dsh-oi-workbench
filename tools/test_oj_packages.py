@@ -979,8 +979,16 @@ class PackageTest(unittest.TestCase):
         self.assertEqual([one[:2] for one in choose("wrong", SlowWrong([10, 2500, "WA"]), "accept", None, **answer)], [("ok", 2), ("ok", 1)], "没有运行的答错了")
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, None, None, prefer="wide", **answer)], [("ok", 3), ("ok", 0)], "偏好设置")
         self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "strict", None, prefer="accept", **answer)], [("failed", 3), ("ok", 0)], "单独的选择优先")
-        for times, count in (([10, 1100, "WA"], 13), ([10, [1100, 990], "AC"], 4)):
-            self.assertEqual(next(choose("wrong", SlowWrong(times), None, None, **answer))[:2], ("ok", count), "略超时限时重测，即使答错的测试点都超时")
+        for times, count in (([10, 1100, "WA"], 3), ([10, [1100, 990], "AC"], 4)):
+            self.assertEqual(next(choose("wrong", SlowWrong(times), None, None, **answer))[:2], ("ok", count), "略超时限时重测，即使答错的测试点都超时；已经答错就不用重测")
+            self.assertEqual("没有重测：2。它们现在按 0 分计，实际得分可能更高，最多 20 分" in str(self.report["warnings"]), count == 3)
+        # 2.in 重测后答错，得 20 分。预期至少 30 分时它决定结论，要重测；至少 20 分时不决定。
+        for low, end in ((30, ("failed", 5)), (20, ("ok", 4))):
+            times = SlowWrong([10, [1100, 990], 10, "WA"])
+            self.assertEqual(next(choose("wrong", times, None, None, score=[low, 40], **answer))[:2], end)
+            self.assertEqual("没有重测" in str(self.report["warnings"]), low == 20)
+        next(choose("wrong", SlowWrong([10, 1100, "WA", 10]), None, None, score=[30, 40], **answer))
+        self.assertIn("重测 10 次仍然超时：2", str(self.report["warnings"]))
         self.assertNotIn("评测机快一点", str(self.report["warnings"]))
         every = SlowWrong([9000] * 3)
         self.assertEqual([one[0] for one in choose("wrong", every, None, "wide", **answer)], ["failed", "failed"], "放宽后仍超时")
