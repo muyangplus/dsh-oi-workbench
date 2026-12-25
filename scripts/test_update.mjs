@@ -164,7 +164,7 @@ test('设置：默认全开，可以更换来源与代理，拒绝不安全的�
   assert.match((await run('config', 'update-proxy', 'socks5://127.0.0.1:1080')).out, /socks5:\/\/127\.0\.0\.1:1080/)
   assert.match((await run('config', 'update-proxy', 'none')).out, /update-proxy\s+none/)
   assert.match((await run('config', 'auto-update', 'off')).out, /auto-update\s+off/)
-  assert.match(defaults, /retest\s+on\nretest-times\s+10\nretest-percent\s+10\n/)
+  assert.match(defaults, /retest\s+on\nretest-times\s+10\n/)
   assert.match(defaults, /limit-factor\s+1\.2\nstandard-ms\s+none\n/)
   await run('config', 'limit-factor', '1.5')
   assert.match((await run('config', 'standard-ms', '1450')).out, /limit-factor\s+1\.5\nstandard-ms\s+1450\n/)
@@ -174,10 +174,10 @@ test('设置：默认全开，可以更换来源与代理，拒绝不安全的�
   assert.match((await run('config', 'standard-ms', 'none')).out, /limit-factor\s+1\.5\nstandard-ms\s+none\n/)
   assert.match((await run('config', 'retest', 'off')).out, /retest\s+off/)
   assert.match((await run('config', 'retest-times', '3')).out, /retest\s+off\nretest-times\s+3/)
-  assert.deepEqual(JSON.parse(readFileSync(join(home, '.algohone/retest.json'), 'utf8')), { enabled: false, times: 3, percent: 10 })
+  assert.deepEqual(JSON.parse(readFileSync(join(home, '.algohone/retest.json'), 'utf8')), { enabled: false, times: 3 })
   const before = readFileSync(join(home, '.algohone/update.json'), 'utf8')
   for (const args of [
-    ['retest', 'yes'], ['retest-times', '0'], ['retest-percent', '1.5'], ['limit-factor', '0.5'], ['limit-factor', 'none'], ['standard-ms', '5'],
+    ['retest', 'yes'], ['retest-times', '0'], ['retest-percent', '10'], ['limit-factor', '0.5'], ['limit-factor', 'none'], ['standard-ms', '5'],
     ['update-source', 'http://npm.example.com'], ['update-source', 'https://u:p@npm.example.com'], ['update-source', 'https://npm.example.com/?a=%PATH%'],
     ['update-source', 'toString'], ['update-mirror', 'http://mirror.example.com'], ['update-mirror', 'https://mirror.example.com/?u='], ['update-proxy', 'http://u:p@127.0.0.1:1'], ['update-proxy', 'ftp://127.0.0.1'], ['auto-update', 'yes'], ['update-channel', 'nightly'], ['nope', 'on'], ['auto-update'],
   ]) {

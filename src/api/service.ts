@@ -77,7 +77,7 @@ import { isJudgingNumber, readJudging, saveJudging } from './judging.js'
 import { readGuide, readMachine, saveGuide } from './guide.js'
 import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
 import { compareWith, speedAdvice, speedText } from './speed.js'
-import { isRetestNumber, readRetest, saveRetest } from './retest.js'
+import { isRetestTimes, readRetest, saveRetest } from './retest.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
@@ -2062,13 +2062,12 @@ export class WorkbenchService {
     }
   }
 
-  /** Change whether test cases slightly over the time limit are judged again. */
+  /** Change whether test cases that time out are judged again. */
   private async saveRetest(action: Extract<WorkbenchAction, { kind: 'retest-save' }>): Promise<ActionOutcome> {
-    const { enabled, times, percent } = isRecord(action.settings) ? action.settings as Record<string, unknown> : {}
+    const { enabled, times } = isRecord(action.settings) ? action.settings as Record<string, unknown> : {}
     if (enabled !== undefined && typeof enabled !== 'boolean') throw new BadRequestError('重测开关必须是布尔值')
-    if (times !== undefined && !isRetestNumber('times', times)) throw new BadRequestError('重测次数应为 1 到 100 的整数')
-    if (percent !== undefined && !isRetestNumber('percent', percent)) throw new BadRequestError('重测范围应为 1 到 50 的整数')
-    const rule = saveRetest(this.homeDir, { ...(enabled === undefined ? {} : { enabled }), ...(times === undefined ? {} : { times }), ...(percent === undefined ? {} : { percent }) })
+    if (times !== undefined && !isRetestTimes(times)) throw new BadRequestError('重测次数应为 1 到 100 的整数')
+    const rule = saveRetest(this.homeDir, { ...(enabled === undefined ? {} : { enabled }), ...(times === undefined ? {} : { times }) })
     return { ok: true, message: rule.enabled ? '已打开自动重测' : '已关闭自动重测', state: await this.state() }
   }
 

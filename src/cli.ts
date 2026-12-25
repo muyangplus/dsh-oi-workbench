@@ -15,7 +15,7 @@ import { AGENT_IDS, compareVersions, EnvironmentError, EnvironmentManager, agent
 import { findPython } from './api/command.js'
 import { nextContestId } from './api/pick.js'
 import { isJudgingNumber, JUDGING_RANGES, readJudging, saveJudging } from './api/judging.js'
-import { isRetestNumber, readRetest, RETEST_RANGES, saveRetest } from './api/retest.js'
+import { isRetestTimes, readRetest, RETEST_TIMES, saveRetest } from './api/retest.js'
 import { updateSummary, Updater } from './api/update.js'
 import { nextStage, progressLine } from './api/progress.js'
 import { setting } from './api/legacy.js'
@@ -81,9 +81,8 @@ ${AGENT_IDS.map((id) => `  ${id.padEnd(10)}${agentLabel(id)}`).join('\n')}
   update-mirror  来源为 github 时的下载线路：auto（先直连再试各镜像，默认）| direct |
                  gh-proxy.com | github.ednovas.xyz | ghfast.top | <镜像地址>
   update-proxy   <代理地址> | none（沿用 npm 配置与环境变量，默认）
-  retest         on|off   评测与验题时，超时一点点的测试点自动重测，默认 on
+  retest         on|off   评测与验题时，超时的测试点自动重测，默认 on
   retest-times   最多重测几次，1 到 100，默认 10
-  retest-percent 超过时限百分之几以内才重测，1 到 50，默认 10
   limit-factor   没有标准环境时，超过时限的多少倍算超时，1 到 10，默认 1.2
   standard-ms    标准环境运行 benchmark.cpp 的毫秒数，设置后按换算用时判断是否超时，默认 none
 
@@ -348,18 +347,17 @@ const SETTINGS = { 'check-update': 'check', 'auto-update': 'auto', 'update-chann
 const homeDir = (): string => resolve(setting('AHO_HOME') ?? defaultHomeDir())
 
 /** 重测的设置名称与字段的对应关系。 */
-const RETEST_SETTINGS = { retest: 'enabled', 'retest-times': 'times', 'retest-percent': 'percent' } as const
+const RETEST_SETTINGS = { retest: 'enabled', 'retest-times': 'times' } as const
 
 function configureRetest(name: keyof typeof RETEST_SETTINGS, value: string): void {
-  const field = RETEST_SETTINGS[name]
-  if (field === 'enabled') {
+  if (name === 'retest') {
     if (value !== 'on' && value !== 'off') throw new UsageError(`${name} 的值应为 on 或 off`)
     saveRetest(homeDir(), { enabled: value === 'on' })
     return
   }
   const number = /^\d+$/.test(value) ? Number(value) : undefined
-  if (!isRetestNumber(field, number)) throw new UsageError(`${name} 的值应为 ${RETEST_RANGES[field].join(' 到 ')} 的整数`)
-  saveRetest(homeDir(), { [field]: number })
+  if (!isRetestTimes(number)) throw new UsageError(`${name} 的值应为 ${RETEST_TIMES.join(' 到 ')} 的整数`)
+  saveRetest(homeDir(), { times: number })
 }
 
 /** 判断超时的设置名称与字段的对应关系。 */

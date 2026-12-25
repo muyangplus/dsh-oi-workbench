@@ -333,9 +333,8 @@ export interface VerifiedSolution {
     readonly verdict: Verdict
     readonly ms: number | null
     readonly detail: string
-    /** Judged again this many times because `firstMs` was only slightly over the limit. */
+    /** Judged again this many times because it timed out at first. */
     readonly retests?: number
-    readonly firstMs?: number
   }>>
   /** Where the result differs from the expectation; empty when it matches. */
   readonly problems: readonly string[]
@@ -776,13 +775,11 @@ export interface GuideState {
   readonly speed?: SpeedReport
 }
 
-/** Judging again when a test case is only slightly over the time limit. */
+/** Judging again when a test case times out. */
 export interface RetestSettings {
   readonly enabled: boolean
   /** Judged again at most this many times. */
   readonly times: number
-  /** Only when the time is over the limit by at most this percentage. */
-  readonly percent: number
 }
 
 /** User settings of the self-update. */

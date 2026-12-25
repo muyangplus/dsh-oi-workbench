@@ -14,7 +14,7 @@
 | `algohone install --agent <名称>` | 接入 agent：安装技能并登记 MCP 服务，OpenCode 另外安装内置面板 |
 | `algohone uninstall --agent <名称>` | 断开 agent |
 | `algohone update [--project <目录>]` | 更新到最新版本，并显示更新日志 |
-| `algohone config [<名称> <值>]` | 查看或修改[更新设置](#更新设置)与[重测设置](checking.md#超时一点点时重测) |
+| `algohone config [<名称> <值>]` | 查看或修改[更新设置](#更新设置)与[重测设置](checking.md#超时后重测) |
 | `algohone list [--project <目录>]` | 查看接入状态 |
 | `algohone status [--root <目录>] [--json]` | 查看各题进度与下一步 |
 | `algohone check <题目目录> [--json]` | 检查题目是否齐全 |
@@ -62,7 +62,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 
 来源、镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
 
-`retest`、`retest-times` 与 `retest-percent` 不属于更新，见[超时一点点时重测](checking.md#超时一点点时重测)。`limit-factor` 与 `standard-ms` 见[怎样判断超时](checking.md#怎样判断超时)。
+`retest` 与 `retest-times` 不属于更新，见[超时后重测](checking.md#超时后重测)。`limit-factor` 与 `standard-ms` 见[怎样判断超时](checking.md#怎样判断超时)。
 
 ## MCP 工具
 
