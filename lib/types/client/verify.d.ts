@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { ProblemEntry, RetestSettings, SavedCheck } from '../api/contract.js';
+import type { ProblemEntry, JudgingSettings, RetestSettings, SavedCheck } from '../api/contract.js';
 /** Button, progress and latest result. The result is saved with the problem, so it survives a restart. */
 export declare function VerifySection(props: {
     readonly problem: ProblemEntry;
@@ -10,4 +10,6 @@ export declare function VerifySection(props: {
     readonly onStart: () => void;
     readonly retest: RetestSettings;
     readonly onRetest: (enabled: boolean) => void;
+    readonly judging: JudgingSettings;
+    readonly onJudging: (settings: Partial<JudgingSettings>) => void;
 }): ReactElement;

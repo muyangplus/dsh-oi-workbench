@@ -58,7 +58,7 @@ This runs the model solution, or the source given by `--source`, on every test a
 
 The output starts with the C++ compiler options and the time limit of each language. If you set a limit with `--time`, every language uses it without any extra time.
 
-The judging machine of the target judge decides the time limit, and local timing is only a reference. [Normalized time](#normalized-time) is shown as well. Memory limits are not checked on Windows.
+The judging machine of the target judge decides the time limit, and local timing is only a reference. See [how timeouts are decided](#how-timeouts-are-decided). Memory limits are not checked on Windows.
 
 ### Solution languages
 
@@ -146,7 +146,7 @@ We recommend writing the expected result of each wrong solution in `spec.json`, 
 - `kind` is the kind of mistake and decides the maximum score, see the next section.
 - `role` is `std`, `brute`, or `wrong`. Set it if the file name does not match the table above.
 
-You get a reminder, not a failure, if the slowest test of the model solution takes more than a third of the time limit of its language in [normalized time](#normalized-time), or if a wrong solution is only slightly slower than the limit.
+You get a reminder, not a failure, if the slowest test of the model solution takes more than a third of the time limit of its language (in converted time if a [standard environment](#how-timeouts-are-decided) is set), or if a wrong solution is only slightly slower than the limit.
 
 For interactive problems, a contestant program that exits immediately is tried as well. The interactor should report a wrong answer. Crashing, hanging, or reporting that the problem is broken counts as a failure, see
 [how to write an interactor](../../skills/algohone/specs/checker-design.md#3-interactor-的写法) (Chinese).
@@ -179,7 +179,7 @@ To run everything, pass `--full` to `verify_solutions.py`.
 
 ### Retesting when only slightly over the limit
 
-Times vary, and the same code is sometimes just over the limit. A test that is over the limit by at most 10% is run again, up to 10 times, and the first run within the limit counts. Tests further over the limit fail at once.
+Times vary, and the same code is sometimes just over the limit. A test that is over the [limit for timeouts](#how-timeouts-are-decided) by at most 10% is run again, up to 10 times, and the first run within the limit counts. Tests further over the limit fail at once.
 
 - The result shows how many times a test was run again, and a reminder lists the tests that only just passed. It means the time limit is tight and the judge may report a timeout, so relax the limit or use smaller data.
 - Verification only runs a test again if passing it decides whether the solution matches the expectation, as for the model solution. A wrong solution that is too slow is supposed to time out, so it is not run again and cannot pass by luck.
@@ -203,23 +203,26 @@ When other programs use the CPU, times are too long. Verdicts and scores are sti
 
 Verification retests them once right away, and keeps them for later if the computer is still busy. Verify again when the computer is idle: if the problem has not changed, only these tests run. To run everything again, pass `--rerun` to `verify_solutions.py`.
 
-If the computer is slower but steady, for example to save power or because it is hot, the time limit is relaxed by the same factor and nothing needs to be retested.
+If the computer is slower but steady, for example to save power or because it is hot, it does not count as busy. You are only told that it is slower than usual.
 
-### Normalized time
+### How timeouts are decided
 
-The same code can take several times longer on one computer than on another, and it also slows down when other programs use the CPU. Verification and local judging run a small benchmark before and after,
-and convert local times to times on a reference machine.
+The time limit is meant for the machine that judges officially, and your computer may be slower. Verification, batch checking, and local judging use one of two rules, and the result says which:
 
-- If your computer is slower than the reference machine, the time limit is relaxed by the same factor, so a solution whose normalized time is within the limit never times out. On a faster computer the limit is not tightened.
-- The conversion is an estimate, and the judge has the final say. If the time limit is tight, check again on the judge.
-- For interactive problems, only the CPU time of the solution counts, not the time it waits for the interactor. Windows cannot measure this, so elapsed time is used there.
+- **Without a standard environment**, the default: a test times out when its local time exceeds 1.2 times the limit. You can change the factor. It does not depend on the speed of your computer, so results may be too strict on a slow one.
+- **With a standard environment**: local times are converted to times on that machine, and a test times out when the converted time exceeds the limit. The factor is not used. On a faster computer the limit is not tightened.
 
-The default reference machine is a rather slow cloud server. To convert to your own judge, submit `<skill-dir>/generator/benchmark.cpp` to it,
-in a problem with no input and a 10-second limit, and then enter the number of milliseconds it shows:
+The standard environment is the machine that judges officially. Submit `<skill-dir>/generator/benchmark.cpp` to your judge, in a problem with no input and a 10-second limit, and enter the number of milliseconds it shows.
+You can view, change, and clear it below the button of 「一键验题」 (verify) in the panel, or with commands:
 
 ```bash
-python <skill-dir>/generator/benchmark.py --set-reference 1450
+algohone config limit-factor 1.5    # without a standard environment, time out beyond 1.5 times the limit
+algohone config standard-ms 1450    # set the standard environment
+algohone config standard-ms none    # clear it
 ```
+
+- The conversion is an estimate: how much slower one machine is depends on the program, and it can be off by a factor of two. If the time limit is tight, check again on the judge.
+- For interactive problems, only the CPU time of the solution counts, not the time it waits for the interactor. Windows cannot measure this, so elapsed time is used there.
 
 ### Answer bound
 
@@ -262,7 +265,7 @@ python <skill-dir>/generator/batch_check.py  # without the algohone command
 - **Interrupt and resume**: press Ctrl+C to interrupt, then run the same command again. Problems that passed and have not changed reuse their results, and those that failed run again.
   If you change a few problems and run it later, only those run again. After updating the tool, everything runs again.
 - **Results**: the summary is saved in `.aho/batch.md` of the library, and the full output for each problem in `.aho/batch-<step>.log` of the problem.
-  Times of the model solution are [normalized](#normalized-time). Wrong solutions that score too high and counterexamples are listed separately.
+  Times of the model solution are converted if a [standard environment](#how-timeouts-are-decided) is set. Wrong solutions that score too high and counterexamples are listed separately.
   Steps skipped because of a missing validator, brute-force solution, and so on are also listed and do not count as failures.
   Problems with an earlier failed or outdated result for a check that was not run this time are listed too, and do not count as "全部通过" (all passed).
 - Stress testing takes the most time. With many problems, do a first pass with `--rounds 1000`, or run it separately at the end.
