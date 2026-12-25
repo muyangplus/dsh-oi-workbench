@@ -642,11 +642,13 @@ class PackageTest(unittest.TestCase):
         self.assertTrue("100/100" in out and "各语言相同" in out, out)
 
     def test_interactive_stops_at_the_cpu_time(self):
-        # 经过的时间放得很宽，一直计算的程序仍由 CPU 时间终止。
+        # 经过的时间放得很宽，一直计算的程序仍由 CPU 时间终止。关闭重测，只运行一次。
+        self.judging()
+        (self.root / "home/retest.json").write_text('{"enabled": false}')
         pdir = self.problem(count=1, files={"data/it.cpp": INTERACTOR, "brute.cpp": "int main() { for (;;); }"}, time="2000ms",
                             judge={"type": "interactive", "interactor": "it.cpp"})
         out = self.run_tool("local_judge.py", pdir, "--source", "brute.cpp")[1]
-        self.assertLess(float(re.search(r": TLE .*\(([0-9.]+)ms > 2400ms\)", out).group(1)), 5600, out)
+        self.assertLess(float(re.search(r": TLE .*\(([0-9.]+)ms > 2400ms\)", out).group(1)), 3600, out)
 
     def test_interactive_time_factor(self):
         code = "import time\nx = int(input())\nwhile time.process_time() < 0.75: pass\nprint(x + 1, flush=True)\n"
@@ -701,7 +703,7 @@ class PackageTest(unittest.TestCase):
 
     # ---------- 一键验题 ----------
 
-    def verify(self, files, code=0, **spec):
+    def verify(self, files, code=0, options=(), **spec):
         """验题，返回 (输出, 报告)。files 是各份解法的主体，缺省的标程读两个数输出和。"""
         header = "#include <bits/stdc++.h>\nusing namespace std;\n"
         std = 'int main() { int a, b; scanf("%d%d", &a, &b); printf("%d\\n", a + b); }'
@@ -711,7 +713,7 @@ class PackageTest(unittest.TestCase):
                                    for name, body in {"std/std.cpp": std, **files}.items()}, **{"time": "300ms", **spec})
         report = self.root / "report.json"
         report.unlink(missing_ok=True)
-        run = subprocess.run([sys.executable, str(GEN / "verify_solutions.py"), str(pdir), "--json", str(report)],
+        run = subprocess.run([sys.executable, str(GEN / "verify_solutions.py"), str(pdir), "--json", str(report), *options],
                              capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual(run.returncode, code, run.stdout + run.stderr)
         return run.stdout + run.stderr, json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
@@ -748,7 +750,8 @@ class PackageTest(unittest.TestCase):
         out, report = self.verify({"std/std.cpp": pause % 800000, "wrong.cpp": pause % 1350000}, count=1, time="1000ms")
         self.assertTrue(report["ok"])
         self.assertIn("超过时限 1000ms 的三分之一", out)
-        self.assertIn("只比时限慢一点", out)
+        self.assertNotIn("只比时限慢一点", out, "到界限就终止，不知道慢多少")
+        self.assertIn("只比时限慢一点", self.verify({"wrong.cpp": pause % 1350000}, count=1, time="1000ms", options=["--full"])[0])
         self.assertNotIn("三分之一", self.verify({"std/std.cpp": pause % 100000}, count=1, time="1000ms")[0])
 
     def test_verify_caps_scores_by_kind(self):

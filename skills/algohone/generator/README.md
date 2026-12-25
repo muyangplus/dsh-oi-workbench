@@ -202,7 +202,7 @@ python generator/blind_review.py <路径>...
   倍数在 Python 中计算，两种评测实现收到的时限相同
 - 超时：用时达到判断超时的界限就终止，判 TLE，界限见[怎样判断超时](#怎样判断超时benchmarkpy)
 - 重测：超时的测试点最多重测 10 次，每次都用同一条界限，有一次没有超时就按那一次的结果，并提醒压线通过。
-  有一个测试点每次都超时，之后的不再重测。开关与次数保存在数据目录的 `retest.json`，用 `algohone config retest` 与 `retest-times` 修改
+  有一个测试点每次都超时，之后的跳过重测。开关与次数保存在数据目录的 `retest.json`，用 `algohone config retest` 与 `retest-times` 修改
 - 支持 stdio 与 `spec.json` 中的 `fileIO`
 - 输出比较：OI 全文比较（过滤行末空格及文末换行）
 - 逐点输出 AC/WA/TLE/MLE/RE 与得分
