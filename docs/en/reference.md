@@ -116,7 +116,8 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `~/.algohone/update.json` | Update settings |
 | `~/.algohone/cache/` | Compiled checkers, interactors, validators, and acceleration core, and the latest update check. Can be deleted at any time |
 | `~/.algohone/templates/`, `presets/`, `presets.json` | [Template presets](presets.md#template-presets): "My preset", other presets you created, and which one is in use |
-| `~/.algohone/topics.json` | Names and aliases of [topics](presets.md#topics-and-difficulty), and topics you added |
+| `~/.algohone/topics.json` | Names, aliases, and groups of [topics](presets.md#topics-and-difficulty), and topics you added |
+| `~/.algohone/topic-groups.json` | [Topic groups](presets.md#topics-and-difficulty) and colors you changed or added |
 | `~/.algohone/kb/`, `reference/` | Custom knowledge base and reference problems |
 | `~/.algohone/app/` | Copy of the program used by user-level connections, replaced as a whole when updating |
 
