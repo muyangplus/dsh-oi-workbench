@@ -316,6 +316,8 @@ python <skill-dir>/generator/review_problem.py apple --save ../apple-blind/repor
 ```
 
 - Without `--out`, a new temporary directory is used. It contains an unpublished statement, so delete it after saving the report.
+- The English name of a problem may give away the approach. Images and attachments are therefore renamed by number, and the name is replaced with `problem` in input and output file names, in paths inside zip files, and in the statement.
+  A name that is a single word may also be ordinary text, so it is not replaced in running text and you are asked to check it. Check URLs and text inside images yourself.
 - Only a report for the latest export can be saved. If the statement, time limit, or judging method changes after the export, the result is marked as outdated.
 - Whether the reviewer can see other directories depends on the environment it runs in. The workbench cannot prevent it, nor confirm that the reviewer has never seen the problem.
 - Blind review is unrelated to `blind_review.py`, which checks wording and does not evaluate the problem.
@@ -331,7 +333,7 @@ algohone blind summary               # only print the summary table
 ```
 
 1. **Export**: each group is one directory for one reviewer. The text to give them is in `prompts.md` in the export directory. Paste the part for each group into a new session.
-   The order is shuffled and directories are only numbered, so no English names appear. The table that maps numbers to problems is shown only to you.
+   The order is shuffled and directories are only numbered. The table that maps numbers to problems is shown only to you.
 2. **Save**: reads `report.json` from the export directory of each problem. Invalid reports are listed with the reason and do not affect other problems.
 3. **Summary**: lists the estimated and current difficulty of every problem. It also lists separately the problems whose difficulty differs by 2 or more, that the reviewer could not fully solve, whose statement needs changes, whose tags differ,
    that are still waiting for a report, and whose result is outdated. The table is saved to `.aho/blind.md` in the library.
