@@ -31,6 +31,7 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
     wide     放宽时限（缺省为 3 倍），按真实的对错判断；题目没有改动时只重跑超时的测试点
     accept   错解与暴力超时只提醒，不算不符合预期；标程不能选
     default  清除为这份解法做的选择，按偏好设置
+预期会答错的错解已经在其他测试点上答错，并且把超时的测试点都按答对计算，得分仍符合预期得分与上限时，超时只提醒，不用选择。
 只写方式、不写源码时，用于上次验题中有测试点意外超时的全部解法。选择保存在 .aho/timeouts.json，只对这台电脑有效。
 
 为了节省时间：
@@ -128,6 +129,8 @@ class Verification:
             # 放宽后可能是任何结果，即使现在看来结论已定也要重跑。
             report["pending"], report["retime"] = list(report["timeouts"]), list(report["timeouts"])
         self.conclude()
+        if report["skipped"] and self.mode != "accept":
+            report["settled"] = False       # 接受超时的时候提前停止了，没有运行的测试点可能答错，会影响 harmless
         self.summarize(None)
 
     def relax(self, samples):
@@ -165,8 +168,19 @@ class Verification:
             if best:
                 verdicts.update({name: "AC" for name in self.names if name not in cases})
             score, _ = self.evaluator.total(verdicts)
-            ends.append((self.solution.problems(seen, score, self.mode == "accept"), score))
+            ends.append((self.solution.problems(seen, score, self.mode == "accept" or self.harmless(verdicts)), score))
         return ends
+
+    def harmless(self, verdicts):
+        """预期会答错的错解超时了，但已经答错，超时的与没有运行的测试点都按答对计算时也符合预期，因此超时只提醒。"""
+        solution = self.solution
+        if solution.role != "wrong" or "TLE" in solution.expect or "WA" not in solution.expect:
+            return False
+        if "TLE" not in verdicts.values() or "WA" not in verdicts.values():
+            return False
+        best = {name: "AC" if verdicts.get(name, "TLE") == "TLE" else verdicts[name] for name in self.names}
+        score, _ = self.evaluator.total(best)
+        return not solution.problems(set(best.values()), score) and (solution.limit is None or score <= solution.limit)
 
     def decided(self, pending):
         """剩下的测试点与 pending 中的无论结果如何，这份错解都符合预期。"""
@@ -192,12 +206,13 @@ class Verification:
         names = self.todo()
         relax = self.relax([before])
         # 一定允许超时、也没有写预期得分的暴力，超过多少都不影响结论。
-        harmless = solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect
+        any_time = solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect
         wait = stop_at(self.full)
-        if not self.full and not harmless and before and busy_reason([before]):
+        if not self.full and not any_time and before and busy_reason([before]):
             # 只有这时被强制结束还不能确定是超时：多等到即使机器这么慢也应当结束的时候，否则一直忙就一直要复测。
             wait = (max(wait[0], min(BUSY_WAIT, max(1, before.slowest / relax) * BUSY_MARGIN)), STOP_SLACK)
-        may_stop = not self.full and solution.role != "std" and (solution.role == "wrong" or solution.kind is not None)
+        # 预期中没有超时的，全部运行，才知道其他测试点上是否真的答错。
+        may_stop = not self.full and ("TLE" in solution.expect or self.mode == "accept") and solution.role != "std" and (solution.role == "wrong" or solution.kind is not None)
         limit = self.limit = round(self.report["timeMs"] * relax)
         results, uncertain, timed_out = {}, set(self.report["pending"]), False
         for case in machine.run(program, names, relax, wait):
@@ -298,7 +313,11 @@ class Verification:
         report["timeouts"] = [name for name in self.names if name in cases and cases[name]["verdict"] == "TLE"
                               and name not in report["pending"] and "TLE" not in solution.expect]
         report["choices"] = []
-        if report["timeouts"] and self.mode != "accept":
+        harmless = self.mode != "accept" and self.harmless({name: case["verdict"] for name, case in cases.items() if name not in report["pending"]})
+        if harmless:
+            warnings.append("%d 个测试点超时，不影响结论：%s。这份错解已经答错，它们都按答对计算，得分也符合要求。如果在 OJ 上也超时，请检查是否意外死循环" % (
+                len(report["timeouts"]), case_list(report["timeouts"])))
+        if report["timeouts"] and self.mode != "accept" and not harmless:
             report["choices"] = [mode for mode, usable in (("wide", self.mode != "wide"), ("accept", solution.role != "std")) if usable]
         if report["timeouts"] and self.mode == "accept":
             warnings.append("%d 个测试点超时，按选择的方式只提醒：%s。它们按 0 分计，实际得分可能更高" % (len(report["timeouts"]), case_list(report["timeouts"])))
