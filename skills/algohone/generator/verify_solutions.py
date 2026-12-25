@@ -23,6 +23,7 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
 用时超过时限就算超时，到时限的 1.2 倍还没有跑完就强制结束，倍数可以修改；设置了标准环境时用换算后的用时，见 benchmark.py。
 在时限与 1.2 倍之间跑完的测试点，如果通过与否会决定这份解法是否符合预期，就自动重测，最多 10 次，
 有一次没有超过时限就算通过，并提醒时限偏紧；有一个每次都超时，其他的不再重测。被强制结束的不重测。
+预期会答错的错解已经答错，这些测试点无论答对还是答错都符合预期时，也不重测。
 预期就会超时的解法不重测，不会因为碰巧压线通过而误判。
 仍待复测的测试点等机器空闲后再说，不在这时重测。开关与次数见 local_judge.retest_rule。
 
@@ -178,9 +179,27 @@ class Verification:
             return False
         if "TLE" not in verdicts.values() or "WA" not in verdicts.values():
             return False
-        best = {name: "AC" if verdicts.get(name, "TLE") == "TLE" else verdicts[name] for name in self.names}
-        score, _ = self.evaluator.total(best)
-        return not solution.problems(set(best.values()), score) and (solution.limit is None or score <= solution.limit)
+        score = self.best_score(verdicts)
+        seen = set(verdicts.values()) - {"TLE"} | {"AC"}
+        return not solution.problems(seen, score) and (solution.limit is None or score <= solution.limit)
+
+    def best_score(self, verdicts):
+        """超时的与没有运行的测试点都按答对计算时的得分。"""
+        score, _ = self.evaluator.total({name: "AC" if verdicts.get(name, "TLE") == "TLE" else verdicts[name] for name in self.names})
+        return score
+
+    def known(self):
+        """已经确定的结果，不含待复测的测试点。"""
+        return {name: case["verdict"] for name, case in self.report["cases"].items() if name not in self.report["pending"]}
+
+    def sparing(self, late):
+        """late 中超时的测试点不重测，结论是否也一样：它们按答对与按答错计算都要符合预期。"""
+        verdicts = self.known()
+        if self.mode == "accept" or not self.harmless(verdicts):
+            return False
+        verdicts.update((name, "WA") for name in late)
+        score, _ = self.evaluator.total(verdicts)
+        return not self.solution.problems(set(verdicts.values()), score, self.harmless(verdicts))
 
     def decided(self, pending):
         """剩下的测试点与 pending 中的无论结果如何，这份错解都符合预期。"""
@@ -232,6 +251,10 @@ class Verification:
                   and case.elapsed_ms is not None and limit < case.elapsed_ms <= limit * FAR}
         relax = self.relax([before, after])
         retested, began = {}, time.monotonic()
+        if late and self.sparing(late):
+            for name in late:
+                self.report["cases"][name]["spared"] = True
+            late = []
         while late and self.improvable(late):
             case = machine.retest(program, results[late.pop(0)], relax)
             self.record(case)
@@ -313,10 +336,13 @@ class Verification:
         report["timeouts"] = [name for name in self.names if name in cases and cases[name]["verdict"] == "TLE"
                               and name not in report["pending"] and "TLE" not in solution.expect]
         report["choices"] = []
-        harmless = self.mode != "accept" and self.harmless({name: case["verdict"] for name, case in cases.items() if name not in report["pending"]})
+        harmless = self.mode != "accept" and self.harmless(self.known())
         if harmless:
-            warnings.append("%d 个测试点超时，不影响结论：%s。这份错解已经答错，它们都按答对计算，得分也符合要求。如果在 OJ 上也超时，请检查是否意外死循环" % (
-                len(report["timeouts"]), case_list(report["timeouts"])))
+            spared, most = [name for name in report["timeouts"] if cases[name].get("spared")], self.best_score(self.known())
+            warnings.append("%d 个测试点超时，不影响结论：%s。这份错解已经答错，它们都按答对计算，得分也符合要求。%s%s如果在 OJ 上也超时，请检查是否意外死循环" % (
+                len(report["timeouts"]), case_list(report["timeouts"]),
+                "其中略超时限的没有重测：%s。" % case_list(spared) if spared else "",
+                "它们现在按 0 分计，实际得分可能更高，最多 %d 分。" % most if most > report["score"] else ""))
         if report["timeouts"] and self.mode != "accept" and not harmless:
             report["choices"] = [mode for mode, usable in (("wide", self.mode != "wide"), ("accept", solution.role != "std")) if usable]
         if report["timeouts"] and self.mode == "accept":
