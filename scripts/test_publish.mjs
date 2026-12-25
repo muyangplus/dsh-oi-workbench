@@ -1132,7 +1132,7 @@ test('记住验题与发布的结果，之后有改动时提示重做，核对�
   assert.deepEqual((await service.state()).judging, { limitFactor: 1.2, standardMs: null })
   assert.deepEqual((await service.act({ kind: 'judging-save', settings: { limitFactor: 1.5, standardMs: 1450 } })).state.judging, { limitFactor: 1.5, standardMs: 1450 })
   assert.deepEqual((await service.act({ kind: 'judging-save', settings: { standardMs: null } })).state.judging, { limitFactor: 1.5, standardMs: null })
-  writeFileSync(join(home, 'benchmark.json'), JSON.stringify({ limitFactor: 1.5, referenceMs: 72.5 }))
+  writeFileSync(join(home, 'data', 'benchmark.json'), JSON.stringify({ limitFactor: 1.5, referenceMs: 72.5 }))
   assert.deepEqual((await service.state()).judging, { limitFactor: 1.5, standardMs: null, standardOutdated: true })
   assert.deepEqual((await service.act({ kind: 'judging-save', settings: { standardMs: null } })).state.judging, { limitFactor: 1.5, standardMs: null })
   await assert.rejects(service.act({ kind: 'judging-save', settings: { limitFactor: 0 } }), /1 到 10/)
