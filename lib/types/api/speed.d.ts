@@ -8,8 +8,11 @@ export interface SpeedAdvice {
     readonly tone: 'ok' | 'warn';
     readonly title: string;
     readonly text: string;
-    /** Suggested replacement of `limitFactor`. */
-    readonly factor?: number;
+    /** Suggested settings, and what the button that saves them says. */
+    readonly change?: {
+        readonly label: string;
+        readonly settings: Pick<JudgingSettings, 'onTimeout' | 'wideFactor'>;
+    };
     /** Whether setting the own OJ as the standard environment helps. */
     readonly standard?: boolean;
 }
@@ -27,8 +30,8 @@ export declare function compareWith(speed: SpeedReport, machine: ReferenceMachin
 /** Such as 慢 1.6 倍. */
 export declare function speedText(ratio: number): string;
 /**
- * Advice for the current rule. Raising the factor to the whole gap would let solutions pass that are too slow, so it only
- * has to leave room for model solutions, which are far below the limit. A busy computer gives no advice at all.
+ * Advice for the current rule. A solution times out beyond the limit, and only model solutions, which are far below it, should
+ * get more time on a slow computer. More time for all would let solutions pass that are too slow. A busy computer gives no advice.
  */
 export declare function speedAdvice(speed: SpeedReport & {
     readonly machine?: string;

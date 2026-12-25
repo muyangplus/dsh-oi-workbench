@@ -295,9 +295,9 @@ function SpeedStep(props: {
         <strong>{advice.title}</strong>
         <span>{advice.text}</span>
         <div className="aho-row">
-          {advice.factor === undefined ? null : (
-            <button type="button" className="aho-btn small primary" disabled={saving.running} onClick={() => void save({ kind: 'judging-save', settings: { limitFactor: advice.factor! } })}>
-              把倍数调到 {advice.factor}
+          {advice.change === undefined ? null : (
+            <button type="button" className="aho-btn small primary" disabled={saving.running} onClick={() => void save({ kind: 'judging-save', settings: advice.change!.settings })}>
+              {advice.change.label}
             </button>
           )}
           {advice.standard !== true ? null : <button type="button" className="aho-btn small" aria-expanded={standard} onClick={() => setStandard(!standard)}>改用我的 OJ 作标准</button>}
