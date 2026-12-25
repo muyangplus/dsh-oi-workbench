@@ -266,8 +266,8 @@ algohone speed
 ```
 
 - It compares integer arithmetic, memory access, sorting and STL, and reading and writing data, then takes the average. How much slower a computer is depends on the program, so the smallest and largest of the four are the approximate range.
-- If model solutions take at most a third of the limit, they usually do not time out even on a computer that is two or three times slower. A larger factor is therefore usually not suggested, because it lets solutions pass that are too slow. Only if model solutions may time out as well, you are advised to set a standard environment or raise the factor.
-- If the factor is more than half again as large as the gap, solutions that are too slow may pass, and a smaller one is suggested.
+- If model solutions take at most a third of the limit, they usually do not time out even on a computer that is two or three times slower, and nothing needs to change. From about 3 times slower, model solutions may time out as well. You are then advised to set a standard environment or to [give more time only to solutions that should not time out](#unexpected-timeouts).
+- If your computer is more than half again as fast as the reference, solutions that are too slow may pass. Trust the result of your OJ.
 - It only makes suggestions. It changes no settings and never decides timeouts. If you know the time on your judge, set your own [standard environment](#how-timeouts-are-decided) instead.
 - The result is unreliable when the computer is busy. You then see only the reason, without a factor or advice. Measure again when it is idle.
 
