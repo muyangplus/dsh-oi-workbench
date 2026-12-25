@@ -23,7 +23,7 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 |---|---|
 | Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
 | Problems (题目) | Search, filter, and [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
-| OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, enter credentials, and test the connection and login |
+| OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, log in, and test the connection |
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
 | Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics and difficulty |
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
@@ -96,22 +96,33 @@ The panel does not handle branches, merges, or conflicts. It stops and explains 
 
 ## Connect a judge and publish
 
-1. Add a connection in the OJ tab with the type, address, user name, and password, and click Save and log in (保存并登录). If you add it while publishing a problem or contest, you return to that page after logging in.
-2. If a connection has no credential, you can also enter it where you publish.
+1. Add a connection in the OJ tab with the type, address, and [login method](#login-methods), and click Save and log in (保存并登录). If you add it while publishing a problem or contest, you return to that page after logging in.
+2. If a connection is not logged in, you can also log in where you publish.
 3. Select a problem in the Problems (题目) tab and open Publish (发布). Do a dry run, check the plan, and confirm.
 4. After publishing to any judge except SyncOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
 5. If you change the problem later, click Compare online problem (核对线上题目) to see the differences and confirm the update, see [Update a published problem](publishing.md#update-a-published-problem).
 
-You can also provide credentials through environment variables. The credential name is in the Advanced settings (高级设置) of the connection and is filled in by default. It is the name of an environment variable, such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, not the password itself:
+Write a Hydro domain other than the default in the address, for example `https://hydro.example.com/d/<domain>`.
 
-| Connection | With an account | Without an account |
+### Login methods
+
+Every judge has two methods. Enter an account and password (账号密码), and the workbench logs in and keeps the login. Or enter a cookie or token you already have.
+The password is used once to log in and is not saved, except for DOMjudge.
+
+| Judge | After logging in with a password | Entered directly |
 |---|---|---|
-| Hydro | The credential is a password | The credential is the cookie from a browser login |
-| HOJ | The credential is a password | The credential is the token from a browser login |
-| SyncOJ | No account needed | The credential is an [access token](publishing.md#publish-to-syncoj) |
-| DOMjudge, QDUOJ, UOJ | An administrator who can manage problems. The credential is a password, see the [publishing notes](publishing.md#publish-to-domjudge-qduoj-or-uoj) | Not supported |
+| Hydro | Keeps the cookie, valid for about 30 days | The cookie from a browser login |
+| HOJ | Keeps the token, which expires after one day | The value of `Authorization` in the request headers of the website |
+| SyncOJ | Uses an administrator account to issue an access token for all sessions, valid for 7 days. It is named 算砚面板 and can be revoked in SyncOJ | An [access token](publishing.md#publish-to-syncoj) |
+| DOMjudge | Logins expire quickly, so the password stays in memory and is used to log in each time | The cookie from a browser login, which expires after about half an hour without use |
+| QDUOJ | Keeps the cookie | The cookie from a browser login, the only method for accounts with two-factor authentication |
+| UOJ Community | Keeps the cookie | The cookie from a browser login |
 
-For a non-default Hydro domain, include it in the address, for example `https://hydro.example.com/d/<domain>`.
+To copy a cookie, log in with your browser, open the Network tab of the developer tools, reload the page, and copy the value of `Cookie` from the request headers of any request.
+It is as sensitive as a password, so do not share it.
+
+A connection that is not logged in from the panel uses an environment variable. Its name is the credential name in the Advanced settings (高级设置), such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, and is filled in by default.
+If the connection uses an account and password, the variable holds the password, otherwise a cookie or token. For SyncOJ it can only be an access token.
 
 ## Claude Code built-in panel
 
@@ -169,7 +180,7 @@ If you do not see a card, the tools still return text and work as usual.
 
 - The standalone panel only listens on your own computer and cannot be reached from others.
 - In DeepSeek Harness 0.2.2 and earlier, the panel API requires no login and only accepts access through an IP address or localhost. We recommend 0.2.3 or later.
-- The workbench never saves passwords in its own files. In DeepSeek Harness, its credential service stores them. Credentials entered in the standalone panel stay in memory, so after closing it you need to enter them again or use environment variables.
+- The workbench never saves passwords or logins in its own files. In DeepSeek Harness, its credential service stores logins. In the standalone panel they stay in memory, so after closing it you need to log in again or use environment variables.
 - The panel can only write credential names that start with `HYDRO_`, `HOJ_`, `SYNCOJ_`, `DOMJUDGE_`, `QDUOJ_`, `UOJ_`, or `AHO_`.
 - Pushing problem versions does not read or save your git account or token, and login information is removed from the repository address shown.
 - Updating a published problem always requires comparing and then confirming, and the online content is backed up first.

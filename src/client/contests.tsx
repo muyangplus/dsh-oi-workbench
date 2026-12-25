@@ -88,7 +88,7 @@ function ContestPublishForm(props: {
     )
   }
   const rule = defaultRule(profile.kind, picked ?? preset.rules.contest)
-  const configured = props.state.credentials[profile.credentialEnv]?.configured === true
+  const configured = props.state.credentials[profile.id]?.configured === true
   const ready = previewed === contest.updatedAt
   const filled = start !== '' && Number(hours) > 0
   const action = (dryRun: boolean): WorkbenchAction => ({
@@ -174,7 +174,7 @@ function ContestPublishForm(props: {
         </button>
       </div>
       <p className="aho-hint">
-        {configured ? '题目要先发布到这个 OJ。先预演核对，再确认创建，预演不会发送任何内容。' : '此连接还没有凭据：可以先预演，填写下面的凭据后再创建。'}
+        {configured ? '题目要先发布到这个 OJ。先预演核对，再确认创建，预演不会发送任何内容。' : '此连接还没有登录：可以先预演，在下面登录后再创建。'}
         {`赛制默认取自模板预设「${preset.name}」。`}
         {CONTEST_HINTS[profile.kind]}
       </p>

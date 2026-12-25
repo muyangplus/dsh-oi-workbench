@@ -64,6 +64,8 @@ export declare class WorkbenchService {
     private readonly history;
     private readonly scoreStore;
     private readonly credentials;
+    /** DOMjudge passwords by {@link tokenName}, in memory only: its sessions end too soon to keep one instead. */
+    private readonly passwords;
     private job;
     /** Latest verification of each problem, by path relative to the root. */
     private readonly verifications;
@@ -173,6 +175,8 @@ export declare class WorkbenchService {
     private ojTest;
     /** Sign in with the stored credential and report the account; nothing on the OJ changes. */
     private ojLogin;
+    /** Sign in with a password and keep what the OJ hands out for it, so that the password itself is not stored. */
+    private ojSignIn;
     /** Store or forget the credential of one OJ profile. */
     private changeCredential;
     /**
@@ -325,9 +329,11 @@ export declare class WorkbenchService {
     private reveal;
     /** Find one OJ profile by id. */
     private requireOjProfile;
-    /** Resolve the credential of one OJ profile. */
+    /** Resolve the credential of one OJ profile. What was entered in the panel goes before the environment. */
     private requireSecret;
-    /** Availability of every credential the profiles refer to. */
+    /** Drop what signing in from the panel left behind. */
+    private forgetLogin;
+    /** Whether each OJ profile has a credential. */
     private describeCredentials;
     /** Absolute path of the OJ configuration file. */
     private get ojFile();

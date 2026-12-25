@@ -16,7 +16,7 @@ publish_problem.py —— 把题目发布到 DOMjudge、QDUOJ 或 UOJ 社区版�
     4. 取回线上内容，与本地比较
 
 提示:
-    - 密码只用环境变量提供。
+    - 密码只用环境变量提供。也可以改用网页登录后的 Cookie，变量名为 DOMJUDGE_COOKIE、QDUOJ_COOKIE 或 UOJ_COOKIE。
     - --dry-run 不发送请求，也不需要密码。
     - 修改已经发布的题目用 update_problem.py。
 """
@@ -43,11 +43,16 @@ def password_of(oj):
             "uoj": os.environ.get("UOJ_PASSWORD")}[oj] or ""
 
 
+def cookie_of(oj):
+    return {"domjudge": os.environ.get("DOMJUDGE_COOKIE"), "qduoj": os.environ.get("QDUOJ_COOKIE"),
+            "uoj": os.environ.get("UOJ_COOKIE")}[oj] or ""
+
+
 def connect(args):
-    password = password_of(args.oj)
-    if not args.user or not password:
-        raise OjError("需要 --user 与环境变量 %s_PASSWORD" % args.oj.upper())
-    client = CLIENTS[args.oj](args.base, args.user, password)
+    password, cookie = password_of(args.oj), cookie_of(args.oj)
+    if not cookie and not (args.user and password):
+        raise OjError("需要 --user 与环境变量 %s_PASSWORD，或环境变量 %s_COOKIE" % (args.oj.upper(), args.oj.upper()))
+    client = CLIENTS[args.oj](args.base, args.user, password, cookie)
     print("[ok] " + client.login(), flush=True)
     return client
 
@@ -120,13 +125,16 @@ def main():
     ap.add_argument("--problem-id", default=None, help="题目编号，默认取 spec.json 的 pid；UOJ 自己分配，不能填写")
     ap.add_argument("--hidden", action="store_true", help="对选手隐藏；DOMjudge 的题目在加入比赛前总是看不到")
     ap.add_argument("--check-login", action="store_true", help="只确认账号能否管理题目")
+    ap.add_argument("--print-login", action="store_true", help="与 --check-login 一起使用，输出登录状态，供面板保存；不要在共享的终端中使用")
     ap.add_argument("--dry-run", action="store_true", help="不改动线上内容")
     args = ap.parse_args()
     if not args.check_login and not args.problem_dir:
         ap.error("需要 --problem-dir")
     try:
         if args.check_login:
-            connect(args)
+            client = connect(args)
+            if args.print_login and client.http.cookie_header():
+                print("[login] " + json.dumps({"token": client.http.cookie_header()}))
         else:
             publish(args)
     except OjError as err:

@@ -6,15 +6,16 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { OJ_LABELS, isBasicOj } from '../api/contract.js'
-import type { BasicOjKind, CredentialStatus, OjKind, OjProfile, WorkbenchState } from '../api/contract.js'
-import { CredentialForm, saveCredential, secretKind } from './credential.js'
+import { OJ_LABELS, TOKEN_LABELS } from '../api/contract.js'
+import type { CredentialStatus, OjKind, OjProfile, WorkbenchState } from '../api/contract.js'
+import { CredentialForm, SignInModes, signIn, signInHint, usualCredentialName } from './credential.js'
+import type { SignInMode } from './credential.js'
 import { CheckIcon, PlugIcon, PlusIcon, TrashIcon } from './icons.js'
 import { DetailHead, Dot, SplitView } from './layout.js'
 import type { RunAction } from './shared.js'
 
 /** The account each OJ needs for managing problems. */
-const ACCOUNT_HINTS: Readonly<Record<BasicOjKind, string>> = { domjudge: '有 admin 角色的账号', qduoj: '能管理题目的管理员', uoj: '超级管理员' }
+const ACCOUNT_HINTS: Readonly<Partial<Record<OjKind, string>>> = { syncoj: '管理员', domjudge: '有 admin 角色的账号', qduoj: '能管理题目的管理员', uoj: '超级管理员' }
 
 /** Form draft of an OJ connection. */
 interface OjDraft {
@@ -22,6 +23,7 @@ interface OjDraft {
   kind: OjKind
   name: string
   base: string
+  mode: SignInMode
   user: string
   credentialEnv: string
   /** Password, cookie or token typed into the form. */
@@ -35,23 +37,23 @@ function nextProfileId(kind: OjKind, profiles: readonly OjProfile[]): string {
   return `${kind}-${index}`
 }
 
-/** Credential name for a new connection: the usual environment variable, numbered when another connection has it. */
-function nextCredentialName({ kind, user }: Pick<OjDraft, 'kind' | 'user'>, profiles: readonly OjProfile[]): string {
-  const usual = kind === 'syncoj' ? 'SYNCOJ_TOKEN' : `${kind.toUpperCase()}_${user.trim() !== '' || isBasicOj(kind) ? 'PASSWORD' : kind === 'hydro' ? 'COOKIE' : 'TOKEN'}`
+/** Credential name of a connection: the usual environment variable, numbered when another connection has it. */
+function nextCredentialName({ id, kind, mode }: Pick<OjDraft, 'id' | 'kind' | 'mode'>, profiles: readonly OjProfile[]): string {
+  const usual = usualCredentialName(kind, mode)
   let name = usual
-  for (let index = 2; profiles.some((profile) => profile.credentialEnv === name); index += 1) name = `${usual}_${index}`
+  for (let index = 2; profiles.some((profile) => profile.id !== id && profile.credentialEnv === name); index += 1) name = `${usual}_${index}`
   return name
 }
 
-/** Where a credential currently comes from. */
-function credentialLabel(status: CredentialStatus | undefined): string {
-  if (status?.configured !== true) return '尚未填写'
-  if (status.source === 'memory') return '已填写，仅本次有效'
-  if (status.source === 'file') return '已保存'
-  return '已由环境提供'
+/** Whether a connection is signed in, and by what. */
+function credentialLabel(status: CredentialStatus | undefined, name: string): string {
+  if (status?.configured !== true) return '尚未登录'
+  const kept = status.source === 'memory' ? '，关闭面板后需要重新登录' : ''
+  if (status.signedIn === true) return `已登录${kept}`
+  return status.source === 'env' ? `使用环境变量 ${name}` : `已保存密码${kept}`
 }
 
-const EMPTY_DRAFT: OjDraft = { id: '', kind: 'hydro', name: '', base: '', user: '', credentialEnv: '', secret: '' }
+const EMPTY_DRAFT: OjDraft = { id: '', kind: 'hydro', name: '', base: '', mode: 'password', user: '', credentialEnv: '', secret: '' }
 
 /** OJ tab: profiles, credentials, sign-in check, add/edit form. */
 export function OjTab(props: {
@@ -91,6 +93,7 @@ export function OjTab(props: {
       kind: profile.kind,
       name: profile.name,
       base: profile.base,
+      mode: profile.user === '' ? 'token' : 'password',
       user: profile.user,
       credentialEnv: profile.credentialEnv,
       secret: '',
@@ -117,8 +120,8 @@ export function OjTab(props: {
       setFormError('实例地址需以 http:// 或 https:// 开头')
       return
     }
-    if (isBasicOj(draft.kind) && draft.user.trim() === '') {
-      setFormError(`请填写 ${OJ_LABELS[draft.kind]} 的管理员用户名`)
+    if (draft.mode === 'password' && draft.user.trim() === '') {
+      setFormError(`请填写用户名，或改用 ${TOKEN_LABELS[draft.kind]} 登录`)
       return
     }
     const profile: OjProfile = {
@@ -126,10 +129,10 @@ export function OjTab(props: {
       kind: draft.kind,
       name,
       base,
-      user: draft.kind === 'syncoj' ? '' : draft.user.trim(),
+      user: draft.mode === 'password' ? draft.user.trim() : '',
       credentialEnv: draft.credentialEnv.trim() || nextCredentialName(draft, profiles),
     }
-    const secret = draft.secret.trim()
+    const { mode, secret } = draft
     setFormError(null)
     void props.run(`oj-save:${id}`, `保存 OJ 连接 ${name}`, { kind: 'oj-save', profile })
       .then(async (ok) => {
@@ -137,15 +140,18 @@ export function OjTab(props: {
         setDraft(null)
         setEditing(false)
         setProfileId(id)
-        // A failed sign-in stays on this page, where the credential can be entered again.
-        if ((secret === '' || await saveCredential(props.run, profile, secret)) && !editing) props.onConnected()
+        const given = secret.trim() !== ''
+        const signedIn = !given || await signIn(props.run, profile, mode, secret)
+        // A failed sign-in stays on this page, where it can be tried again.
+        setSecretFor(signedIn ? null : id)
+        if (signedIn && !editing) props.onConnected()
       })
   }
 
   const profile = profiles.find((entry) => entry.id === profileId)
     ?? profiles.find((entry) => entry.id === props.state.oj.activeProfileId) ?? profiles[0]
   const isActive = profile !== undefined && profile.id === props.state.oj.activeProfileId
-  const credential = profile === undefined ? undefined : props.state.credentials[profile.credentialEnv]
+  const credential = profile === undefined ? undefined : props.state.credentials[profile.id]
   const form = draft === null ? null : (
         <section className="aho-form">
           <h2 className="aho-card-title">{editing ? `编辑连接 ${draft.id}` : '新增 OJ 连接'}</h2>
@@ -155,7 +161,7 @@ export function OjTab(props: {
               <select
                 className="aho-select"
                 value={draft.kind}
-                onChange={(event) => setDraft({ ...draft, kind: event.target.value as OjKind })}
+                onChange={(event) => setDraft({ ...draft, kind: event.target.value as OjKind, credentialEnv: '', secret: '' })}
               >
                 {Object.entries(OJ_LABELS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
               </select>
@@ -170,32 +176,6 @@ export function OjTab(props: {
               />
               {draft.kind === 'hydro' ? <span className="aho-hint">非默认域写成 https://hydro.example.com/d/域名</span> : null}
             </label>
-            {draft.kind === 'syncoj' ? null : (
-              <label className="aho-field">
-                <span>用户名</span>
-                <input
-                  className="aho-input"
-                  value={draft.user}
-                  onChange={(event) => setDraft({ ...draft, user: event.target.value })}
-                  placeholder={isBasicOj(draft.kind) ? ACCOUNT_HINTS[draft.kind] : `留空则改用 ${draft.kind === 'hydro' ? 'Cookie' : 'Token'}`}
-                />
-              </label>
-            )}
-            <label className="aho-field">
-              <span>{secretKind({ kind: draft.kind, user: draft.kind === 'syncoj' ? '' : draft.user })}</span>
-              <input
-                className="aho-input"
-                type="password"
-                autoComplete="off"
-                value={draft.secret}
-                onChange={(event) => setDraft({ ...draft, secret: event.target.value })}
-                placeholder={editing ? '留空则不修改' : '可以留空，之后再填'}
-              />
-              <span className="aho-hint">
-                {draft.kind === 'syncoj' ? '在 SyncOJ 的「评测」→「题目」卡片 →「访问令牌」中签发。' : ''}
-                {props.state.host === 'dsh' ? '由 DeepSeek Harness 的凭据服务保存。' : '只留在内存中，关闭面板后失效。'}
-              </span>
-            </label>
             <label className="aho-field">
               <span>显示名称</span>
               <input
@@ -205,6 +185,38 @@ export function OjTab(props: {
                 placeholder="留空则使用网址"
               />
             </label>
+          </div>
+          <div className="aho-sign-in">
+            <SignInModes kind={draft.kind} value={draft.mode} onChange={(mode) => setDraft({ ...draft, mode, credentialEnv: '', secret: '' })} />
+            <div className="aho-form-grid">
+              {draft.mode === 'token' ? null : (
+                <label className="aho-field">
+                  <span>用户名</span>
+                  <input
+                    className="aho-input"
+                    autoComplete="off"
+                    value={draft.user}
+                    onChange={(event) => setDraft({ ...draft, user: event.target.value })}
+                    placeholder={ACCOUNT_HINTS[draft.kind]}
+                  />
+                </label>
+              )}
+              <label className="aho-field">
+                <span>{draft.mode === 'token' ? TOKEN_LABELS[draft.kind] : '密码'}</span>
+                <input
+                  className="aho-input"
+                  type="password"
+                  autoComplete="off"
+                  value={draft.secret}
+                  onChange={(event) => setDraft({ ...draft, secret: event.target.value })}
+                  placeholder={editing ? '留空则不重新登录' : '可以留空，之后再登录'}
+                />
+              </label>
+            </div>
+            <p className="aho-hint">
+              {signInHint(draft.kind, draft.mode)}
+              {props.state.host === 'dsh' && (draft.kind !== 'domjudge' || draft.mode === 'token') ? '登录状态由 DeepSeek Harness 的凭据服务保存。' : '登录状态只留在内存中，关闭面板后需要重新登录。'}
+            </p>
           </div>
           <details className="aho-notes">
             <summary>高级设置</summary>
@@ -228,7 +240,7 @@ export function OjTab(props: {
                   onChange={(event) => setDraft({ ...draft, credentialEnv: event.target.value })}
                   placeholder={nextCredentialName(draft, profiles)}
                 />
-                <span className="aho-hint">已经设置同名环境变量时直接使用它，不需要在上面填写</span>
+                <span className="aho-hint">没有在上面登录时，使用同名的环境变量</span>
               </label>
             </div>
           </details>
@@ -262,7 +274,7 @@ export function OjTab(props: {
       items={profiles.map((entry) => ({
         key: entry.id,
         title: entry.name,
-        meta: <><Dot tone={props.state.credentials[entry.credentialEnv]?.configured === true ? 'ok' : 'warn'} />{OJ_LABELS[entry.kind]}</>,
+        meta: <><Dot tone={props.state.credentials[entry.id]?.configured === true ? 'ok' : 'warn'} />{OJ_LABELS[entry.kind]}</>,
         extra: <span className="aho-item-note">{entry.base.replace(/^https?:\/\//i, '')}</span>,
       }))}
       selected={draft !== null && !editing ? undefined : profile?.id}
@@ -312,12 +324,9 @@ export function OjTab(props: {
             <dt>地址</dt>
             <dd>{profile.base}</dd>
             <dt>用户名</dt>
-            <dd>{profile.user === '' ? '（未设置）' : profile.user}</dd>
-            <dt>凭据</dt>
-            <dd>
-              <code className="aho-code">{profile.credentialEnv === '' ? '（未设置）' : profile.credentialEnv}</code>
-              {' '}<span className={credential?.configured === true ? 'aho-ok' : 'aho-warn'}>{credentialLabel(credential)}</span>
-            </dd>
+            <dd>{profile.user === '' ? `不需要，使用 ${TOKEN_LABELS[profile.kind]}` : profile.user}</dd>
+            <dt>登录</dt>
+            <dd className={credential?.configured === true ? 'aho-ok' : 'aho-warn'}>{credentialLabel(credential, profile.credentialEnv)}</dd>
             <dt>连接 id</dt>
             <dd><code className="aho-code">{profile.id}</code></dd>
           </dl>
@@ -338,35 +347,39 @@ export function OjTab(props: {
             >
               <PlugIcon size={13} />连接测试
             </button>
-            <button
-              type="button"
-              className="aho-btn"
-              disabled={disabled || profile.credentialEnv === ''}
-              onClick={() => { setSecretFor((current) => (current === profile.id ? null : profile.id)) }}
-            >
-              填写凭据
-            </button>
+            {credential?.configured !== true ? null : (
+              <button
+                type="button"
+                className="aho-btn"
+                disabled={disabled}
+                onClick={() => { setSecretFor((current) => (current === profile.id ? null : profile.id)) }}
+              >
+                重新登录
+              </button>
+            )}
           </div>
-          {secretFor === profile.id ? (
-            <CredentialForm profile={profile} disabled={disabled} run={props.run} onSaved={() => setSecretFor(null)}>
+          {credential?.configured !== true ? (
+            <CredentialForm key={profile.id} profile={profile} disabled={disabled} run={props.run} />
+          ) : secretFor === profile.id ? (
+            <CredentialForm key={profile.id} profile={profile} disabled={disabled} run={props.run} onSaved={() => setSecretFor(null)}>
               <button
                 type="button"
                 className="aho-btn"
                 disabled={disabled}
                 onClick={() => {
                   setSecretFor(null)
-                  void props.run(`oj-credential:${profile.id}`, `清除凭据 ${profile.credentialEnv}`, { kind: 'oj-credential-clear', id: profile.id })
+                  void props.run(`oj-credential:${profile.id}`, `清除 ${profile.name} 的登录状态`, { kind: 'oj-credential-clear', id: profile.id })
                 }}
               >
-                清除已填写的凭据
+                清除登录状态
               </button>
               <button type="button" className="aho-btn ghost" onClick={() => setSecretFor(null)}>取消</button>
             </CredentialForm>
           ) : null}
           <p className="aho-hint">
-            连接只记录凭据名。{props.state.host === 'dsh'
-              ? '在这里填写的凭据交给 DeepSeek Harness 的凭据服务保存。'
-              : '凭据取自同名环境变量；在这里填写的只留在内存中，关闭面板后失效。'}
+            没有在面板中登录时，使用环境变量 <code className="aho-code">{profile.credentialEnv}</code>。{props.state.host === 'dsh'
+              ? '面板中的登录状态由 DeepSeek Harness 的凭据服务保存。'
+              : '面板中的登录状态只留在内存中，关闭面板后需要重新登录。'}
           </p>
         </>
       ))}

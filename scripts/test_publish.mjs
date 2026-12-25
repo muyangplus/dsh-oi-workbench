@@ -104,7 +104,7 @@ function hydro(t, home, { importFails = false } = {}) {
     const path = req.url.replace('/d/system', '')
     if (path === '/login') {
       const form = new URLSearchParams(body.toString())
-      if (form.get('password') !== SECRET) return reply(res, 403, { error: { message: 'LoginError', params: [form.get('uname')] } })
+      if (form.get('password') !== SECRET) return reply(res, 403, { error: { message: 'Invalid password for user {0}.', name: 'LoginError', params: [form.get('uname')] } })
       // 与 Hydro 一致：不声明 JSON 时以 302 跳转，登录 Cookie 只出现在这一个响应里。
       return reply(res, json ? 200 : 302, { url: '/' }, { 'set-cookie': ['sid=abc; path=/; httponly', 'sid.sig=def; path=/'], ...(json ? {} : { location: '/' }) })
     }
@@ -245,7 +245,7 @@ async function hoj(t) {
 
 /** SyncOJ 的对外接口，行为与它的 docs/reference/integration-api.md 一致。 */
 async function syncoj(t, home) {
-  const state = { api: 1, applied: [], failApply: undefined,
+  const state = { api: 1, applied: [], issued: [], failApply: undefined,
     contests: [{ id: 3, name: '春季赛', status: 'draft' }, { id: 4, name: '期中', status: 'running' }, { id: 5, name: '期末', status: 'draft', inWindow: true }],
     problems: new Map([[3, new Set()], [4, new Set()], [5, new Set()]]) }
   const refuse = (res, status, code, details) => reply(res, status, { detail: code, code, details })
@@ -254,6 +254,17 @@ async function syncoj(t, home) {
     if (path === '/healthz') {
       assert.equal(req.headers.authorization, undefined, '确认版本前不应发送令牌')
       return reply(res, 200, { ok: true, version: '0.7.0', ...(state.api === undefined ? {} : { integration_api: state.api }) })
+    }
+    if (path === '/api/v1/admin/login') {
+      const good = JSON.parse(body).username === 'root' && JSON.parse(body).password === SECRET
+      return good ? reply(res, 200, { token: 'session1', username: 'root' }) : refuse(res, 401, 'bad_credentials')
+    }
+    if (req.headers.authorization === 'Bearer session1') {
+      if (path === '/api/v1/admin/access-tokens') {
+        state.issued.push(JSON.parse(body))
+        return reply(res, 200, { token: TOKEN })
+      }
+      if (path === '/api/v1/admin/logout') return reply(res, 200, { ok: true })
     }
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return refuse(res, 401, 'access_token_invalid')
     if (path === '/api/v1/admin/contests') {
@@ -309,7 +320,8 @@ function domjudge(t) {
       res.writeHead(200)
       return res.end(zip([...state.problems.values()].find((entry) => entry.number === Number(number)).files))
     }
-    if (req.headers.authorization !== `Basic ${Buffer.from(`root:${SECRET}`).toString('base64')}`) return reply(res, 401, { code: 401, message: '' })
+    // 与 DOMjudge 一致：API 也认网页的会话
+    if (!signedIn && req.headers.authorization !== `Basic ${Buffer.from(`root:${SECRET}`).toString('base64')}`) return reply(res, 401, { code: 401, message: '' })
     if (path === 'GET /api/v4/user') return reply(res, 200, { username: 'root', roles: state.roles })
     if (path === 'GET /api/v4/contests') {
       // 不写明时只返回已经激活的比赛
@@ -414,7 +426,7 @@ function uoj(t) {
     if (!(req.headers.cookie ?? '').includes('UOJSESSID=u1') || (req.method === 'POST' && form._token !== 'tok1')) return page('This page has expired.')
     if (req.url === '/login') return page(form.password === createHmac('md5', 'salt1').update(SECRET).digest('hex') ? 'ok' : 'failed')
     if (req.url.startsWith('/problems')) {
-      if (req.method === 'GET') return page(`${[...state.problems].filter(([, entry]) => !req.url.includes('search') || entry.title === 'New Problem').map(([id]) => `<td>#${id}</td>`).join('')}${state.super ? '<button name="submit-new_problem">' : ''}`)
+      if (req.method === 'GET') return page(`${[...state.problems].filter(([, entry]) => !req.url.includes('search') || entry.title === 'New Problem').map(([id]) => `<td>#${id}</td>`).join('')}${state.super ? '<input type="hidden" name="_token" value="tok1" /><button name="submit-new_problem">' : ''}`)
       state.problems.set(String(state.problems.size + 1), { title: 'New Problem', hidden: true, markdown: '', files: {}, conf: '' })
       return back()
     }
@@ -466,9 +478,11 @@ function workbench(t) {
   const home = mkdtempSync(join(tmpdir(), 'aho-publish-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   cpSync(DEMO, join(home, 'ws', 'apple'), { recursive: true })
-  const service = new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials: new ProcessCredentials() })
+  const credentials = new ProcessCredentials()
+  const service = new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials })
   return {
     home,
+    credentials,
     service,
     connect: (profile) => service.act({ kind: 'oj-save', profile: { id: 'oj', name: '测试站', user: 'root', credentialEnv: 'AHO_TEST_SECRET', ...profile } }),
     async publish(input) {
@@ -488,7 +502,7 @@ test('Hydro：登录、预演、发布与重复编号', async (t) => {
   const oj = await hydro(t, home)
   await connect({ kind: 'hydro', base: oj.base })
   const login = () => service.act({ kind: 'oj-login', id: 'oj' })
-  await assert.rejects(login, /凭据 AHO_TEST_SECRET 尚未设置/)
+  await assert.rejects(login, /还没有登录.*AHO_TEST_SECRET/)
 
   const preview = await service.act({ kind: 'publish', dir: 'apple', profileId: 'oj' })
   assert.equal(preview.ok, true, preview.message)
@@ -499,9 +513,9 @@ test('Hydro：登录、预演、发布与重复编号', async (t) => {
   await set('wrong')
   const rejected = await login()
   assert.equal(rejected.ok, false)
-  assert.match(rejected.message, /LoginError/)
+  assert.match(rejected.message, /用户名或密码错误/)
   const saved = await set(SECRET)
-  assert.deepEqual(saved.state.credentials, { AHO_TEST_SECRET: { configured: true, source: 'memory' } })
+  assert.deepEqual(saved.state.credentials, { oj: { configured: true, source: 'memory' } })
   assert.ok(!JSON.stringify(saved).includes(SECRET))
   assert.equal((await login()).ok, true)
 
@@ -524,7 +538,7 @@ test('Hydro：登录、预演、发布与重复编号', async (t) => {
 
   for (const name of readdirSync(join(home, 'data'))) assert.ok(!readFileSync(join(home, 'data', name), 'utf8').includes(SECRET))
   await service.act({ kind: 'oj-credential-clear', id: 'oj' })
-  await assert.rejects(login, /尚未设置/)
+  await assert.rejects(login, /还没有登录/)
 })
 
 test('Hydro：没有用户名时凭据是 Cookie，失效时给出原因', async (t) => {
@@ -536,6 +550,56 @@ test('Hydro：没有用户名时凭据是 Cookie，失效时给出原因', async
   await service.act({ kind: 'oj-credential-set', id: 'oj', value: 'sid=old' })
   assert.match((await service.act({ kind: 'oj-login', id: 'oj' })).message, /Cookie 已失效/)
 })
+
+for (const [kind, open, token] of [
+  ['hydro', hydro, 'sid=abc; sid.sig=def'], ['hoj', hoj, HOJ_TOKEN], ['syncoj', syncoj, TOKEN],
+  ['domjudge', domjudge, 'PHPSESSID=p1'], ['qduoj', qduoj, 'csrftoken=c1; sessionid=s1'], ['uoj', uoj, 'UOJSESSID=u1'],
+]) {
+  test(`${kind}：用密码换取登录状态，或直接填写，密码不保存`, async (t) => {
+    const { home, service, connect, credentials } = workbench(t)
+    const oj = await open(t, home)
+    const act = (action) => service.act({ id: 'oj', ...action })
+    const login = () => act({ kind: 'oj-login' })
+    const kept = async () => (await service.state()).credentials.oj
+    const stored = []
+    const set = credentials.set.bind(credentials)
+    credentials.set = (name, value) => { stored.push(value); return set(name, value) }
+
+    await connect({ kind, base: oj.base })
+    const refused = await act({ kind: 'oj-sign-in', password: 'wrong' })
+    assert.equal(refused.ok, false)
+    assert.deepEqual(await kept(), { configured: false }, '登录失败时不应留下凭据')
+    const signedIn = await act({ kind: 'oj-sign-in', password: SECRET })
+    assert.equal(signedIn.ok, true, signedIn.message)
+    assert.deepEqual(stored, kind === 'domjudge' ? [] : [token])
+    assert.ok(![SECRET, token].some((text) => JSON.stringify(signedIn).includes(text)), '返回的内容不应包含密码与登录状态')
+    assert.deepEqual(await kept(), { configured: true, source: 'memory', signedIn: true })
+    const before = oj.requests.length
+    assert.equal((await login()).ok, true)
+    if (kind !== 'domjudge') assert.ok(!oj.requests.slice(before).some((line) => /login$/.test(line)), '之后不应再用密码登录')
+    if (kind === 'syncoj') {
+      assert.deepEqual(oj.issued, [{ name: '算砚面板', contest_ids: null, expires_days: 7 }])
+      assert.ok(oj.requests.includes('POST /api/v1/admin/logout'))
+    }
+
+    // 登录状态属于一个账号，换了账号或地址就不能再用。
+    await connect({ kind, base: oj.base, user: 'other' })
+    assert.deepEqual(await kept(), { configured: false })
+    await connect({ kind, base: oj.base, user: '' })
+    await assert.rejects(act({ kind: 'oj-sign-in', password: SECRET }), /用户名/)
+
+    await act({ kind: 'oj-credential-set', value: token, token: true })
+    const direct = await login()
+    assert.equal(direct.ok, true, direct.message)
+    await act({ kind: 'oj-credential-set', value: token.replace(/.$/, 'X'), token: true })
+    const expired = await login()
+    assert.equal(expired.ok, false)
+    assert.match(expired.message, /失效|过期|无效/)
+    await act({ kind: 'oj-credential-clear' })
+    assert.deepEqual(await kept(), { configured: false })
+    for (const name of readdirSync(join(home, 'data'))) assert.ok(![SECRET, token].some((text) => readFileSync(join(home, 'data', name), 'utf8').includes(text)))
+  })
+}
 
 test('HOJ：密码登录后携带令牌直传，默认私有', async (t) => {
   const { service, connect, publish } = workbench(t)
@@ -665,7 +729,7 @@ test('SyncOJ：选场次、预演与发布，覆盖和进行中的场次分别�
   const oj = await syncoj(t, home)
   // SyncOJ 只用令牌，填写的用户名不保存
   const saved = await connect({ kind: 'syncoj', base: oj.base })
-  assert.equal(saved.state.oj.profiles[0].user, '')
+  assert.equal(saved.state.oj.profiles[0].user, 'root')
   const login = () => service.act({ kind: 'oj-login', id: 'oj' })
   await service.act({ kind: 'oj-credential-set', id: 'oj', value: 'wrong' })
   assert.match((await login()).message, /访问令牌无效或已吊销/)

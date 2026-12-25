@@ -78,7 +78,7 @@ export function AnalysisSection(props: {
   }, [contest.id, active])
 
   const profile = profiles.find((entry) => entry.id === profileId)
-  const configured = profile === undefined || props.state.credentials[profile.credentialEnv]?.configured === true
+  const configured = profile === undefined || props.state.credentials[profile.id]?.configured === true
   const filled = profile === undefined ? file !== null : target.trim() !== ''
 
   const start = async (): Promise<void> => {
@@ -155,7 +155,7 @@ export function AnalysisSection(props: {
       {error === null ? null : <p className="aho-form-error">{error}</p>}
       <p className="aho-hint" aria-live="polite">
         {active ? job?.status === 'running' ? job.message : '准备分析'
-          : !configured ? '此连接还没有凭据，请先在「OJ」页填写。'
+          : !configured ? '此连接还没有登录，请先在「OJ」页登录。'
             : profile === undefined ? '每行一名选手，每题一列得分。Hydro、HOJ、SyncOJ 导出的 OI 成绩表可以直接使用。'
               : '读取每题得分与逐点结果，不修改 OJ 上的内容。每人每题一次请求，人多时需要几分钟。'}
       </p>

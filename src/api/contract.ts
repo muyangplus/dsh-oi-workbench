@@ -138,7 +138,7 @@ export const OJ_LABELS: Readonly<Record<OjKind, string>> = {
   uoj: 'UOJ',
 }
 
-/** OJs that share the scripts in `oj-bridge/`: they only take a user name and a password, and the workbench does not read their scores. */
+/** OJs that share the scripts in `oj-bridge/`; the workbench does not read their scores. */
 export type BasicOjKind = 'domjudge' | 'qduoj' | 'uoj'
 
 /** Whether an OJ is one of {@link BasicOjKind}. */
@@ -158,9 +158,9 @@ export interface OjProfile {
   readonly name: string
   /** Instance base URL, for example `https://hydro.example.com`. */
   readonly base: string
-  /** Login user name, always empty for SyncOJ and required by {@link BasicOjKind}; otherwise empty means the credential is a Hydro cookie, or a HOJ token instead of a password. */
+  /** User name to sign in with; empty when a cookie or token is given directly. */
   readonly user: string
-  /** Credential name (an environment variable name) holding the password, cookie or token. */
+  /** Name of the environment variable to use when nothing was entered in the panel. It holds the password when there is a {@link user} (except for SyncOJ, which only takes access tokens), and otherwise a cookie or token. */
   readonly credentialEnv: string
 }
 
@@ -171,9 +171,16 @@ export interface OjConfig {
   readonly activeProfileId: string
 }
 
-/** Whether a named credential is available; never carries the value. */
+/** What a cookie or token of each OJ is called. */
+export const TOKEN_LABELS: Readonly<Record<OjKind, string>> = {
+  hydro: 'Cookie', hoj: 'Token', syncoj: '访问令牌', domjudge: 'Cookie', qduoj: 'Cookie', uoj: 'Cookie',
+}
+
+/** Whether a connection has a credential; never carries the value. */
 export interface CredentialStatus {
   readonly configured: boolean
+  /** Signed in from the panel, rather than with an environment variable or a password saved by an earlier version. */
+  readonly signedIn?: true
   /** Layer supplying the value: `env`, `memory`, or one named by the DSH credential service. */
   readonly source?: string
 }
@@ -810,7 +817,7 @@ export interface WorkbenchState {
   readonly skillRegistered: boolean
   readonly problems: readonly ProblemEntry[]
   readonly oj: OjConfig
-  /** Credential availability by the names the OJ profiles refer to. */
+  /** Credential availability by the id of the OJ profile. */
   readonly credentials: Readonly<Record<string, CredentialStatus>>
   readonly contests: readonly ContestEntry[]
   /** Ids of the contests with saved scores of every contestant. */
@@ -984,7 +991,10 @@ export type WorkbenchAction =
   | { readonly kind: 'oj-test'; readonly id: string }
   /** Sign in with the stored credential, without changing anything on the OJ. */
   | { readonly kind: 'oj-login'; readonly id: string }
-  | { readonly kind: 'oj-credential-set'; readonly id: string; readonly value: string }
+  /** Sign in as the profile's user. Only the cookie or token obtained is kept. DOMjudge sessions end after minutes, so its password stays in memory instead. */
+  | { readonly kind: 'oj-sign-in'; readonly id: string; readonly password: string }
+  /** Store a credential. With `token`, it is a cookie or token whether or not the profile has a user. */
+  | { readonly kind: 'oj-credential-set'; readonly id: string; readonly value: string; readonly token?: boolean }
   | { readonly kind: 'oj-credential-clear'; readonly id: string }
   | {
     readonly kind: 'publish'

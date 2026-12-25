@@ -22,6 +22,8 @@ USER_AGENT = "algohone-syncoj-bridge/0.1"
 API = "/api/v1/admin"
 MAX_PACKAGE_BYTES = 512 * 1024 * 1024       # SyncOJ 的导入包上限
 PAGE = 500
+TOKEN_NAME = "算砚面板"                       # 用密码登录时签发的访问令牌，在 SyncOJ 中可以看到和吊销
+TOKEN_DAYS = 7                              # 与 SyncOJ「用 OI 工作台出题」的默认值一致
 INTEGRATION_API = 1                         # 不兼容改动时 SyncOJ 会加 1
 
 
@@ -114,6 +116,23 @@ class SyncojClient:
         if api != INTEGRATION_API:
             raise SyncojError("SyncOJ（%s）的对外接口版本是 %s，这个工作台只支持 %d，请更新工作台" % (version, api, INTEGRATION_API))
         return version
+
+    def sign_in(self, user, password):
+        """用管理员账号签发访问令牌并改用它。管理员会话用完就退出，密码与会话都不保留。"""
+        try:
+            self.token = self.call("POST", API + "/login", {"username": user, "password": password}, authorized=False)["token"]
+        except SyncojError as err:
+            if err.code == "bad_credentials":
+                raise SyncojError("SyncOJ 登录失败：用户名或密码错误", err.status, err.code) from None
+            raise
+        try:
+            issued = self.call("POST", API + "/access-tokens", {"name": TOKEN_NAME, "contest_ids": None, "expires_days": TOKEN_DAYS})
+        finally:
+            try:
+                self.call("POST", API + "/logout")
+            except SyncojError:
+                pass  # 会话会自己过期
+        self.token = issued["token"]
 
     def contests(self):
         """令牌可以访问的全部未归档场次。"""

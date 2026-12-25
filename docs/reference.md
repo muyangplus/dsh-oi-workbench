@@ -102,7 +102,9 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
 | `SYNCOJ_TOKEN` | 发布到 SyncOJ 的访问令牌 |
+| `SYNCOJ_PASSWORD` | SyncOJ 管理员的密码，只供面板签发访问令牌 |
 | `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD`、`UOJ_PASSWORD` | 发布到 DOMjudge、QDUOJ 与 UOJ 的密码 |
+| `DOMJUDGE_COOKIE`、`QDUOJ_COOKIE`、`UOJ_COOKIE` | 同上，改用网页登录后的 Cookie |
 
 ## 数据位置
 

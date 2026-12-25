@@ -76,14 +76,15 @@ The target judge cannot judge this problem correctly. For example, QDUOJ does no
 
 ### The login check fails
 
-- If the connection has an account, the credential must be a password. Without an account, Hydro uses a cookie and HOJ uses a token.
-- Enter the HOJ token as it is, without `Bearer` in front. Logging in elsewhere with the same account invalidates the old token.
+- Logins expire, on HOJ after one day. When you are told so, log in again in the OJ tab. For how long each judge keeps a login, see [Login methods](panel.md#login-methods).
+- With an environment variable, the value must be the password if the connection has a user name, and a cookie or token if it has none.
+- Enter the HOJ token as it is, without `Bearer` in front. Logging out on the website invalidates the old token.
 - Hydro limits login attempts, so wait a while after repeated failures.
-- SyncOJ uses an access token, and its address must use the admin port (8000 by default), see [Publish to SyncOJ](publishing.md#publish-to-syncoj).
+- The address of SyncOJ must use the admin port (8000 by default), see [Publish to SyncOJ](publishing.md#publish-to-syncoj).
 
-### Credentials are lost after reopening the standalone panel
+### You need to log in again after reopening the standalone panel
 
-The standalone panel keeps credentials only in memory. Set an environment variable with the same name before starting the panel, and it is read automatically every time.
+The standalone panel keeps logins only in memory. Set an environment variable with the same name before starting the panel, and it is read automatically every time.
 
 ### HOJ says you have no permission to import problems
 

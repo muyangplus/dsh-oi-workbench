@@ -280,14 +280,14 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 ## DOMjudge、QDUOJ 与 UOJ 社区版
 
 1. 预演：`python oj-bridge/publish_problem.py --oj <domjudge|qduoj|uoj> --base <实例> --user <管理员> --problem-dir <题目目录> --hidden --dry-run`，
-   把计划给用户看，确认后去掉 `--dry-run` 执行。密码由用户写入环境变量 `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD` 或 `UOJ_PASSWORD`。
+   把计划给用户看，确认后去掉 `--dry-run` 执行。密码由用户写入环境变量 `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD` 或 `UOJ_PASSWORD`，也可以改用网页登录后的 Cookie（`DOMJUDGE_COOKIE` 等），这时不需要 `--user`。
 2. UOJ 的编号由它分配，发布后把输出中的编号告诉用户。
 3. 编号已存在时脚本会停止。要修改已有题目时，运行 `python oj-bridge/update_problem.py --oj … --problem-dir <题目目录> [--problem-id <编号>]`，把差异与提醒给用户看，
    得到用户明确同意后才能加 `--apply --expect <确认码>`。
 4. 创建比赛：`python oj-bridge/publish_contest.py --oj … --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号>... --dry-run`，确认后去掉 `--dry-run`。
    DOMjudge 只有 `acm`，QDUOJ 有 `oi` 与 `acm`，UOJ 有 `oi` 与 `ioi`。
 
-用户也可以在管理面板中自行发布：「OJ」页填写凭据并检查登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
+用户也可以在管理面板中自行发布：「OJ」页用账号密码或 Cookie/Token 登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
 
 # 9. 管理面板与工具
 
