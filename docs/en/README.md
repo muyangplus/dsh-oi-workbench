@@ -16,8 +16,8 @@ take a problem all the way from choosing a topic to publishing it on a judge.
 - **Import**: turn an existing Hydro, HOJ, or Polygon package into a problem directory that you can edit, judge, and package again.
 - **Package**: build packages for Hydro, HOJ, SyncOJ, HUSTOJ, QDUOJ, Luogu, UOJ, DOMjudge, and DMOJ.
 - **Publish**: publish problems to your own Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, or UOJ. On all of them except SyncOJ, you can also compare and update published problems and create contests.
-- **Run contests**: pick problems by difficulty and topic, generate the contest PDF, sample archives, and Lemon data, create the contest on Hydro or HOJ, and analyze one or more contests to build the next one around weak topics.
-- **Manage**: keep your problem-setting habits in template presets, and save versions of each problem with git.
+- **Run contests**: pick problems by difficulty and topic, generate the contest PDF, sample archives, and Lemon data, create the contest on Hydro, HOJ, DOMjudge, QDUOJ, or UOJ, and analyze one or more contests to build the next one around weak topics.
+- **Manage**: create, filter, and batch-process problems in the panel, send instructions to the agent you are using, keep your problem-setting habits in template presets, and save versions of each problem with git.
 
 It works with DeepSeek Harness, Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, and OpenCode.
 You can also use the management panel or the command-line scripts without an agent.
@@ -95,7 +95,7 @@ The following are available only in Chinese:
 ## Known limitations
 
 - Publishing, comparing, updating, and creating contests on Hydro and HOJ have been verified only on locally hosted instances, not on production sites.
-- Publishing to SyncOJ from the panel uses an access token and requires a SyncOJ version later than 0.6.0. With earlier versions, import the package in its admin site.
+- Publishing to SyncOJ from the panel uses an access token and requires SyncOJ 0.7.0 or later. With earlier versions, import the package in its admin site.
 - On DOMjudge, QDUOJ, and UOJ Community Edition, the panel can publish, compare, and update problems and create contests, but cannot read results. This too was verified only on locally hosted instances.
 - For HUSTOJ, Luogu, and DMOJ, only packages are generated and you import them yourself. HUSTOJ and Luogu packages have not been tested on a real instance.
 - Cursor, Windows, and macOS have not been tested.

@@ -31,6 +31,8 @@ The agent follows the workflow in [SKILL.md](../../skills/algohone/SKILL.md) (Ch
 After each stage, the session shows the progress once, for example `apple  ■■■■□□ 4/6  待完成：题解、打包`.
 Progress only means that the files exist. It does not mean that judging and data checks have passed, so also [check and judge](checking.md) the problem.
 
+You can also [create a problem](panel.md#create-a-problem) in the panel. It generates the configuration, templates, and a skeleton of the model solution, which you then complete yourself or [send to an agent](panel.md#send-instructions-to-an-agent).
+
 ## Problem directory
 
 Each problem is a directory that contains a `spec.json`:
