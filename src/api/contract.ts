@@ -1032,6 +1032,10 @@ export interface WorkbenchState {
   /** Judge machines to compare this computer with, and the one that is chosen. */
   readonly machines: { readonly current: string; readonly list: readonly ReferenceMachine[] }
   readonly batchView: BatchView
+  /** Problems a batch check handles at once; `null` for one per processor core. */
+  readonly batchJobs: number | null
+  /** Processor cores of this computer. */
+  readonly cores: number
   readonly inbox: InboxState
 }
 
@@ -1220,6 +1224,8 @@ export type WorkbenchAction =
   /** Stop after the current problem; a check stops at once and keeps its finished results. */
   | { readonly kind: 'batch-stop' }
   | { readonly kind: 'batch-view'; readonly view: BatchView }
+  /** Change how many problems a batch check handles at once; `null` for one per processor core. */
+  | { readonly kind: 'batch-jobs'; readonly jobs: number | null }
   /** Change difficulty and tags of several problems. */
   | {
     readonly kind: 'problems-edit'

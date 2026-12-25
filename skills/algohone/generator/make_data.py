@@ -26,7 +26,7 @@ make_data.py —— 一键重造数据：用生成器重新生成全部输入，
     - 生成器在题目的临时副本中运行，全部成功之前不改动 data/。
     - 有 validator.cpp 时先校验全部输入，再生成答案。
     - data/ 中有生成器没有给出的输入，或 spec.json 引用的测试点没有生成时停止，不会丢掉手工数据。
-    - 内容有变化的旧文件先备份到 data-backup/<时间>/，没有变化的文件不改写。
+    - 内容有变化的旧文件先备份到 data-backup/<时间>/，没有变化的文件不改写。data-backup/ 自带 .gitignore，不会被 git 提交。
     - 交互题的答案文件由生成器一起写出；其他题目的答案总是取自标程。
 
 退出码: 0 成功，1 失败；失败时输出中没有 [result]，data/ 保持原样。
@@ -43,6 +43,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from check_state import ignored_folder
 from legacy import STATE_FOLDER
 from local_judge import (DEFAULT_COMPILE, Limits, build_program, compile_source, load_spec, parse_memory_mb, parse_time_ms, read_tail,
                          run_command, run_program)
@@ -346,8 +347,7 @@ def install(pdir, output, names, backup):
     old = [n for n in names if os.path.isfile(os.path.join(data, n))]
     folder = None
     if backup and old:
-        parent = os.path.join(pdir, BACKUP)
-        os.makedirs(parent, exist_ok=True)
+        parent = ignored_folder(os.path.join(pdir, BACKUP))
         stamp, count = time.strftime("%Y%m%d-%H%M%S"), 1
         folder = os.path.join(parent, stamp)
         while os.path.exists(folder):

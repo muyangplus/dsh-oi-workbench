@@ -17,7 +17,7 @@ batch_check.py —— 批量检查：对整个题库依次做校验、验题、�
     check     检查题目（check_problem.py），含英文名重名
 
 并行与计时:
-    --jobs 是最多同时处理的题数，缺省为核数。题数不足时，剩余的份额分给每道题内部使用。
+    --jobs 是最多同时处理的题数，缺省为 algohone config batch-jobs 或面板中设置的数，没有设置时为核数。题数不足时，剩余的份额分给每道题内部使用。
     验题要测用时，因此总是逐题进行，期间不做别的事，结果与单独验题一样可靠；--jobs 只限制它同时编译几份程序。
     对拍的 --seconds 按单独对拍时占满全部核心计算，每题分到的核心少时会相应延长。
 
@@ -58,7 +58,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import benchmark
 from check_state import (FOLDER, JUDGE_KEYS, KINDS, changed_files, check_states, input_names, load_record, match_files,
                          now, state_folder, state_path, take_snapshot, tools_digest, write_record)
-from legacy import setting
+from legacy import home_dir, setting
 from library import find_problems, library_root
 from local_judge import CACHE_VARIABLE
 from make_data import MANUAL, DataError, find_commands
@@ -492,12 +492,23 @@ def run_step(runner, step, problems, jobs, results):
     print("%s用时 %s" % (label, duration(time.monotonic() - began)), flush=True)
 
 
+def default_jobs():
+    """这台电脑设置的并行数，由面板或 algohone config 写入 <数据目录>/panel.json；没有写或写错的用核数。"""
+    try:
+        with open(os.path.join(home_dir(), "panel.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = None
+    jobs = saved.get("batchJobs") if isinstance(saved, dict) else None
+    return jobs if type(jobs) is int and 1 <= jobs <= 256 else os.cpu_count() or 1
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="批量检查整个题库，可以中断后继续，最后给出汇总表")
     parser.add_argument("paths", nargs="*", metavar="目录", help="题库目录或题目目录，缺省为 AHO_ROOT 或当前目录")
     parser.add_argument("--steps", default=DEFAULT_STEPS, metavar="步骤",
                         help="要做的步骤，用逗号分隔，可选 %s，缺省 %s。data 会改写 data/" % ("、".join(STEPS), DEFAULT_STEPS))
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1, metavar="N", help="最多同时处理几题，缺省为核数；验题总是逐题进行")
+    parser.add_argument("--jobs", type=int, default=default_jobs(), metavar="N", help="最多同时处理几题，缺省为设置的并行数，没有设置时为核数；验题总是逐题进行")
     again = parser.add_mutually_exclusive_group()
     again.add_argument("--rerun", action="store_true", help="全部重做，不沿用以前的结果")
     again.add_argument("--failed", action="store_true", help="只重跑上次没有通过或待复测的题目，其余沿用上次结果")

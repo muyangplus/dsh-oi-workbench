@@ -32,6 +32,18 @@ export declare class BatchRunner {
  * @returns a listener for stdout, however it is split into chunks.
  */
 export declare function checkListener(batch: BatchRunner, names: ReadonlyMap<string, string>, steps: readonly BatchStep[]): (chunk: string) => void;
-/** The saved choice of where batch operations appear; the bar unless the user changed it. */
-export declare function readBatchView(homeDir: string): BatchView;
-export declare function saveBatchView(homeDir: string, batchView: BatchView): void;
+/** Smallest and largest number of problems handled at once. */
+export declare const BATCH_JOBS: readonly [1, 256];
+/** Whether a value can be saved as the number of problems handled at once. */
+export declare function isBatchJobs(value: unknown): value is number;
+/** What the user chose for batches. */
+export interface BatchSettings {
+    /** Where batch operations appear; the bar unless the user changed it. */
+    readonly batchView: BatchView;
+    /** Problems handled at once, also read by `default_jobs` in `generator/batch_check.py`; `null` for one per processor core. */
+    readonly batchJobs: number | null;
+}
+/** The saved choices; anything missing or invalid gets its default. */
+export declare function readBatchSettings(homeDir: string): BatchSettings;
+/** Change some of the choices; the values must be valid. */
+export declare function saveBatchSettings(homeDir: string, change: Partial<BatchSettings>): void;
