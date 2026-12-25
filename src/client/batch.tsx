@@ -141,7 +141,10 @@ function EditForm({ state, selected, disabled, run }: BatchContext): ReactElemen
             {edits.map((edit) => <li key={edit.name}><strong title={edit.name}>{splitName(edit.name).title}</strong><span className="aho-hint">{factsOf(edit.before)} → {factsOf(edit.after)}</span></li>)}
           </ul>
           <div className="aho-row">
-            <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => void run('problems-edit', '改难度与知识点', { ...change, dryRun: false }).then(() => setPreview(null))}>确认改 {edits.length} 道</button>
+            <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => void run('problems-edit', '改难度与知识点', { ...change, dryRun: false }).then((ok) => {
+              setPreview(null)
+              if (ok) for (const clear of [setDifficulty, setAdd, setRemove]) clear('')
+            })}>确认改 {edits.length} 道</button>
             {online === 0 ? null : <span className="aho-hint">其中 {online} 道已发布，改后会提示更新 OJ。</span>}
           </div>
         </>
@@ -374,7 +377,7 @@ function jobText(job: BatchJob): string {
     return `${job.title}${at === undefined ? '' : `：${job.step === undefined ? '' : `正在${BATCH_STEPS[job.step]} `}${itemTitle(job, at.name)}`}`
   }
   const count = (status: BatchItem['status']): number => job.items.filter((item) => item.status === status).length
-  const parts = ([['ok', '道完成'], ['failed', '道没有通过'], ['warn', '道要留意'], ['skipped', '道没有做']] as const)
+  const parts = ([['ok', '道完成'], ['failed', '道没有通过'], ['warn', '道要留意'], ['skipped', '道没有做完']] as const)
     .map(([status, label]) => [count(status), job.op === 'publish-plan' ? { ok: '道可以发布', failed: '道有问题', warn: '', skipped: '道不用更新' }[status] : job.op !== 'check' && status === 'failed' ? '道失败' : label] as const)
     .filter(([number]) => number > 0).map(([number, label]) => `${number} ${job.op === 'contest-build' ? label.replace('道', '场') : label}`)
   return `${job.title}${job.status === 'stopped' ? '，已停止' : ''}：${[job.message, parts.join('，')].filter((text) => text !== '').join('。')}`

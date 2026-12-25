@@ -127,6 +127,7 @@
 | `preset-save` | `id`、`item`、`value` | 修改一项，`value` 为 `null` 或空白时恢复默认。`item` 是 `rules`、`parts`、`cover`、`levels` 或文字模板 `code`、`editorial`、`statement`、`requirements`、`misleading`、`contest`。`rules` 中没有给出的字段保持不变。代码模板按预设的 C++ 标准检查能否编译，不通过也会保存。各项的用法见 `specs/user-content.md` §5 | `algohone template <模板> <文件 或 none>` |
 | `topic-save` | `preset`、`topic`（省略时新增）、`name`、`aliases`、`difficulty`、`included`、`retag` | 修改知识点。名称与别名对所有预设生效，难度与是否收录只对 `preset` 生效；改名后旧名成为别名。`retag` 是要一起改标签的题目目录 | 无 |
 | `topic-merge` | `from`、`into`、`retag` | 把几个知识点并入一个，原来的名称都成为别名 | 无 |
+| `topics-include` | `preset`、`topics`、`included` | 批量启用或停用知识点。内置预设拒绝修改 | 无 |
 | `topic-delete` | `topic` | 删除自己添加的知识点，题目标签不变 | 无 |
 | `open` | `dir` | 打开目录 | 系统文件管理器 |
 | `oj-save` | `profile` | 新增或更新连接档案 | 写入 OJ 配置 |
@@ -156,12 +157,21 @@
 | `env-install` | `agent`、`scope=user/project` | 接入或更新一个 agent | `algohone install --agent <agent>` |
 | `env-uninstall` | `agent`、`scope` | 断开一个 agent | `algohone uninstall --agent <agent>` |
 | `git-init` | 无 | 把 root 变成 git 仓库，并写入缺少的 `.gitignore` 与 `.gitattributes` | `git init` |
-| `git-save` | `dir`（省略时为全部题目）、`message`、`data`（缺省为假） | 保存版本。`data/` 只在 `data` 为真或以前保存过时包含；拒绝超过 100 MB 的文件 | `git add`、`git commit --only` |
+| `git-save` | `dir`，或 `dirs`（多道题），都省略时为全部题目、`message`、`data`（缺省为假） | 保存版本。`data/` 只在 `data` 为真或以前保存过时包含；拒绝超过 100 MB 的文件 | `git add`、`git commit --only` |
 | `git-restore` | `dir`、`version` | 自动保存当前内容，再把题目退回到该版本并保存 | `git checkout <version> -- <dir>` |
 | `git-push` | `accept` | 省略 `accept` 时不推送，返回 `push`；`accept` 是用户确认过的 `push.visibility`，重新检查后仓库公开或无法确认且与它不同时拒绝 | `git push` |
 | `update-check` | 无 | 检查更新并取得更新日志 | `algohone update --check` |
 | `update-install` | 无 | 安装检查到的新版本 | `algohone update` |
 | `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `algohone config` |
+| `problems-edit` | `dirs`、`difficulty`、`add`、`remove`、`dryRun` | 修改多道题的难度与知识点，改动前后的内容在 `edits`。`dryRun` 缺省为真 | 写入 `spec.json` |
+| `blind-export` | `dirs` | 导出多道题的盲审题面 | `algohone blind export` |
+| `batch-check` | `dirs`、`steps`、`rerun` | 批量检查，`steps` 含 `data` 时重造数据。在后台进行，用 §3.12 查询，下同 | `python generator/batch_check.py <dir>...` |
+| `batch-build` | `dirs`、`target` | 批量打包 | 逐题同 `build` |
+| `batch-publish-plan` | `dirs`、`profileId` | 逐题核对，列出要新建与更新的题目，不改动 OJ | 逐题同 `publish` 预演与 `oj-compare` |
+| `batch-publish` | `profileId`、`items`（每项 `dir`、`pid`、`expect`） | 按核对过的名单发布，带 `expect` 的更新线上题目 | 逐题同 `publish` 与 `oj-update` |
+| `batch-contest-build` | `ids` | 批量构建比赛 | 逐场同 `contest-build` |
+| `batch-stop` | 无 | 停止正在进行的批量任务，保留已经完成的结果 | 无 |
+| `batch-view` | `view`：`bar` 或 `page` | 批量操作显示在底部还是右侧，默认 `bar` | 无 |
 | `retest-save` | `settings`：`enabled`、`times`（1 到 100）、`percent`（1 到 50）中的若干项 | 超时一点点时是否自动重测，适用于这台电脑上的全部题目 | `algohone config retest` |
 
 响应为 `ActionOutcome`：
@@ -173,6 +183,8 @@
 | `command` | 子进程结果，可选：`ok`、`exitCode`、`stdout`、`stderr`、`durationMs`、`argv` |
 | `state` | 写操作后的 `WorkbenchState`；只读动作省略 |
 | `job` | 实际发布时返回已启动的发布任务 |
+| `batch` | 刚启动的批量任务，内容同 §3.12 |
+| `edits` | `problems-edit` 的改动，每题一项：`name`、`before`、`after` |
 | `picked` | `contest-pick` 的结果，每组一项：`problems`、缺少的题数 `missing`、差一点符合条件的题数 `skipped`（`used` / `unfinished` / `unrated` / `taken`） |
 | `contests` | `syncoj-contests` 读到的场次 |
 | `comparison` | `oj-compare` 的结果：`same`、`fingerprint`、`changes`（差异）、`extras`（线上多出的测试数据）、`facts`、`warnings` |
@@ -206,6 +218,11 @@
 
 返回一套预设的完整内容：§3.1 中的字段，加上 `texts`（各模板的 `path`、`text` 与示例 `example`）与 `topics`
 （知识点的 `id`、`name`、`aliases`、`group`、`difficulty`、`included`、`custom`）。省略 `id` 时为正在使用的预设，没有这个预设时返回 400。
+
+### 3.12 GET /algohone/api/batch
+
+返回当前或最近一次批量任务，没有时为 `null`：`status`（`running` / `stopping` / `done` / `stopped` / `failed`）、`done`、`total` 与每道题的 `items`。
+同一时间只有一个批量任务，进行时拒绝其他耗时的动作。只保存在内存中，面板服务退出后任务停止。
 
 ## 4. OJ 连接档案
 

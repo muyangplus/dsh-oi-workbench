@@ -2025,7 +2025,7 @@ export const STYLES = `
 }
 .aho-dock.is-inline {
   position: sticky;
-  bottom: 0;
+  bottom: -20px;
   padding: 0;
   border: none;
 }
