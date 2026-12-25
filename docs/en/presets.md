@@ -6,25 +6,31 @@ This page explains how template presets set the defaults for new problems and co
 
 A preset contains the scoring method, templates, and authoring requirements. It only affects new problems and contests. Switching or editing a preset never changes existing problems.
 
-Two presets are built in. They are read-only, so copy one to change it:
+Three presets are built in, one for each contest series. They are read-only, so copy one to change it:
 
-| | NOI | XCPC |
-|---|---|---|
-| Scoring | Per test, with partial scores | Only if all tests pass |
-| Contest rule | `oi` | `acm` |
-| I/O | Files | Standard input and output |
-| C++ options | C++14, `-O2` | C++20, `-O2` |
-| Time limit of other languages | Java, Kotlin, and Python get 2 times the C++ limit | Same as C++ |
-| Statement | Test table, special properties, and large samples | Overall data ranges only, no large samples |
-| Editorial | Seven sections | No partial-score section |
-| Cover | File names, limits, and tests | Problem number, title, and limits |
+| | NOI | XCPC | IOI |
+|---|---|---|---|
+| Scoring | Per test, with partial scores | Only if all tests pass | Per subtask |
+| Contest rule | `oi` | `acm` | `ioi` |
+| I/O | Files | Standard input and output | Standard input and output |
+| Languages | C++ | C++, C, Java, Kotlin, Python | C++ |
+| C++ options | C++14, `-O2` | C++20, `-O2` | C++20, `-O2` |
+| Time limit of other languages | Java, Kotlin, and Python get 2 times the C++ limit | Same as C++ | Same as C++ |
+| Default limits | 1 second, 512 MB | 1 second, 512 MB | 1 second, 512 MB |
+| Contest length | 4 hours | 5 hours | 5 hours |
+| Statement | Test table, special properties, and large samples | Overall data ranges only, no large samples | Subtask table, no large samples |
+| Editorial | Seven sections | No partial-score section | Partial scores by subtask |
+| Topics | All | Without file I/O | Without what the official syllabus excludes or puts outside its focus |
+| Cover | File names, limits, and tests | Problem number, title, and limits | Problem number, title, and limits |
+
+At the real IOI, contestants implement functions. Most judges do not support such problems, so the IOI preset uses standard input and output. Tell the agent if you need function-style problems.
 
 There is also "My preset" (我的预设), which is based on NOI and is used by default. In the Templates (模板) tab of the panel you can switch, copy, rename, and delete presets, and edit the items below.
 Items you have not changed follow the built-in preset that the copy came from:
 
 | Item | Purpose |
 |---|---|
-| Rules and judging (赛制与评测) | Scoring, I/O, C++ standard, optimization level, and time factors for new problems, and the contest rule selected by default when publishing a contest |
+| Rules and judging (赛制与评测) | Scoring, I/O, C++ standard, optimization level, time factors, and default limits for new problems, the languages contestants may use, and the contest rule and length selected by default when publishing a contest |
 | Parts of the statement (题面包含的部分) | Whether new problems have a background, sample explanations, large samples, the test table, time and memory limits, and notes and hints, and whether sample explanations are [misleading](authoring.md#misleading-sample-explanations) |
 | Code template (代码模板) | The skeleton for new C++ code written by the agent: model, brute-force, and wrong solutions, and code in editorials. Your headers, macros, and habits are kept |
 | Editorial template (题解模板) | Sections, order, and fixed text of editorials. The notes in `{{ }}` are replaced with content |
@@ -34,6 +40,25 @@ Items you have not changed follow the built-in preset that the copy came from:
 | Cover and notices (封面与注意事项) | Subtitle, level, and notices on the first page of the contest PDF |
 | Contest description (比赛说明) | The description used when creating a contest on a judge. You can use `{{比赛名称}}` (contest name), `{{开始时间}}` (start time), and others |
 | Topics and difficulty (知识点与难度) | See the [next section](#topics-and-difficulty) |
+
+The languages are printed on the cover and told to the agent. They do not change which languages the judge accepts.
+
+### Contest series
+
+The contest series sets the defaults of everything above. Choose it in the [guide](panel.md#guide) of the panel, or with a command:
+
+```bash
+algohone series                  # view, * marks the one in use
+algohone series xcpc --dry-run   # only list the defaults that would change
+algohone series xcpc             # use the ICPC / CCPC defaults
+```
+
+- You can choose `noi`, `xcpc`, `ioi`, or `custom`. With `custom` the defaults stay as they are, and you change them one by one.
+- Only the parts of the preset in use that you have not changed follow the series. If a built-in preset is in use, the matching one takes its place.
+- Existing problems do not change. The cover, description, and default rule of contest plans without their own preset change with the series.
+- It also decides the default [reference machine](checking.md#reference-machine) for measuring speed.
+
+### Single contests and commands
 
 A contest can use a different preset, chosen in its contest plan. This only affects its cover, description, default rule, and new problems set for it.
 If the selected problems have partial scores but the preset scores only when all tests pass, the panel reminds you and does not change the problems.

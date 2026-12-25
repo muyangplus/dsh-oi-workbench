@@ -6,8 +6,8 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { CPP_STANDARDS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, RELAXED_LANGUAGES, STATEMENT_PARTS, TEMPLATE_LABELS } from '../api/contract.js'
-import type { ContestRule, CppStandard, OptimizeLevel, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, RelaxedLanguage, StatementPartKey, TemplateKind, WorkbenchState } from '../api/contract.js'
+import { CONTEST_LANGUAGES, CPP_STANDARDS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, RELAXED_LANGUAGES, STATEMENT_PARTS, TEMPLATE_LABELS } from '../api/contract.js'
+import type { ContestLanguage, ContestRule, CppStandard, OptimizeLevel, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, RelaxedLanguage, StatementPartKey, TemplateKind, WorkbenchState } from '../api/contract.js'
 import { fetchPreset } from './api.js'
 import { PlusIcon, TrashIcon } from './icons.js'
 import { DetailHead, SplitView } from './layout.js'
@@ -223,7 +223,14 @@ function TextEditor(props: EditorProps<string> & { readonly kind: TemplateKind; 
 function RulesEditor(props: EditorProps<PresetRules> & { readonly rules: PresetRules; readonly changed: boolean }): ReactElement {
   const [draft, setDraft] = useState(props.rules)
   const [factors, setFactors] = useState<Record<RelaxedLanguage, string>>(() => mapLanguages((key) => String(props.rules.timeFactors[key])))
-  const select = <K extends Exclude<keyof PresetRules, 'timeFactors'>>(key: K, label: string, options: Readonly<Record<PresetRules[K], string>>): ReactElement => (
+  const [amounts, setAmounts] = useState({ timeMs: String(props.rules.timeMs), memoryMb: String(props.rules.memoryMb), hours: String(props.rules.hours) })
+  const amount = (key: keyof typeof amounts, label: string): ReactElement => (
+    <label className="aho-field">
+      <span>{label}</span>
+      <input className="aho-input" type="number" min={1} step={key === 'hours' ? 0.5 : 1} value={amounts[key]} disabled={props.disabled || props.readOnly} onChange={(event) => setAmounts({ ...amounts, [key]: event.target.value })} />
+    </label>
+  )
+  const select = <K extends 'scoring' | 'io' | 'contest' | 'cppStandard' | 'optimize'>(key: K, label: string, options: Readonly<Record<PresetRules[K], string>>): ReactElement => (
     <label className="aho-field">
       <span>{label}</span>
       <select className="aho-select" value={draft[key]} disabled={props.disabled || props.readOnly} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}>
@@ -254,9 +261,22 @@ function RulesEditor(props: EditorProps<PresetRules> & { readonly rules: PresetR
             />
           </label>
         ))}
+        {amount('timeMs', '新题的时限（毫秒）')}
+        {amount('memoryMb', '新题的空间（MB）')}
+        {amount('hours', '比赛时长（小时）')}
       </div>
+      <div className="aho-row" role="group" aria-label="选手可用的语言">
+        <span>选手可用的语言</span>
+        {(Object.keys(CONTEST_LANGUAGES) as ContestLanguage[]).map((key) => (
+          <label key={key} className="aho-check">
+            <input type="checkbox" checked={draft.languages.includes(key)} disabled={props.disabled || props.readOnly} onChange={(event) => setDraft({ ...draft, languages: event.target.checked ? [...draft.languages, key] : draft.languages.filter((entry) => entry !== key) })} />
+            {CONTEST_LANGUAGES[key]}
+          </label>
+        ))}
+      </div>
+      <span className="aho-hint">可用的语言写在试卷封面上，并告诉 agent，不会修改 OJ 上允许提交的语言。</span>
       <span className="aho-hint">只决定新题的默认值，已有的题目不变，发布时仍可改选赛制。赛制为 ACM 时，试卷封面改为题目列表。</span>
-      {props.readOnly ? null : <EditorButtons disabled={props.disabled} changed={props.changed} onReset={() => props.onSave(null)} onCancel={props.onCancel} onSave={() => props.onSave({ ...draft, timeFactors: mapLanguages((key) => Number(factors[key])) })} />}
+      {props.readOnly ? null : <EditorButtons disabled={props.disabled} changed={props.changed} onReset={() => props.onSave(null)} onCancel={props.onCancel} onSave={() => props.onSave({ ...draft, timeFactors: mapLanguages((key) => Number(factors[key])), timeMs: Number(amounts.timeMs), memoryMb: Number(amounts.memoryMb), hours: Number(amounts.hours) })} />}
     </div>
   )
 }

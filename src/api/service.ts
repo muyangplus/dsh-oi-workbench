@@ -60,7 +60,7 @@ import type {
   PresetItem,
   Topic,
 } from './contract.js'
-import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, STATEMENT_PARTS, TEMPLATE_LABELS, isBasicOj } from './contract.js'
+import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, STATEMENT_PARTS, TEMPLATE_LABELS, isBasicOj } from './contract.js'
 import { ProcessCredentials, type CredentialStore } from './credentials.js'
 import { COMMAND_TIMEOUT_MS, runCommand, type RunOptions } from './command.js'
 import { openDirectory } from './desktop.js'
@@ -74,8 +74,9 @@ import { BatchRunner, checkListener, readBatchView, saveBatchView } from './batc
 import { Inbox, TEXT_LIMIT } from './inbox.js'
 import { fillContest, PresetError, PresetStore, replaceDifficulty, replaceStatement, replaceTags } from './presets.js'
 import { isJudgingNumber, readJudging, saveJudging } from './judging.js'
-import { readGuide, saveGuide } from './guide.js'
-import { speedAdvice, speedText } from './speed.js'
+import { readGuide, readMachine, saveGuide } from './guide.js'
+import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
+import { compareWith, speedAdvice, speedText } from './speed.js'
 import { isRetestNumber, readRetest, saveRetest } from './retest.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
@@ -425,6 +426,7 @@ export class WorkbenchService {
       update: this.updater.state(),
       retest: readRetest(this.homeDir),
       judging: readJudging(this.homeDir),
+      machines: this.machines(),
       guide: readGuide(this.homeDir, problems.length > 0 || contests.length > 0 || oj.profiles.length > 0),
       inbox: this.inbox.state(),
       batchView: readBatchView(this.homeDir),
@@ -639,6 +641,10 @@ export class WorkbenchService {
       case 'retest-save': return this.saveRetest(action)
       case 'judging-save': return this.saveJudging(action)
       case 'speed-check': return this.checkSpeed()
+      case 'machine-use':
+      case 'machine-add':
+      case 'machine-remove': return configTurn(() => this.changeMachines(action))
+      case 'series-use': return configTurn(() => this.useSeries(action))
       case 'guide-done':
         saveGuide(this.homeDir, { done: true })
         return { ok: true, message: '引导已结束，可以在「帮助」中重新打开', state: await this.state() }
@@ -1120,9 +1126,60 @@ export class WorkbenchService {
     if (!command.ok) return { ok: false, message: command.stderr.trim().split('\n').at(-1)?.replace(/^\[error\] /, '') || `测速没有完成（exit ${command.exitCode}）`, command }
     const speed = JSON.parse(command.stdout) as SpeedReport
     saveGuide(this.homeDir, { speed })
-    const { title, text, factor } = speedAdvice(speed, readJudging(this.homeDir))
+    const { current, list } = this.machines()
+    const compared = compareWith(speed, list.find((entry) => entry.id === current))
+    const { title, text, factor } = speedAdvice(compared, readJudging(this.homeDir))
     const suggestion = factor === undefined ? '' : `建议的倍数是 ${factor}。`
-    return { ok: true, message: `与内置标准环境相比：${speedText(speed.ratio)}。${title}。${text}${suggestion}`, command, speed, state: await this.state() }
+    return { ok: true, message: `与「${compared.machine}」相比：${speedText(compared.ratio)}${compared.estimate === undefined ? '' : `（估计值，${speedText(compared.estimate.low)}到${speedText(compared.estimate.high)}之间）`}。${title}。${text}${suggestion}`, command, speed, state: await this.state() }
+  }
+
+  /** Every judge machine to compare with, and the one in use: the user's choice, or that of the series. */
+  private machines(): WorkbenchState['machines'] {
+    const list = listMachines(this.homeDir, this.skillsDir)
+    const known = [readMachine(this.homeDir), this.presets.machine()].find((id) => id !== undefined && list.some((machine) => machine.id === id))
+    return { current: known ?? 'builtin', list }
+  }
+
+  private async changeMachines(action: Extract<WorkbenchAction, { kind: `machine-${string}` }>): Promise<ActionOutcome> {
+    try {
+      if (action.kind === 'machine-use') {
+        const machine = this.machines().list.find((entry) => entry.id === action.id)
+        if (action.id !== null && machine === undefined) throw new BadRequestError(`没有这台参考机器：${String(action.id)}`)
+        saveGuide(this.homeDir, { machine: action.id })
+        return { ok: true, message: machine === undefined ? '参考环境改为跟随赛事系列' : `参考环境改为：${machine.name}`, state: await this.state() }
+      }
+      if (action.kind === 'machine-remove') {
+        const { id, name } = removeMachine(this.homeDir, action.id)
+        if (readMachine(this.homeDir) === id) saveGuide(this.homeDir, { machine: null })
+        return { ok: true, message: `已删除：${name}`, state: await this.state() }
+      }
+      // Kept apart from the options: the text comes from somebody else.
+      const command = await this.runPython(this.requireScript(join(this.skillsDir, 'generator', 'speed_check.py')), ['--json', `--read=${requireString(action.result, 'result')}`])
+      if (!command.ok) throw new BadRequestError(command.stderr.trim().split('\n').at(-1)?.replace(/^\[error\] /, '') || '不能识别这个测速结果')
+      const machine = addMachine(this.homeDir, action.name, JSON.parse(command.stdout) as SpeedReport)
+      saveGuide(this.homeDir, { machine: machine.id })
+      return { ok: true, message: `已添加并选用：${machine.name}`, id: machine.id, state: await this.state() }
+    } catch (error) {
+      throw error instanceof MachineError ? new BadRequestError(error.message) : error
+    }
+  }
+
+  /** Let the defaults follow a series of contests, or tell what that would change. */
+  private async useSeries({ series, preview }: Extract<WorkbenchAction, { kind: 'series-use' }>): Promise<ActionOutcome> {
+    const contests = (await this.readContests()).filter((contest) => contest.preset === undefined).length
+    const before = this.machines()
+    const plan = asBadRequest(() => this.presets.useSeries(series, preview === true))
+    const nameOf = (id: string): string => before.list.find((machine) => machine.id === id)?.name ?? id
+    // A machine the user chose stays.
+    const next = plan.series === (await this.preset()).series && preview === true ? before.current : this.presets.seriesMachine(plan.series)
+    const moved = readMachine(this.homeDir) === undefined && next !== before.current
+    const seriesPlan = { ...plan, changes: [...plan.changes, ...(moved ? [{ label: '参考环境', from: nameOf(before.current), to: nameOf(next) }] : [])], contests }
+    const { label } = SERIES[seriesPlan.series]
+    return {
+      ok: true, seriesPlan,
+      message: preview === true ? `改为 ${label} 会改变 ${seriesPlan.changes.length} 项默认值` : `新的题目和比赛将按 ${label} 生成，已有的题目不变`,
+      state: await this.state(),
+    }
   }
 
   /** A template preset with its texts and topics. @param id - omitted: the one in use. */
@@ -2378,12 +2435,12 @@ export class WorkbenchService {
 }
 
 /** What an agent needs to know before it writes something new, as the status tools report it. */
-export function presetSummary({ id, name, rules, parts, levels, texts }: PresetDetail): JsonRecord {
-  const { cppStandard, optimize, timeFactors, ...defaults } = rules
+export function presetSummary({ id, name, series, rules, parts, levels, texts }: PresetDetail): JsonRecord {
+  const { cppStandard, optimize, timeFactors, languages, timeMs, memoryMb, hours: _, ...defaults } = rules
   const statement = { ...(parts.hide.length === 0 ? {} : { hide: parts.hide }), ...(parts.misleading ? { misleading: true } : {}) }
   const labels = (hidden: boolean): string => (Object.keys(STATEMENT_PARTS) as StatementPartKey[]).filter((key) => parts.hide.includes(key) === hidden).map((key) => STATEMENT_PARTS[key]).join('、')
   return {
-    preset: { id, name, ...defaults, levels: levels.map((level) => `${level.name} ${level.min}–${level.max}`).join('，') },
+    preset: { id, name, series: SERIES[series].label, ...defaults, languages: languages.map((key) => CONTEST_LANGUAGES[key]).join('、'), defaultTime: `${timeMs}ms`, defaultMemory: `${memoryMb}m`, levels: levels.map((level) => `${level.name} ${level.min}–${level.max}`).join('，') },
     // Goes into `spec.json` of a new problem as it is.
     newProblem: { compile: { cpp: `-${optimize} -std=${cppStandard} -static` }, timeFactors, ...(Object.keys(statement).length === 0 ? {} : { statement }) },
     statementParts: { write: labels(false), leaveOut: labels(true), misleading: parts.misleading },

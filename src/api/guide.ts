@@ -11,6 +11,8 @@ import type { GuideState, SpeedReport } from './contract.js'
 interface Saved {
   readonly done?: boolean
   readonly speed?: SpeedReport
+  /** Machine to compare with; `null` follows the series. */
+  readonly machine?: string | null
 }
 
 function read(homeDir: string): Saved {
@@ -26,6 +28,12 @@ export function readGuide(homeDir: string, used: boolean): GuideState {
   const { done, speed } = read(homeDir)
   const valid = typeof speed?.ratio === 'number' && Array.isArray(speed.parts)
   return { status: done === true ? 'done' : used ? 'news' : 'new', ...(valid ? { speed } : {}) }
+}
+
+/** The machine the user chose to compare with, if any. */
+export function readMachine(homeDir: string): string | undefined {
+  const { machine } = read(homeDir)
+  return typeof machine === 'string' ? machine : undefined
 }
 
 export function saveGuide(homeDir: string, change: Saved): void {

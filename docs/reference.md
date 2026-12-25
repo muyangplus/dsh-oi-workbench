@@ -29,7 +29,8 @@
 | `algohone inbox wait [--agent <名称>] [--timeout <秒>] [--json]` | 等待[面板发送的指令](panel.md#把指令发送给-agent)，收到后输出并结束，默认最多等 110 分钟 |
 | `algohone inbox done <编号> [--summary <结果>] [--failed]` | 报告一条指令的结果 |
 | `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib、其他解法语言与 XeLaTeX，并给出修复方法 |
-| `algohone speed [--json]` | [比对这台电脑与内置标准环境的速度](checking.md#比对这台电脑的速度)，给出判断超时的倍数的建议 |
+| `algohone speed [--share] [--json]` | [比对这台电脑与参考环境的速度](checking.md#比对这台电脑的速度)，给出判断超时的倍数的建议；`--share` 只输出一行结果，[发给别人用来比对](checking.md#让别人代测) |
+| `algohone series [<系列>] [--dry-run] [--json]` | 查看或选择[赛事系列](presets.md#赛事系列)：`noi`、`xcpc`、`ioi`、`custom`；`--dry-run` 只列出会改变的默认值 |
 | `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](presets.md#模板预设) |
 | `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`misleading`、`contest` |
 | `algohone --help`、`algohone --version` | 查看用法与版本 |
@@ -124,6 +125,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/update.json` | 更新设置 |
 | `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |
 | `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](presets.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
+| `~/.algohone/machines.json` | 添加的[参考环境](checking.md#参考环境) |
 | `~/.algohone/topics.json` | [知识点](presets.md#知识点与难度)的名称、别名、归类与自己添加的知识点 |
 | `~/.algohone/topic-groups.json` | 改过或自己添加的[知识点大类](presets.md#知识点与难度)与颜色 |
 | `~/.algohone/kb/`、`reference/` | 自定义知识库与参考题 |

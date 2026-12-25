@@ -96,7 +96,7 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
 
 ## 5. 模板预设
 
-一套预设决定新题与新比赛的默认值。内置 `noi` 与 `xcpc` 只读，位于技能目录的 `presets/`；用户的「我的预设」（`mine`）总是存在，
+一套预设决定新题与新比赛的默认值。内置 `noi`、`xcpc` 与 `ioi` 只读，分别对应一个赛事系列，位于技能目录的 `presets/`；用户的「我的预设」（`mine`）总是存在，
 其余由复制得到，编号为 `preset-N`。没有修改的项目沿用它复制自的内置预设。设置了环境变量 `AHO_HOME` 时位于该目录下。
 
 | 文件 | 内容 |
@@ -107,10 +107,10 @@ frontmatter 支持：`key: value`、`key: [a, b]`、`key:` + `- item` 列表、
 | `requirements.md` | 出题要求，出题前必须读，与内置规范冲突时以它为准 |
 | `misleading.md` | 误导向提示词，样例解释开启误导向时按它写，见 `statement-style.md` 第 7 节 |
 | `contest.md` | 在 OJ 上创建比赛时的说明，可以使用 `{{比赛名称}}`、`{{题数}}`、`{{赛制}}`、`{{开始时间}}`、`{{结束时间}}`、`{{时长}}` |
-| `preset.json` | 其余项目，只写修改过的：`rules`、`parts`（题面包含的部分）、`cover`、`levels`、`topics` |
+| `preset.json` | 其余项目，只写修改过的：`base` 与 `custom`（赛事系列）、`rules`（含可用语言、默认限制与比赛时长）、`parts`（题面包含的部分）、`cover`、`levels`、`topics` |
 
 - 读取用 `python generator/presets.py [--preset <预设>] [--topics] [--json]` 或 `algohone_status`、`algohone_preset`，不要自行拼路径。
-- 修改在面板「模板」页或用 `algohone preset`、`algohone template` 进行。agent 只在用户要求时修改。
+- 修改在面板「模板」页或用 `algohone series`、`algohone preset`、`algohone template` 进行。agent 只在用户要求时修改。
 - **知识点**：`topics.json` 保存用户对名称、别名与归类的修改和自己添加的知识点，`topic-groups.json` 保存大类的名称与颜色，所有预设共用；难度、是否收录与难度等级属于某一套预设。
   改名或合并后旧名成为别名，组卷两种写法都认得。题目的 `tags` 与 `difficulty` 不会自动改动。
 

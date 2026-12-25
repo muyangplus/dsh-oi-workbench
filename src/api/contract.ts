@@ -755,6 +755,8 @@ export interface SpeedReport {
   readonly busy: string | null
   /** The machine it is compared with. */
   readonly standard: string
+  /** One line that carries the result to another computer. */
+  readonly share?: string
 }
 
 /** One line of the environment check. */
@@ -861,8 +863,17 @@ export interface PresetRules {
   readonly optimize: OptimizeLevel
   /** How many times the limit of C++ solutions in other languages get. */
   readonly timeFactors: Readonly<Record<RelaxedLanguage, number>>
+  /** Languages contestants may use, told to the agent and printed on the paper. */
+  readonly languages: readonly ContestLanguage[]
+  /** Limits a new problem starts with. */
+  readonly timeMs: number
+  readonly memoryMb: number
+  /** Length of a contest. */
+  readonly hours: number
 }
 
+export const CONTEST_LANGUAGES = { cpp: 'C++', c: 'C', java: 'Java', kotlin: 'Kotlin', python: 'Python' } as const
+export type ContestLanguage = keyof typeof CONTEST_LANGUAGES
 export const CPP_STANDARDS = ['c++14', 'c++17', 'c++20', 'c++23', 'c++26'] as const
 export type CppStandard = typeof CPP_STANDARDS[number]
 export const OPTIMIZE_LEVELS = ['O0', 'O1', 'O2', 'O3'] as const
@@ -895,6 +906,42 @@ export interface DifficultyLevel {
 /** One item of a preset that can be changed on its own. */
 export type PresetItem = 'rules' | 'parts' | 'cover' | 'levels' | TemplateKind
 
+/** Kinds of contests the guide offers. All but `custom` are built-in presets. */
+export const SERIES = {
+  noi: { label: 'NOI 系列', use: 'CSP、NOIP、省选、NOI' },
+  xcpc: { label: 'ICPC / CCPC', use: '区域赛、省赛、校赛' },
+  ioi: { label: 'IOI', use: '按子任务给分' },
+  custom: { label: '自定义', use: '自己的 OJ 或其他赛制，默认值自己决定' },
+} as const
+export type SeriesId = keyof typeof SERIES
+
+/** What choosing another series does to the defaults of new problems and contests. */
+export interface SeriesPlan {
+  readonly series: SeriesId
+  /** Defaults that become different. */
+  readonly changes: readonly { readonly label: string; readonly from: string; readonly to: string }[]
+  /** Items the user changed, which stay as they are. */
+  readonly kept: readonly string[]
+  /** Contest plans without a preset of their own; they follow the new defaults as well. */
+  readonly contests: number
+}
+
+/** A judge machine this computer can be compared with. Never decides whether a solution is too slow. */
+export interface ReferenceMachine {
+  readonly id: string
+  readonly name: string
+  /** `estimate`: from public benchmarks; `measured`: a result somebody sent; `unknown`: public data does not allow an estimate. */
+  readonly kind: 'estimate' | 'measured' | 'unknown' | 'own' | 'builtin'
+  /** How many times slower than the built-in standard machine, with the range it is believed to be in. */
+  readonly ratio?: number
+  readonly low?: number
+  readonly high?: number
+  readonly detail: string
+  /** Where the numbers come from and how far they can be trusted. */
+  readonly note: string
+  readonly source?: string
+}
+
 /** A named set of defaults and templates. */
 export interface Preset {
   readonly id: string
@@ -906,6 +953,7 @@ export interface Preset {
   /** Built-in preset that unchanged items follow. */
   readonly base: string
   readonly baseName: string
+  readonly series: SeriesId
   readonly changed: readonly (Exclude<PresetItem, 'levels'> | 'knowledge')[]
   readonly rules: PresetRules
   readonly parts: PresetParts
@@ -984,6 +1032,8 @@ export interface WorkbenchState {
   readonly retest: RetestSettings
   readonly judging: JudgingSettings
   readonly guide: GuideState
+  /** Judge machines to compare this computer with, and the one that is chosen. */
+  readonly machines: { readonly current: string; readonly list: readonly ReferenceMachine[] }
   readonly batchView: BatchView
   readonly inbox: InboxState
 }
@@ -1135,6 +1185,13 @@ export type WorkbenchAction =
   | { readonly kind: 'judging-save'; readonly settings: Partial<JudgingSettings> }
   /** Compare this computer with the standard judge machine. */
   | { readonly kind: 'speed-check' }
+  /** Choose the machine to compare with; `null` follows the series again. */
+  | { readonly kind: 'machine-use'; readonly id: string | null }
+  /** Keep a result that `algohone speed --share` or `speed_check.cpp` printed on another machine. */
+  | { readonly kind: 'machine-add'; readonly name: string; readonly result: string }
+  | { readonly kind: 'machine-remove'; readonly id: string }
+  /** Make the defaults follow a series; `preview` only tells what would change. */
+  | { readonly kind: 'series-use'; readonly series: SeriesId; readonly preview?: boolean }
   /** The guide was finished or skipped. */
   | { readonly kind: 'guide-done' }
   /** Check every input with the validator of the problem. */
@@ -1421,6 +1478,8 @@ export interface ActionOutcome {
   readonly id?: string
   /** Answer of `speed-check`. */
   readonly speed?: SpeedReport
+  /** Answer of `series-use`. */
+  readonly seriesPlan?: SeriesPlan
   /** Answer of `doctor`. */
   readonly checks?: readonly DoctorCheck[]
   /** Answer of `similar`. */

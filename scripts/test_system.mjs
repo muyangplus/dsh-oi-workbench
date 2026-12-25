@@ -223,7 +223,7 @@ test('模板预设：复制、切换、沿用内置、改名与删除，内置�
   }
   // 预设出现之前保存的模板就是「我的预设」的一部分。
   put(join(data, 'templates/solution.md'), '# {{题名}}\n\n## 思路\n')
-  assert.deepEqual([list().current, list().list.map(({ id }) => id)], ['mine', ['mine', 'noi', 'xcpc']])
+  assert.deepEqual([list().current, list().list.map(({ id }) => id)], ['mine', ['mine', 'noi', 'xcpc', 'ioi']])
   assert.deepEqual(list().list[0].changed, ['editorial'])
 
   assert.equal(run('preset', 'copy', 'XCPC', '校赛').code, 0)
@@ -264,6 +264,111 @@ test('模板预设：复制、切换、沿用内置、改名与删除，内置�
   assert.equal(list().current, 'mine')
   assert.equal(run('preset', 'use', 'xcpc').code, 0)
   assert.equal(readFileSync(join(data, 'presets.json.bak'), 'utf8'), '{')
+})
+
+test('赛事系列：默认值跟着换，改过的保留，已有的题目不变', posix, async (t) => {
+  const { home, env, run } = sandbox(t)
+  const [{ presetSummary, WorkbenchService }, { SERIES }] = await Promise.all([import(pathToFileURL(join(ROOT, 'lib/api/service.js'))), import(pathToFileURL(join(ROOT, 'lib/api/contract.js')))])
+  const data = join(home, '.algohone')
+  const service = new WorkbenchService({ rootDir: join(home, 'bank'), homeDir: data, python: 'python3', env, host: 'standalone' })
+  bankProblem(home, 'a', {})
+  const spec = readFileSync(join(home, 'bank/a/spec.json'), 'utf8')
+  const use = async (series, preview) => (await service.act({ kind: 'series-use', series, ...(preview ? { preview } : {}) })).seriesPlan
+  const python = (...args) => JSON.parse(spawnSync('python3', [join(ROOT, 'skills/algohone/generator/presets.py'), '--json', ...args], { encoding: 'utf8', env: { ...env, AHO_HOME: data } }).stdout)
+  const noi = await service.preset()
+  assert.deepEqual([noi.series, (await service.state()).machines.current], ['noi', 'csp-2025'])
+
+  // 0.8.0 之前保存的是全部字段，只有与内置不同的才算改过；与内置相同的文字也不算。
+  const { languages, timeMs, memoryMb, hours, ...old } = noi.rules
+  put(join(data, 'templates/preset.json'), JSON.stringify({ rules: { ...old, cppStandard: 'c++17' }, parts: noi.parts }))
+  put(join(data, 'templates/statement.md'), noi.texts.statement.text)
+  put(join(data, 'templates/requirements.md'), '- 我的要求\n')
+  const planned = await use('xcpc', true)
+  assert.deepEqual(planned.kept, ['赛制与评测', '出题要求'])
+  assert.ok(['计分', '读写方式', '可用语言', '参考环境'].every((label) => planned.changes.some((change) => change.label === label)))
+  assert.ok(!planned.changes.some((change) => change.label === 'C++ 编译选项'))
+  assert.equal((await service.preset()).series, 'noi', '只预览时不改变')
+  assert.ok(existsSync(join(data, 'templates/statement.md')))
+
+  assert.deepEqual(await use('xcpc'), planned)
+  const xcpc = await service.preset()
+  assert.deepEqual([xcpc.id, xcpc.series, xcpc.rules.scoring, xcpc.rules.cppStandard, xcpc.changed], ['mine', 'xcpc', 'all', 'c++17', ['rules', 'requirements']])
+  assert.match(xcpc.texts.requirements.text, /我的要求/)
+  assert.ok(!xcpc.texts.statement.text.includes('测试点'))
+  assert.equal(presetSummary(xcpc).preset.languages, 'C++、C、Java、Kotlin、Python')
+  assert.equal((await service.state()).machines.current, 'builtin')
+
+  // 停用的知识点来自系列，可以单独启用；脚本与系统一致。
+  await use('ioi')
+  const included = async (name) => (await service.preset()).topics.find((topic) => topic.id === name).included
+  assert.equal(await included('KMP'), false)
+  await service.act({ kind: 'topics-include', preset: 'mine', topics: ['KMP'], included: true })
+  await service.act({ kind: 'topics-include', preset: 'mine', topics: ['贪心'], included: false })
+  assert.deepEqual([await included('KMP'), await included('贪心')], [true, false])
+  const ioi = await service.preset()
+  const names = ioi.topics.filter((topic) => topic.included).map((topic) => topic.name)
+  assert.deepEqual(python('--topics').map((topic) => topic.name), names)
+  assert.deepEqual([python().series, python().rules], ['ioi', ioi.rules])
+  await service.act({ kind: 'topics-include', preset: 'mine', topics: ['KMP'], included: false })
+  assert.equal(await included('KMP'), false)
+
+  // 自定义不改默认值，参考环境用自己的 OJ。
+  const custom = await use('custom')
+  assert.deepEqual(custom.changes.map((change) => change.label), ['参考环境'])
+  assert.deepEqual([(await service.preset()).rules, (await service.preset()).series, python().series], [ioi.rules, 'custom', 'custom'])
+  await use('noi')
+  assert.deepEqual([(await service.preset()).rules, (await service.preset()).series], [{ ...noi.rules, cppStandard: 'c++17' }, 'noi'])
+
+  // 内置预设不能修改，换成对应的一套。
+  await service.act({ kind: 'preset-use', id: 'noi' })
+  await use('ioi')
+  assert.equal((await service.state()).presets.current, 'ioi')
+  assert.equal((await service.act({ kind: 'problem-create', dir: 'b', title: 'B', type: 'traditional', tags: [], timeMs: 1000, memoryMb: 512 })).ok, true)
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'bank/b/spec.json'), 'utf8')).judge, { mode: 'subtask' })
+  assert.equal(readFileSync(join(home, 'bank/a/spec.json'), 'utf8'), spec)
+
+  await assert.rejects(service.act({ kind: 'series-use', series: 'nope' }), /赛事系列应为/)
+  assert.equal(run('series', 'nope').code, 2)
+  assert.deepEqual(Object.keys(JSON.parse(run('series', '--json').out).list), Object.keys(SERIES))
+  const cli = run('series', 'xcpc', '--dry-run')
+  assert.match(cli.out, /计分：按子任务给分 -> 全部通过才算通过/)
+  assert.equal(JSON.parse(run('series', '--json').out).current, 'ioi')
+})
+
+test('参考环境：估计值写明范围，实测结果可以由别人发来', posix, async (t) => {
+  const { home, run } = sandbox(t)
+  const [{ WorkbenchService }, { compareWith }] = await Promise.all([import(pathToFileURL(join(ROOT, 'lib/api/service.js'))), import(pathToFileURL(join(ROOT, 'lib/api/speed.js')))])
+  const service = new WorkbenchService({ rootDir: home, homeDir: join(home, '.algohone'), python: 'python3', host: 'standalone' })
+  const { list } = (await service.state()).machines
+  for (const machine of list) {
+    assert.equal(machine.kind === 'estimate', machine.ratio !== undefined, machine.id)
+    if (machine.kind === 'estimate') assert.ok(machine.low < machine.ratio && machine.ratio < machine.high && machine.source.startsWith('https://') && machine.note !== '')
+  }
+  const speed = { ratio: 3, low: 2, high: 4, parts: [{ name: 'compute', label: '整数运算', ratio: 2 }], busy: null, standard: '' }
+  const against = compareWith(speed, { id: 'x', name: '甲', kind: 'estimate', ratio: 1.5, low: 1.2, high: 2, detail: '', note: '' })
+  assert.deepEqual([against.ratio, against.low, against.high, against.parts[0].ratio, against.estimate, against.machine], [2, 1.33, 2.67, 1.33, { low: 1.5, high: 2.5 }, '甲'])
+  assert.deepEqual([compareWith(speed, list.find((machine) => machine.id === 'ioi-2026')).ratio, compareWith(speed, undefined).machine], [3, '内置标准环境'])
+
+  // 本机输出的一行，与直接运行源码输出的一行，都能读回来。
+  const line = run('speed', '--share').out.trim()
+  assert.match(line, /^aho-speed\/1 compute=\S+ memory=\S+ containers=\S+ transfer=\S+/)
+  const exe = join(home, 'speed')
+  assert.equal(spawnSync('g++', ['-O2', '-std=c++14', join(ROOT, 'skills/algohone/generator/speed_check.cpp'), '-o', exe]).status, 0)
+  const printed = spawnSync(exe, { encoding: 'utf8' })
+  assert.equal(printed.status, 0)
+  const add = (name, result) => service.act({ kind: 'machine-add', name, result })
+  const { id, state } = await add('云端', `他发来的：\n${line}`)
+  assert.deepEqual([state.machines.current, state.machines.list[0].kind, state.machines.list[0].name], [id, 'measured', '云端'])
+  await add('OJ', printed.stdout)
+  await assert.rejects(add('OJ', printed.stdout), /已经有/)
+  for (const [bad, reason] of [['你好', /没有找到/], ['aho-speed/9 compute=1', /另一个版本/], ['aho-speed/1 compute=27', /不完整/], ['aho-speed/1 compute=x memory=1 containers=1', /不完整/], ['aho-speed/1 compute=0 memory=1 containers=1', /不完整/]]) await assert.rejects(add('坏', bad), reason)
+  await assert.rejects(add(' ', line), /名称/)
+  const partial = await add('没有文件', 'aho-speed/1 compute=55.6 memory=71.6 containers=64.4 busy=1 cpu=X')
+  assert.deepEqual([partial.state.machines.list[2].ratio, partial.state.machines.list[2].detail], [2, 'X'])
+  assert.equal((await service.act({ kind: 'machine-remove', id: partial.id })).state.machines.current, 'csp-2025')
+  await assert.rejects(service.act({ kind: 'machine-remove', id: 'luogu' }), /不能删除/)
+  await assert.rejects(service.act({ kind: 'machine-use', id: 'nope' }), /没有这台/)
+  assert.equal((await service.act({ kind: 'machine-use', id: 'luogu' })).state.machines.current, 'luogu')
 })
 
 test('题面包含的部分：预设决定新题，单题可以单独选择，不改 problem.md', posix, async (t) => {
@@ -629,7 +734,7 @@ test('题解检查：小节、分档、证明、占位、空话、参考代码�
   const whole = good.replace(/## 部分分\n[^]*?(?=## 关键观察)/, '')
   assert.match(check(whole).out, /缺少「部分分」/)
   put(join(dir, 'spec.json'), JSON.stringify({ ...spec, judge: { mode: 'acm' } }))
-  for (const preset of ['noi', 'xcpc']) assert.equal(check(whole, '--preset', preset).code, 0, preset)
+  for (const preset of ['noi', 'xcpc', 'ioi']) assert.equal(check(whole, '--preset', preset).code, 0, preset)
   assert.match(check(good).out, /按题通过，没有部分分/)
   put(join(dir, 'spec.json'), JSON.stringify(spec))
   // 用户的模板代替内置模板；代码模板用来核对标程。
@@ -1289,7 +1394,7 @@ test('整卷 PDF：特殊字符、文件读写与空白的封面字段', { skip:
   const spec = join(root, 'apple/spec.json')
   writeFileSync(spec, JSON.stringify({ ...JSON.parse(readFileSync(spec, 'utf8')), title: 'A_B & {C} 100% ~^\\' }))
   put(join(home, '.algohone/templates/preset.json'), JSON.stringify({ cover: { subtitle: '', level: '', notes: ['含 #pragma 100% $5 {x} ~^\\ 的代码按 0 分处理。'] } }))
-  for (const preset of ['mine', 'xcpc']) {
+  for (const preset of ['mine', 'xcpc', 'ioi']) {
     const result = spawnSync('python3', [join(ROOT, 'skills/algohone/generator/build_statement_pdf.py'), '--contest', '#1_赛 & $5', '--problems', 'apple', '--preset', preset, '--out', `${preset}.pdf`], { cwd: root, encoding: 'utf8', env })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.ok(existsSync(join(root, `${preset}.pdf`)) && !existsSync(join(root, 'exam.tex')))

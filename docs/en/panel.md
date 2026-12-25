@@ -40,13 +40,14 @@ The [guide](#guide) appears when you open the panel for the first time.
 
 ## Guide
 
-The guide appears the first time you open the panel on a computer. It has three steps, and you can click Skip (跳过引导) at any time:
+The guide appears the first time you open the panel on a computer. It has four steps, and you can click Skip (跳过引导) at any time:
 
-1. **Check your environment**: same as `algohone doctor`. It actually runs Python, g++, and other programs, and suggests a fix for anything that does not work.
-2. **Speed of your computer**: [compares it with the built-in standard environment](checking.md#comparing-the-speed-of-your-computer). If the gap is large you get a suggestion, and settings change only when you click a button.
-3. **Get started**: links to create a problem, connect an agent, connect a judge, and change the template preset. What is already set up shows its current value.
+1. **Contest series**: choose NOI, ICPC / CCPC, IOI, or custom, and the [defaults of new problems and contests](presets.md#contest-series) follow it. Before you change to another series, you see which defaults would change.
+2. **Check your environment**: same as `algohone doctor`. It actually runs Python, g++, and other programs, and suggests a fix for anything that does not work.
+3. **Speed of your computer**: [compares it with a reference machine](checking.md#comparing-the-speed-of-your-computer). If the gap is large you get a suggestion, and settings change only when you click a button.
+4. **Get started**: links to create a problem, connect an agent, connect a judge, and change the template preset. What is already set up shows its current value.
 
-Click Restart the guide (重新引导) under Workbench (工作台) in Overview (总览), or in Help (帮助), to go through it again and measure the speed again. Your settings do not change.
+Click Restart the guide (重新引导) under Workbench (工作台) in Overview (总览), or in Help (帮助), to go through it again and measure the speed again. Your settings do not change unless you change an option.
 If you already have problems, contests, or judge connections, the guide does not open by itself, and Overview only mentions it once.
 
 ## Filter problems

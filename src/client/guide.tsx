@@ -1,14 +1,15 @@
 /**
- * First-start guide: check the toolchain, compare the speed of this computer
- * with the standard judge machine, then point to the first things to do.
+ * First-start guide: choose the series of contests, check the toolchain, compare the speed of this computer
+ * with a judge machine, then point to the first things to do.
  *
  * @module @muyangplus/algohone/client/guide
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import type { ActionOutcome, DoctorCheck, SpeedReport, WorkbenchAction, WorkbenchState } from '../api/contract.js'
-import { speedAdvice, speedText } from '../api/speed.js'
+import { SERIES } from '../api/contract.js'
+import type { ActionOutcome, DoctorCheck, ReferenceMachine, SeriesId, SeriesPlan, SpeedReport, WorkbenchAction, WorkbenchState } from '../api/contract.js'
+import { compareWith, speedAdvice, speedText } from '../api/speed.js'
 import { runAction } from './api.js'
 import { isConnected } from './environments.js'
 import { Dot } from './layout.js'
@@ -17,7 +18,7 @@ import { toMessage } from './shared.js'
 import type { TabKey } from './shared.js'
 import { StandardForm } from './verify.js'
 
-const STEPS = ['检查环境', '这台电脑的速度', '开始使用'] as const
+const STEPS = ['赛事系列', '检查环境', '这台电脑的速度', '开始使用'] as const
 
 /** An action run by the guide itself: its log drawer would be hidden behind the window. */
 interface Task {
@@ -66,15 +67,26 @@ export function Guide(props: {
   const [step, setStep] = useState(0)
   const [doctor, runDoctor] = useTask(onState)
   const [speed, runSpeed] = useTask(onState)
+  const current = presetOf(state, undefined).series
+  const [series, setSeries] = useState<SeriesId>(current)
+  const [choosing, runSeries] = useTask(onState)
   // An opened dialog focuses its first button, which would skip the guide.
   useEffect(() => { dialog.current?.showModal(); forward.current?.focus(); void runDoctor({ kind: 'doctor' }) }, [runDoctor])
   // Starts when its step is opened, because the environment check would slow the measurement down.
   const measured = useRef(false)
   useEffect(() => {
-    if (step !== 1 || doctor.running || measured.current) return
+    if (step !== 2 || doctor.running || measured.current) return
     measured.current = true
     void runSpeed({ kind: 'speed-check' })
   }, [step, doctor.running, runSpeed])
+  const pick = (id: SeriesId): void => {
+    setSeries(id)
+    void runSeries({ kind: 'series-use', series: id, preview: true })
+  }
+  const forwards = async (): Promise<void> => {
+    if (step === STEPS.length - 1) leave()
+    else if (step !== 0 || series === current || await runSeries({ kind: 'series-use', series })) setStep(step + 1)
+  }
   const leave = (to?: TabKey | 'create'): void => { next.current = to; dialog.current?.close() }
   return (
     <dialog ref={dialog} className="aho-dialog aho-guide" aria-labelledby="aho-guide-title" onClose={() => props.onClose(next.current)}>
@@ -82,13 +94,16 @@ export function Guide(props: {
         {STEPS.map((label, index) => <li key={label} className={index <= step ? 'is-done' : undefined} aria-current={index === step ? 'step' : undefined}>{label}</li>)}
       </ol>
       <h2 id="aho-guide-title">{STEPS[step]}</h2>
-      {step === 0 ? <CheckStep task={doctor} root={state.root} onRetry={() => void runDoctor({ kind: 'doctor' })} />
-        : step === 1 ? <SpeedStep task={speed} waiting={doctor.running} state={state} onMeasure={() => void runSpeed({ kind: 'speed-check' })} onState={onState} />
+      {step === 0 ? <SeriesStep current={current} chosen={series} task={choosing} onPick={pick} />
+        : step === 1 ? <CheckStep task={doctor} root={state.root} onRetry={() => void runDoctor({ kind: 'doctor' })} />
+        : step === 2 ? <SpeedStep task={speed} waiting={doctor.running} state={state} onMeasure={() => void runSpeed({ kind: 'speed-check' })} onState={onState} />
           : <StartStep state={state} onLeave={leave} />}
       <div className="aho-form-actions">
         {step === STEPS.length - 1 ? null : <button type="button" className="aho-btn ghost aho-guide-skip" onClick={() => leave()}>跳过引导</button>}
         {step === 0 ? null : <button type="button" className="aho-btn" onClick={() => setStep(step - 1)}>上一步</button>}
-        <button type="button" className="aho-btn primary" ref={forward} onClick={() => (step === STEPS.length - 1 ? leave() : setStep(step + 1))}>{step === STEPS.length - 1 ? '完成' : '下一步'}</button>
+        <button type="button" className="aho-btn primary" ref={forward} disabled={step === 0 && choosing.running} onClick={() => void forwards()}>
+          {step === STEPS.length - 1 ? '完成' : step === 0 && series !== current ? `改为 ${SERIES[series].label}，下一步` : '下一步'}
+        </button>
       </div>
     </dialog>
   )
@@ -103,6 +118,44 @@ function Failed(props: { readonly text: string; readonly onRetry: () => void }):
     <div className="aho-row">
       <span className="aho-form-error" role="alert">{props.text}</span>
       <button type="button" className="aho-btn small" onClick={props.onRetry}>重试</button>
+    </div>
+  )
+}
+
+/** Choose what the defaults follow; another series first shows what would change. */
+function SeriesStep(props: { readonly current: SeriesId; readonly chosen: SeriesId; readonly task: Task; readonly onPick: (id: SeriesId) => void }): ReactElement {
+  const { current, chosen, task } = props
+  const plan = task.outcome?.seriesPlan?.series === chosen ? task.outcome.seriesPlan : undefined
+  return (
+    <>
+      <p>你主要出哪一类比赛的题？题面、计分、数据与 agent 的出题要求都先按它来，之后每一项都可以单独修改。</p>
+      <div className="aho-guide-series" role="radiogroup" aria-label="赛事系列">
+        {(Object.keys(SERIES) as SeriesId[]).map((id) => (
+          <label key={id} className={id === chosen ? 'is-chosen' : undefined}>
+            <input type="radio" name="aho-series" checked={id === chosen} disabled={task.running} onChange={() => props.onPick(id)} />
+            <strong>{SERIES[id].label}</strong>
+            <span className="aho-hint">{SERIES[id].use}{id === current ? '。正在使用' : ''}</span>
+          </label>
+        ))}
+      </div>
+      {task.error === undefined ? null : <span className="aho-form-error" role="alert">{task.error}</span>}
+      {chosen === current || plan === undefined ? null : <SeriesChanges plan={plan} />}
+    </>
+  )
+}
+
+function SeriesChanges(props: { readonly plan: SeriesPlan }): ReactElement {
+  const { changes, kept, contests } = props.plan
+  return (
+    <div className="aho-guide-tip" role="status">
+      <strong>{changes.length === 0 ? '默认值不变，以后可以在「模板」页逐项修改' : '新题与新比赛的这些默认值会改变'}</strong>
+      {changes.length === 0 ? null : (
+        <dl className="aho-guide-changes">
+          {changes.map(({ label, from, to }) => <div key={label}><dt>{label}</dt><dd><span className="aho-hint">{from}</span> → {to}</dd></div>)}
+        </dl>
+      )}
+      {kept.length === 0 ? null : <span>你改过的保持不变：{kept.join('、')}。</span>}
+      <span className="aho-hint">已有的题目不变。{contests === 0 ? '' : `有 ${contests} 场比赛没有另选预设，它们的封面、比赛说明与默认赛制会跟着改变。`}</span>
     </div>
   )
 }
@@ -135,7 +188,58 @@ function CheckStep(props: { readonly task: Task; readonly root: string; readonly
   )
 }
 
-/** Bars of the comparison; the line marks the standard machine. */
+const MACHINE_KINDS: Readonly<Record<ReferenceMachine['kind'], string>> = { estimate: '估计值', measured: '实测', unknown: '没有数据', own: '自己测', builtin: '内置' }
+
+/** Which machine to compare with, and what is known about it. */
+function MachineChoice(props: { readonly state: WorkbenchState; readonly task: Task; readonly run: (action: WorkbenchAction) => Promise<boolean> }): ReactElement {
+  const { state, task, run } = props
+  const { current, list } = state.machines
+  const machine = list.find((entry) => entry.id === current)
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState('')
+  const [result, setResult] = useState('')
+  const add = async (): Promise<void> => {
+    if (!await run({ kind: 'machine-add', name, result })) return
+    setAdding(false)
+    setName('')
+    setResult('')
+  }
+  return (
+    <div className="aho-stack">
+      <div className="aho-row">
+        <label className="aho-row aho-guide-machine">
+          <span>参考环境</span>
+          <select className="aho-select" value={current} disabled={task.running} onChange={(event) => { setAdding(false); void run({ kind: 'machine-use', id: event.target.value }) }}>
+            {list.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}（{MACHINE_KINDS[entry.kind]}）</option>)}
+          </select>
+        </label>
+        <button type="button" className="aho-btn small" aria-expanded={adding || machine?.kind === 'own'} onClick={() => setAdding(!adding)}>添加实测结果</button>
+        {machine?.kind !== 'measured' ? null : <button type="button" className="aho-btn small ghost" disabled={task.running} onClick={() => void run({ kind: 'machine-remove', id: machine.id })}>删除</button>}
+      </div>
+      {machine === undefined ? null : (
+        <span className="aho-hint">
+          {machine.detail}。{machine.note}
+          {machine.source === undefined ? null : <a href={machine.source} target="_blank" rel="noreferrer">配置来源</a>}
+        </span>
+      )}
+      {!adding && machine?.kind !== 'own' ? null : (
+        <form className="aho-stack" onSubmit={(event) => { event.preventDefault(); void add() }}>
+          <span className="aho-hint">
+            在那台机器上运行 <code className="aho-code">npx @muyangplus/algohone speed --share</code>，或把技能目录中的 generator/speed_check.cpp 提交到 OJ 的在线运行，不用输入。把输出的一行粘贴到这里。
+          </span>
+          <div className="aho-row">
+            <input className="aho-input" required maxLength={40} aria-label="机器名称" placeholder="名称，例如 学校 OJ" value={name} onChange={(event) => setName(event.target.value)} />
+            <input className="aho-input" required spellCheck={false} aria-label="测速结果" placeholder="aho-speed/1 compute=…" value={result} onChange={(event) => setResult(event.target.value)} />
+            <button type="submit" className="aho-btn small primary" disabled={task.running}>添加</button>
+          </div>
+        </form>
+      )}
+      {task.error === undefined ? null : <span className="aho-form-error" role="alert">{task.error}</span>}
+    </div>
+  )
+}
+
+/** Bars of the comparison; the line marks the reference machine. */
 function SpeedBars(props: { readonly speed: SpeedReport }): ReactElement {
   const { speed } = props
   const scale = Math.max(2, speed.high * 1.1)
@@ -167,19 +271,25 @@ function SpeedStep(props: {
 }): ReactElement {
   const { task, state } = props
   const [saving, save] = useTask(props.onState)
+  const [choosing, choose] = useTask(props.onState)
   const [standard, setStandard] = useState(false)
   if (props.waiting) return <Waiting text="等待环境检查完成" />
   if (task.running) return <Waiting text="正在测速，需要几秒，请先不要运行其他程序" />
   if (task.error !== undefined) return <Failed text={task.error} onRetry={props.onMeasure} />
-  const speed = task.outcome?.speed
-  if (speed === undefined) return <Waiting text="准备测速" />
+  const measured = task.outcome?.speed
+  if (measured === undefined) return <Waiting text="准备测速" />
+  const { current, list } = state.machines
+  const speed = compareWith(measured, list.find((machine) => machine.id === current))
   const advice = speedAdvice(speed, state.judging)
   return (
     <>
       <div className="aho-speed-total">
         <strong>{speed.ratio >= 1.05 || speed.ratio <= 1 / 1.05 ? `${speedText(speed.ratio).replace(' ', '约 ')}` : '速度差不多'}</strong>
-        <span className="aho-hint" title={speed.standard}>与内置标准环境相比，不同的程序在 {speed.low.toFixed(1)} 到 {speed.high.toFixed(1)} 倍之间。条越长越慢，竖线是内置标准环境。</span>
+        <span className="aho-hint" title={speed.standard}>
+          与「{speed.machine}」相比{speed.estimate === undefined ? '' : <>，<strong>估计值</strong>，实际可能在 {speed.estimate.low.toFixed(1)} 到 {speed.estimate.high.toFixed(1)} 倍之间</>}。条越长越慢，竖线是「{speed.machine}」。
+        </span>
       </div>
+      <MachineChoice state={state} task={choosing} run={choose} />
       <SpeedBars speed={speed} />
       <div className={advice.tone === 'warn' ? 'aho-guide-tip is-warn' : 'aho-guide-tip'} role="status">
         <strong>{advice.title}</strong>

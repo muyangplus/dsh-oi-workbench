@@ -1,6 +1,7 @@
 // 性能比对的测速程序：四类常见的计算各做一小段，见 speed_check.py。
 // 参数是类别，读写数据还要一个临时文件。每次运行只做一类，因此像真实的解法一样包含启动与申请内存的开销。
 // 输出整个进程用的 CPU 毫秒。
+// 不带参数时把四类各测几轮，输出一行结果，约两秒。可以把本文件提交到 OJ 的在线运行，再把这一行粘贴回来。
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -64,22 +65,50 @@ static void containers() {
 }
 
 // 读写数据：用 scanf 与 printf 写出再读入整数。
-static void transfer(const char *path) {
-    FILE *file = fopen(path, "w+");
-    if (!file) exit(1);
+static bool transfer(const char *path) {
+    FILE *file = path ? fopen(path, "w+") : tmpfile();
+    if (!file) return false;
     for (int i = 0; i < 300000; i++) fprintf(file, "%d%c", (int)(next_random() % 1000000000), i % 10 == 9 ? '\n' : ' ');
     rewind(file);
     int value = 0;
     while (fscanf(file, "%d", &value) == 1) sink += value;
     fclose(file);
+    return true;
+}
+
+// 依次测四类，与 speed_check.py 一样先预热两轮，再取七轮中较快的四分之一处。
+static int measure_all() {
+    const char *names[] = {"compute", "memory", "containers", "transfer"};
+    vector<double> times[4];
+    for (int round = 0; round < 9; round++)
+        for (int kind = 0; kind < 4; kind++) {
+            clock_t start = clock();
+            bool done = true;
+            if (kind == 0) compute();
+            else if (kind == 1) memory();
+            else if (kind == 2) containers();
+            else done = transfer(NULL);
+            if (done && round >= 2) times[kind].push_back(1000.0 * (clock() - start) / CLOCKS_PER_SEC);
+        }
+    printf("aho-speed/1");
+    for (int kind = 0; kind < 4; kind++) {
+        // OJ 可能不允许写临时文件，这时没有这一类。
+        if (times[kind].empty()) continue;
+        sort(times[kind].begin(), times[kind].end());
+        printf(" %s=%.2f", names[kind], times[kind][times[kind].size() / 4]);
+    }
+    printf(" check=%llu\n", sink);
+    return 0;
 }
 
 int main(int argc, char *argv[]) {
-    const string name = argc > 1 ? argv[1] : "";
+    if (argc == 1) return measure_all();
+    const string name = argv[1];
     if (name == "compute") compute();
     else if (name == "memory") memory();
     else if (name == "containers") containers();
-    else if (name == "transfer" && argc > 2) transfer(argv[2]);
-    else return 1;
+    else if (name == "transfer" && argc > 2) {
+        if (!transfer(argv[2])) return 1;
+    } else return 1;
     printf("%.3f %llu\n", 1000.0 * clock() / CLOCKS_PER_SEC, sink);
 }

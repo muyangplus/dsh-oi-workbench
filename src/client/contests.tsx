@@ -101,8 +101,8 @@ function ContestPublishForm(props: {
   const { profiles, activeProfileId } = props.state.oj
   const [profileId, setProfileId] = useState(activeProfileId || (profiles[0]?.id ?? ''))
   const [start, setStart] = useState('')
-  const [hours, setHours] = useState('4')
   const preset = presetOf(props.state, contest.preset)
+  const [hours, setHours] = useState(String(preset.rules.hours))
   // Null until the user picks one, so that a connection with few rules does not decide for the next connection.
   const [picked, setPicked] = useState<ContestRule | null>(null)
   const [pids, setPids] = useState('')
