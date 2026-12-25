@@ -1072,6 +1072,10 @@ export interface WorkbenchState {
         readonly list: readonly ReferenceMachine[];
     };
     readonly batchView: BatchView;
+    /** Problems a batch check handles at once; `null` for one per processor core. */
+    readonly batchJobs: number | null;
+    /** Processor cores of this computer. */
+    readonly cores: number;
     readonly inbox: InboxState;
 }
 /** One instruction sent from the panel to an agent. */
@@ -1316,6 +1320,11 @@ export type WorkbenchAction =
 } | {
     readonly kind: 'batch-view';
     readonly view: BatchView;
+}
+/** Change how many problems a batch check handles at once; `null` for one per processor core. */
+ | {
+    readonly kind: 'batch-jobs';
+    readonly jobs: number | null;
 }
 /** Change difficulty and tags of several problems. */
  | {

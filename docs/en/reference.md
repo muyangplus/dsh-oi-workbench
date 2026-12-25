@@ -62,7 +62,7 @@ A custom mirror must work by putting the full GitHub address after the mirror ad
 
 Source, mirror, and proxy addresses cannot contain an account or password. Put registries that need a login in your npm configuration, and proxies that need a login in the environment variable `HTTPS_PROXY`.
 
-`retest` and `retest-times` are not about updates, see [retesting after a timeout](checking.md#retesting-after-a-timeout). For `limit-factor` and `standard-ms`, see [how timeouts are decided](checking.md#how-timeouts-are-decided).
+`retest` and `retest-times` are not about updates, see [retesting after a timeout](checking.md#retesting-after-a-timeout). For `limit-factor` and `standard-ms`, see [how timeouts are decided](checking.md#how-timeouts-are-decided). For `batch-jobs`, see [batch checking](checking.md#batch-checking).
 
 ## MCP tools
 
