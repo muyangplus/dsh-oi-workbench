@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-speed_check.py —— 比对这台电脑与内置的标准评测环境，差距较大时给出建议。
+speed_check.py —— 比对这台电脑与内置标准环境的速度。
 
 用法:
-    python speed_check.py [--json 文件]
+    python generator/speed_check.py [--json]
 
 运行 speed_check.cpp 约一秒，分别测四类常见的计算：整数运算、内存访问、排序与 STL、读写数据。
-每类用本机用时除以标准评测环境的用时，得到慢几倍；总的倍数取四类的几何平均。
+每类用本机用时除以内置标准环境的用时，得到慢几倍；总的倍数取四类的几何平均。
 同一台电脑上不同的程序慢的倍数并不相同，因此同时给出四类中最小与最大的倍数，作为实际题解大致的范围。
 
-标准评测环境是一台普通的云服务器，它的用时写在 STANDARD 中，随工具发布，不需要联网。
-这里只比对和给建议，不改变判断超时的方式，也不保存任何设置。
+内置标准环境是一台普通的云服务器，它的用时写在 STANDARD 中，随工具发布，不需要联网。
+这里只比对，不改变判断超时的方式，也不保存任何设置；面板与 algohone speed 按结果给出建议。
 退出码: 0 完成了比对，1 不能编译或运行测速程序。
 """
 
@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "speed_check.cpp")
 ROUNDS, TIMEOUT = 7, 60
 
-# 标准评测环境跑一轮的 CPU 毫秒数。修改 speed_check.cpp 后必须在同一类机器上重新测量。
+# 内置标准环境跑一轮的 CPU 毫秒数。修改 speed_check.cpp 后必须在同一类机器上重新测量。
 STANDARD = {"compute": 25.3, "memory": 36.0, "containers": 33.6, "transfer": 27.7}
 STANDARD_NAME = "Intel Xeon 云服务器，Ubuntu 24.04，g++ 13，-O2"
 LABELS = {"compute": "整数运算", "memory": "内存访问", "containers": "排序与 STL", "transfer": "读写数据"}
@@ -96,3 +96,26 @@ def describe(ratio):
     if ratio <= 1 / 1.05:
         return "快 %.1f 倍" % (1 / ratio)
     return "差不多"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="比对这台电脑与内置标准环境的速度")
+    parser.add_argument("--json", action="store_true", help="只输出一个 JSON 对象")
+    args = parser.parse_args()
+    try:
+        result = measure()
+    except RuntimeError as error:
+        sys.exit("[error] %s" % error)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    print("[%s] 与内置标准环境相比：%s" % ("warn" if result["busy"] else "ok", describe(result["ratio"])))
+    print("内置标准环境：%s" % result["standard"])
+    for part in result["parts"]:
+        print("  %s：%s" % (part["label"], describe(part["ratio"])))
+    if result["busy"]:
+        print("机器正忙，%s，结果不可靠，请关闭占用资源的程序后重新测速" % result["busy"])
+
+
+if __name__ == "__main__":
+    main()

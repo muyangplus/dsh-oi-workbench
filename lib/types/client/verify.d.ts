@@ -13,3 +13,8 @@ export declare function VerifySection(props: {
     readonly judging: JudgingSettings;
     readonly onJudging: (settings: Partial<JudgingSettings>) => void;
 }): ReactElement;
+/** Sets the machine that judges officially, for the guide. */
+export declare function StandardForm(props: {
+    readonly disabled: boolean;
+    readonly onSave: (standardMs: number) => void;
+}): ReactElement;

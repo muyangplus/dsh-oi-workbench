@@ -135,6 +135,40 @@ test('环境体检：逐项实际运行，缺少程序时给出修复方法', po
   assert.match(missing.out, /不能运行 Python.*AHO_PYTHON/)
 })
 
+test('引导与速度比对：只在第一次显示，给出倍数的建议', posix, async (t) => {
+  const { home, run } = sandbox(t)
+  const [{ WorkbenchService }, { speedAdvice }] = await Promise.all([import(pathToFileURL(join(ROOT, 'lib/api/service.js'))), import(pathToFileURL(join(ROOT, 'lib/api/speed.js')))])
+  const make = (rootDir) => new WorkbenchService({ rootDir, homeDir: join(home, '.algohone'), python: 'python3', host: 'standalone' })
+  const root = join(home, 'empty')
+  mkdirSync(root)
+  const service = make(root)
+  assert.deepEqual((await service.state()).guide, { status: 'new' })
+  cpSync(DEMO, join(home, 'set/demo'), { recursive: true })
+  assert.equal((await make(join(home, 'set')).state()).guide.status, 'news', '已经有题目时只提示')
+
+  const { ok, checks } = await service.act({ kind: 'doctor' })
+  assert.equal(ok, true)
+  assert.deepEqual(checks.map((check) => check.name), ['Python', 'g++', '静态编译', 'testlib', '解法语言', 'XeLaTeX'])
+
+  const measured = JSON.parse(run('speed', '--json').out)
+  assert.equal(measured.ok, true, measured.message)
+  assert.deepEqual(measured.speed.parts.map((part) => part.name), ['compute', 'memory', 'containers', 'transfer'])
+  assert.ok(measured.speed.low <= measured.speed.ratio && measured.speed.ratio <= measured.speed.high)
+  assert.deepEqual((await service.state()).guide, { status: 'new', speed: measured.speed }, '测速不算走完引导')
+  assert.equal((await service.act({ kind: 'guide-done' })).state.guide.status, 'done')
+  assert.deepEqual((await make(join(home, 'set')).state()).guide, { status: 'done', speed: measured.speed })
+
+  const speed = (ratio, busy = null) => ({ ratio, low: ratio, high: ratio, parts: [], busy, standard: '' })
+  const advise = (ratio, limitFactor = 1.2, standardMs = null, busy = null) => speedAdvice(speed(ratio, busy), { limitFactor, standardMs })
+  assert.deepEqual([advise(1).tone, advise(1.2).tone, advise(1.25).tone, advise(1.3).tone], ['ok', 'ok', 'ok', 'warn'])
+  assert.deepEqual([advise(1.64).factor, advise(1.7).factor, advise(30).factor], [1.7, 1.7, 10])
+  assert.equal(advise(1.64, 1.7).tone, 'ok', '按建议调整后不再提醒')
+  assert.equal(advise(1.1, 3).factor, 1.2)
+  assert.deepEqual([advise(0.5).tone, advise(0.5).factor], ['warn', undefined])
+  assert.equal(advise(3, 1.2, 1450).tone, 'ok')
+  assert.deepEqual([advise(3, 1.2, null, '忙').tone, advise(3, 1.2, null, '忙').factor], ['warn', undefined])
+})
+
 test('代码模板与题解模板：设置、编译检查、状态中返回位置与清除', posix, async (t) => {
   const { home, env, run } = sandbox(t)
   const saved = join(home, '.algohone/templates/solution.cpp')

@@ -9,9 +9,14 @@ import { PACKAGE_LABELS } from '../api/contract.js'
 import type { WorkbenchState } from '../api/contract.js'
 
 /** Help tab: capabilities, workflow, safety boundary, skill name. */
-export function HelpTab(props: { readonly state: WorkbenchState }): ReactElement {
+export function HelpTab(props: { readonly state: WorkbenchState; readonly onGuide: () => void }): ReactElement {
   return (
     <div className="aho-stack aho-columns">
+      <section className="aho-card">
+        <h2 className="aho-card-title">引导</h2>
+        <p className="aho-text">检查这台电脑的环境，与内置标准环境比对速度，再看接下来可以做什么。重新引导不会改变已有的设置。</p>
+        <div className="aho-row"><button type="button" className="aho-btn primary" onClick={props.onGuide}>重新引导</button></div>
+      </section>
       <section className="aho-card">
         <h2 className="aho-card-title">这个面板能做什么</h2>
         <ul className="aho-list">

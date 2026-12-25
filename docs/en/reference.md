@@ -29,6 +29,7 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone inbox wait [--agent <name>] [--timeout <seconds>] [--json]` | Wait for an [instruction from the panel](panel.md#send-instructions-to-an-agent), print it, and exit. Waits up to 110 minutes by default |
 | `algohone inbox done <id> [--summary <result>] [--failed]` | Report the result of an instruction |
 | `algohone doctor [--json]` | Check the environment: Python, g++, static builds, testlib, other solution languages, and XeLaTeX, with suggested fixes |
+| `algohone speed [--json]` | [Compare the speed of your computer](checking.md#comparing-the-speed-of-your-computer) with the built-in standard environment, and suggest a factor for timeouts |
 | `algohone preset [use\|copy\|rename\|delete <preset> [<name>]] [--json]` | View, switch, copy, rename, or delete [template presets](presets.md#template-presets) |
 | `algohone template [<template> [<file>\|none]] [--json]` | View, set, or restore a template of the preset in use: `code`, `editorial`, `statement`, `requirements`, `misleading`, `contest` |
 | `algohone --help`, `algohone --version` | Show usage and version |
@@ -149,6 +150,7 @@ The scripts are in the [skill directory](installation.md#where-the-skill-directo
 | `generator/blind_batch.py` | Batch blind review: export the statements of many problems, save the reports, and summarize |
 | `generator/batch_check.py` | Validate, verify, stress test, and check a whole library, optionally regenerating data, and print a summary table |
 | `generator/benchmark.py` | Show and set [how timeouts are decided](checking.md#how-timeouts-are-decided), and measure the speed of your computer |
+| `generator/speed_check.py` | [Compare the speed of your computer](checking.md#comparing-the-speed-of-your-computer), without suggestions |
 | `generator/make_data.py` | Regenerate all test data, or only recompute the answers |
 | `generator/validate_data.py` | Validate the format and ranges of test data |
 | `generator/stress_test.py` | Stress test with small random inputs and save counterexamples |

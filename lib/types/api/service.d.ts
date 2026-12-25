@@ -185,6 +185,8 @@ export declare class WorkbenchService {
     private review;
     /** Run `tools/doctor.py`. It cannot report a missing Python itself, so that is handled here. */
     private doctor;
+    /** Compare this computer with the standard judge machine and keep the result for the panel. */
+    private checkSpeed;
     /** A template preset with its texts and topics. @param id - omitted: the one in use. */
     preset(id?: string): Promise<PresetDetail>;
     /** Change the template presets or the topics. */

@@ -29,12 +29,25 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
 | Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
 | Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the update source, and the download route |
-| Help (帮助) | Requirements, and which command each button corresponds to |
+| Help (帮助) | [Restart the guide](#guide), requirements, and which command each button corresponds to |
+
+The [guide](#guide) appears when you open the panel for the first time.
 
 - The navigation is on the left, with the refresh button at its bottom. In a narrow panel it shows only icons, whose names appear when you hover over them. In an even narrower one it moves to the top.
 - The Problems, OJ, Contests, and Environments tabs have a list and a details view. In a very narrow panel the list comes first, and you can go back after opening an item.
 - The panel refreshes when you switch back to its window.
 - Command output appears in the details of the selected problem. Output of other operations appears at the bottom of the panel.
+
+## Guide
+
+The guide appears the first time you open the panel on a computer. It has three steps, and you can click Skip (跳过引导) at any time:
+
+1. **Check your environment**: same as `algohone doctor`. It actually runs Python, g++, and other programs, and suggests a fix for anything that does not work.
+2. **Speed of your computer**: [compares it with the built-in standard environment](checking.md#comparing-the-speed-of-your-computer). If the gap is large you get a suggestion, and settings change only when you click a button.
+3. **Get started**: links to create a problem, connect an agent, connect a judge, and change the template preset. What is already set up shows its current value.
+
+Click Restart the guide (重新引导) under Workbench (工作台) in Overview (总览), or in Help (帮助), to go through it again and measure the speed again. Your settings do not change.
+If you already have problems, contests, or judge connections, the guide does not open by itself, and Overview only mentions it once.
 
 ## Filter problems
 

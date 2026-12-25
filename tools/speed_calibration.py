@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""核对性能比对的估计：在另一台电脑上运行六种完整的解法，与标准评测环境的用时相比。
+"""核对性能比对的估计：在另一台电脑上运行六种完整的解法，与内置标准环境的用时相比。
 
 用法:
     python tools/speed_calibration.py            比较估计的倍数与六种解法实际的倍数，约 15 秒
-    python tools/speed_calibration.py --measure  在标准评测环境上重新测量，输出要写进源码的两组用时
+    python tools/speed_calibration.py --measure  在内置标准环境上重新测量，输出要写进源码的两组用时
 
-修改 speed_check.cpp 或更换标准评测环境后，先用 --measure 更新 speed_check.py 的 STANDARD 与这里的 STANDARD，
+修改 speed_check.cpp 或更换内置标准环境后，先用 --measure 更新 speed_check.py 的 STANDARD 与这里的 STANDARD，
 再在至少一台别的电脑上核对。
 """
 
@@ -23,7 +23,7 @@ import speed_check  # noqa: E402
 from local_judge import DEFAULT_COMPILE  # noqa: E402
 
 ROUNDS = 7
-# 标准评测环境上的 CPU 毫秒数。
+# 内置标准环境上的 CPU 毫秒数。
 STANDARD = {"segment_tree": 163.0, "dijkstra": 205.0, "knapsack": 295.0, "kruskal": 156.0, "queens": 155.0, "words": 95.0}
 
 
