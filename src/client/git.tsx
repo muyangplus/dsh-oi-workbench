@@ -306,7 +306,7 @@ export function GitPage(props: {
         <h3>未保存的改动</h3>
         {changed.length === 0 ? <p className="aho-hint">所有题目都已保存。</p> : (
           <>
-            <ul className="aho-rows">
+            <ul className="aho-rows is-long">
               {changed.map((entry) => (
                 <li key={entry.name}>
                   <strong>{entry.name}</strong>
