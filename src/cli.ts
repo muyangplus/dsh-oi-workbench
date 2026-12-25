@@ -19,6 +19,7 @@ import { isRetestNumber, readRetest, RETEST_RANGES, saveRetest } from './api/ret
 import { updateSummary, Updater } from './api/update.js'
 import { nextStage, progressLine } from './api/progress.js'
 import { setting } from './api/legacy.js'
+import { speedText } from './api/speed.js'
 import { BadRequestError, similarText, WorkbenchService } from './api/service.js'
 
 const HELP = `用法：
@@ -36,6 +37,7 @@ const HELP = `用法：
   algohone inbox      wait [--agent <名称>] [--timeout <秒>] [--root <目录>] [--json]  等待面板发送的指令，收到后输出并结束
   algohone inbox      done <编号> [--summary <结果>] [--failed]    报告一条指令的结果
   algohone doctor     [--json]                                     检查 Python、g++、其他解法语言与 XeLaTeX
+  algohone speed      [--json]                                     比对这台电脑与内置标准环境的速度，给出时限倍数的建议
   algohone preset     [use|copy|rename|delete <预设> [<名称>]]     查看、切换或管理模板预设
   algohone template   [<模板> [<文件>|none]]                       查看、设置或恢复正在使用的预设中的模板
   algohone mcp        [--root <目录>]                              运行 MCP 服务，由 agent 启动
@@ -192,6 +194,18 @@ async function similar(service: WorkbenchService, dir: string, asJson: boolean):
   if (report === undefined) throw new Error(`${message}\n${command?.stderr ?? ''}`.trim())
   if (!ok) process.exitCode = 1
   console.log(asJson ? JSON.stringify(report) : `${similarText(report)}\n${message}`)
+}
+
+/** 比对本机与内置标准环境的速度。 */
+async function speed(service: WorkbenchService, asJson: boolean): Promise<void> {
+  const { ok, message, speed: report } = await service.act({ kind: 'speed-check' })
+  if (asJson) console.log(JSON.stringify({ ok, message, ...(report === undefined ? {} : { speed: report }) }))
+  else {
+    for (const part of report?.parts ?? []) console.log(`${part.label}：${speedText(part.ratio)}`)
+    if (report !== undefined) console.log(`内置标准环境：${report.standard}`)
+    console.log(message)
+  }
+  if (!ok) process.exitCode = 1
 }
 
 /** 查看上次的审查结果。 */
@@ -470,6 +484,7 @@ async function main(argv: string[]): Promise<void> {
     }
     case 'inbox': return inbox(service(), positionals.slice(1), { agent: values.agent, timeout: values.timeout, summary: values.summary, failed: values.failed === true, asJson })
     case 'doctor': return runProblemCommand(service(), { kind: 'doctor' }, asJson)
+    case 'speed': return speed(service(), asJson)
     case 'preset': return preset(service(), positionals.slice(1), asJson)
     case 'template': return template(service(), positionals[1], positionals[2], asJson)
     case 'install': {

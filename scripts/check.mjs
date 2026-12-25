@@ -46,6 +46,7 @@ const RULES = [
   [/^tools\/update_drill\.mjs$/, ['drill']],
   [/^tools\/release_notes\.mjs$/, ['update']],
   [/^tools\/test_oj_packages\.py$/, ['packages']],
+  [/^tools\/speed_calibration\.(?:py|cpp)$/, ['quality']],
   [/^tools\/test_import\.py$/, ['import']],
   [/^tools\/(?:ci_quality|docs_en)\.py$|^docs\/en\/\.source\.json$/, ['quality']],
   [/^tools\/(?:release_assets|prepare_publish)\.mjs$|^\.github\//, ['quality']],

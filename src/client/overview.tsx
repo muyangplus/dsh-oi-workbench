@@ -25,6 +25,8 @@ export function OverviewTab(props: {
   readonly run: RunAction
   readonly onNavigate: (tab: TabKey) => void
   readonly onCreate: () => void
+  readonly onGuide: () => void
+  readonly onGuideDone: () => void
   readonly onOpenProblem: (name: string) => void
 }): ReactElement {
   const { state } = props
@@ -64,6 +66,13 @@ export function OverviewTab(props: {
             skill 尚未注册：Agent 在对话中可能找不到 <code className="aho-code">algohone</code>。
             请确认插件已安装并重启 DSH Web。
           </span>
+        </div>
+      )}
+      {state.guide.status !== 'news' ? null : (
+        <div className="aho-banner">
+          <span>可以比对这台电脑与内置标准环境的速度，看看判断超时的倍数是否合适。</span>
+          <button type="button" className="aho-btn" onClick={props.onGuide}>打开引导</button>
+          <button type="button" className="aho-btn ghost is-next" onClick={props.onGuideDone}>不再提示</button>
         </div>
       )}
       <section className="aho-hero">
@@ -116,7 +125,7 @@ export function OverviewTab(props: {
             )}
           </section>
           <section className="aho-card">
-            <h2 className="aho-card-title">工作台</h2>
+            <h2 className="aho-card-title">工作台<button type="button" className="aho-btn small aho-title-btn" onClick={props.onGuide}>重新引导</button></h2>
             <dl className="aho-kv">
               <dt>根目录</dt>
               <dd><code className="aho-code">{state.root === '' ? '（未配置）' : state.root}</code></dd>

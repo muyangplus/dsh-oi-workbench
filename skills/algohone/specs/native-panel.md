@@ -185,6 +185,8 @@
 | `batch-view` | `view`：`bar` 或 `page` | 批量操作显示在底部还是右侧，默认 `bar` | 无 |
 | `retest-save` | `settings`：`enabled`、`times`（1 到 100）、`percent`（1 到 50）中的若干项 | 超时一点点时是否自动重测，适用于这台电脑上的全部题目 | `algohone config retest` |
 | `judging-save` | `settings`：`limitFactor`（1 到 10）、`standardMs`（100 到 60000，`null` 表示清除）中的若干项 | 怎样判断超时，适用于这台电脑上的全部题目 | `algohone config limit-factor`、`standard-ms` |
+| `speed-check` | 无 | 比对这台电脑与内置标准环境的速度，返回 `speed`：`ratio`（慢几倍）、`low`、`high`、`parts` 与 `busy`；结果保存在数据目录的 `guide.json` | `algohone speed` |
+| `guide-done` | 无 | 记下引导已经走完或跳过，之后打开面板时不自动显示 | 无 |
 
 响应为 `ActionOutcome`：
 

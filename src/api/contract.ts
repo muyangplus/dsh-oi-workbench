@@ -742,6 +742,36 @@ export interface JudgingSettings {
   readonly standardMs: number | null
 }
 
+/** Speed of this computer compared with the built-in standard judge machine; ratios above 1 mean slower. */
+export interface SpeedReport {
+  readonly ratio: number
+  /** Smallest and largest ratio of the parts: programs differ in how much slower they get. */
+  readonly low: number
+  readonly high: number
+  readonly parts: readonly { readonly name: string; readonly label: string; readonly ratio: number }[]
+  /** Why the computer was too busy for a reliable result; `null` when it was idle. */
+  readonly busy: string | null
+  /** The machine it is compared with. */
+  readonly standard: string
+}
+
+/** One line of the environment check. */
+export interface DoctorCheck {
+  readonly name: string
+  /** `warn`: something optional does not work; `skip`: not checked, because an earlier one failed. */
+  readonly status: 'ok' | 'warn' | 'error' | 'skip'
+  readonly detail: string
+  readonly fix?: string
+}
+
+/** The guide shown on the first start. */
+export interface GuideState {
+  /** `new`: open the guide; `news`: used before the guide existed, so only mention it; `done`: neither. */
+  readonly status: 'new' | 'news' | 'done'
+  /** Latest comparison. */
+  readonly speed?: SpeedReport
+}
+
 /** Judging again when a test case is only slightly over the time limit. */
 export interface RetestSettings {
   readonly enabled: boolean
@@ -951,6 +981,7 @@ export interface WorkbenchState {
   readonly update: UpdateState
   readonly retest: RetestSettings
   readonly judging: JudgingSettings
+  readonly guide: GuideState
   readonly batchView: BatchView
   readonly inbox: InboxState
 }
@@ -1100,6 +1131,10 @@ export type WorkbenchAction =
   /** For this computer, not for one problem. */
   | { readonly kind: 'retest-save'; readonly settings: Partial<RetestSettings> }
   | { readonly kind: 'judging-save'; readonly settings: Partial<JudgingSettings> }
+  /** Compare this computer with the standard judge machine. */
+  | { readonly kind: 'speed-check' }
+  /** The guide was finished or skipped. */
+  | { readonly kind: 'guide-done' }
   /** Check every input with the validator of the problem. */
   | { readonly kind: 'validate'; readonly dir: string }
   | {
@@ -1382,6 +1417,10 @@ export interface ActionOutcome {
   readonly preview?: SyncojPreview
   /** The preset or topic an action created, changed or selected; the name of the problem that `problem-create` made. */
   readonly id?: string
+  /** Answer of `speed-check`. */
+  readonly speed?: SpeedReport
+  /** Answer of `doctor`. */
+  readonly checks?: readonly DoctorCheck[]
   /** Answer of `similar`. */
   readonly similar?: SimilarReport
   /** Answer of `review`. */

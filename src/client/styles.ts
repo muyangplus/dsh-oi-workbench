@@ -1749,6 +1749,126 @@ export const STYLES = `
   overflow-wrap: anywhere;
 }
 
+/* --- first-start guide ------------------------------------------------------ */
+.aho-guide {
+  width: min(660px, calc(100vw - 32px));
+  padding: 22px 26px 18px;
+}
+.aho-guide[open] {
+  gap: 14px;
+}
+.aho-guide h2 {
+  font-size: 18px;
+}
+.aho-guide-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--aho-text-2);
+}
+.aho-guide-steps > li {
+  flex: 1 1 0;
+  padding-top: 7px;
+  border-top: 3px solid var(--aho-track);
+}
+.aho-guide-steps > .is-done {
+  border-color: var(--aho-brand-fill);
+}
+.aho-guide-steps > [aria-current] {
+  color: var(--aho-text);
+  font-weight: 600;
+}
+.aho-guide-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aho-guide-checks > li {
+  display: grid;
+  grid-template-columns: 8px 5em minmax(0, 1fr);
+  gap: 0 10px;
+  align-items: baseline;
+}
+.aho-guide-checks strong {
+  font-weight: 550;
+}
+.aho-guide-checks .aho-hint {
+  overflow-wrap: anywhere;
+}
+.aho-guide-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--aho-subtle);
+}
+.aho-guide-tip.is-warn {
+  background: color-mix(in srgb, var(--aho-warning) 12%, transparent);
+}
+.aho-guide-skip {
+  margin-right: auto;
+}
+.aho-speed-total {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.aho-speed-total > strong {
+  flex: none;
+  font-size: 24px;
+  font-weight: 700;
+}
+.aho-speed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+.aho-speed > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  align-items: center;
+}
+.aho-speed dd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.aho-speed .aho-bar-value {
+  min-width: 4.8em;
+}
+.aho-speed-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--aho-track);
+}
+.aho-speed-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--aho-blue);
+}
+.aho-speed-track > i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--aho-text-2);
+}
+.aho-title-btn {
+  margin-left: auto;
+}
+
 /* --- banners / placeholders ------------------------------------------------ */
 .aho-banner {
   display: flex;
@@ -1775,6 +1895,9 @@ export const STYLES = `
 }
 .aho-banner .aho-btn {
   margin-left: auto;
+}
+.aho-banner .aho-btn.is-next {
+  margin-left: 0;
 }
 .aho-placeholder {
   display: flex;

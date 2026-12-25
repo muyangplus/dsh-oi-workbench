@@ -29,6 +29,7 @@
 | `algohone inbox wait [--agent <名称>] [--timeout <秒>] [--json]` | 等待[面板发送的指令](panel.md#把指令发送给-agent)，收到后输出并结束，默认最多等 110 分钟 |
 | `algohone inbox done <编号> [--summary <结果>] [--failed]` | 报告一条指令的结果 |
 | `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib、其他解法语言与 XeLaTeX，并给出修复方法 |
+| `algohone speed [--json]` | [比对这台电脑与内置标准环境的速度](checking.md#比对这台电脑的速度)，给出判断超时的倍数的建议 |
 | `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](presets.md#模板预设) |
 | `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`misleading`、`contest` |
 | `algohone --help`、`algohone --version` | 查看用法与版本 |
@@ -149,6 +150,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/blind_batch.py` | 批量盲审：导出多道题的题面，保存报告并汇总 |
 | `generator/batch_check.py` | 对整个题库做校验、验题、对拍与题目检查，也可以重造数据，最后给出汇总表 |
 | `generator/benchmark.py` | 查看和设置[怎样判断超时](checking.md#怎样判断超时)，并测量本机速度 |
+| `generator/speed_check.py` | [比对这台电脑的速度](checking.md#比对这台电脑的速度)，不给出建议 |
 | `generator/make_data.py` | 重造全部测试数据，或只重算答案 |
 | `generator/validate_data.py` | 校验测试数据的格式与范围 |
 | `generator/stress_test.py` | 随机小数据对拍，保存反例 |

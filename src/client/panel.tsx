@@ -18,6 +18,7 @@ import { fetchPublishJob, fetchState, importPackage, runAction } from './api.js'
 import { ContestsTab } from './contests.js'
 import { EnvironmentsTab, isConnected } from './environments.js'
 import { GitPage, useGit } from './git.js'
+import { Guide } from './guide.js'
 import { HelpTab } from './help.js'
 import { BranchIcon, DashboardIcon, DownloadIcon, HelpIcon, HomeIcon, ListIcon, PlugIcon, RefreshIcon, TemplateIcon, TrophyIcon } from './icons.js'
 import type { GlyphProps } from './icons.js'
@@ -150,6 +151,15 @@ function Workbench(): ReactElement {
   /** Page that asked for a new OJ connection. */
   const [connecting, setConnecting] = useState<TabKey | null>(null)
   const refreshedAt = useRef(0)
+  const [guiding, setGuiding] = useState(false)
+  // Opens by itself once, on a computer that has not used the workbench.
+  const welcomed = useRef(false)
+  const guideStatus = state?.guide.status
+  useEffect(() => {
+    if (guideStatus !== 'new' || welcomed.current) return
+    welcomed.current = true
+    setGuiding(true)
+  }, [guideStatus])
 
   const refresh = useCallback(async (): Promise<void> => {
     refreshedAt.current = Date.now()
@@ -321,6 +331,14 @@ function Workbench(): ReactElement {
     const entry = problems.find((candidate) => candidate.name === name)
     openProblem(name, entry === undefined ? null : viewOf(entry, state?.oj?.profiles ?? []))
   }
+  const create = (): void => {
+    openTab('problems')
+    setCreating(true)
+  }
+  /** Remember that the guide was seen; failing to do so only shows it again. */
+  const finishGuide = (): void => {
+    void runAction({ kind: 'guide-done' }).then((result) => { if (alive.current && result.ok && result.value.state !== undefined) setState(result.value.state) })
+  }
   /** Add an OJ connection, then come back to the page that needs it. */
   const connect = (): void => {
     setConnecting(tab)
@@ -377,7 +395,7 @@ function Workbench(): ReactElement {
   } else if (tab === 'update') {
     body = <UpdateTab state={state} busy={busy} run={run} />
   } else if (tab === 'help') {
-    body = <HelpTab state={state} />
+    body = <HelpTab state={state} onGuide={() => setGuiding(true)} />
   } else {
     body = (
       <OverviewTab
@@ -386,7 +404,9 @@ function Workbench(): ReactElement {
         run={run}
         onNavigate={openTab}
         onOpenProblem={openStep}
-        onCreate={() => { openTab('problems'); setCreating(true) }}
+        onCreate={create}
+        onGuide={() => setGuiding(true)}
+        onGuideDone={finishGuide}
       />
     )
   }
@@ -440,6 +460,18 @@ function Workbench(): ReactElement {
             )}
           </div>
         </div>
+        {!guiding || state === null ? null : (
+          <Guide
+            state={state}
+            onState={setState}
+            onClose={(next) => {
+              setGuiding(false)
+              if (state.guide.status !== 'done') finishGuide()
+              if (next === 'create') create()
+              else if (next !== undefined) openTab(next)
+            }}
+          />
+        )}
       </SendProvider>
     </section>
   )

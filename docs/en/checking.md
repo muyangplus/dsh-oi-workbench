@@ -224,6 +224,21 @@ algohone config standard-ms none    # clear it
 - The conversion is an estimate: how much slower one machine is depends on the program, and it can be off by a factor of two. If the time limit is tight, check again on the judge.
 - For interactive problems, only the CPU time of the solution counts, not the time it waits for the interactor. Windows cannot measure this, so elapsed time is used there.
 
+### Comparing the speed of your computer
+
+AlgoHone contains the measurements of a standard environment, an ordinary cloud server. This command runs the same measurement on your computer and takes a few seconds:
+
+```bash
+algohone speed
+```
+
+- It compares integer arithmetic, memory access, sorting and STL, and reading and writing data, then takes the average. How much slower a computer is depends on the program, so the smallest and largest of the four are the approximate range.
+- If your computer is slower by more than the current factor for timeouts, a solution that just meets the limit times out locally, so a larger factor is suggested. If the factor is more than half again as large as the gap, solutions that are too slow may pass, and a smaller one is suggested.
+- It only makes suggestions and changes no settings. It is not [the machine that judges officially](#how-timeouts-are-decided), and your judge will differ from it. If you know the time on your judge, set your own standard environment instead.
+- The result is unreliable when the computer is busy. You are then asked to close other programs and measure again.
+
+The [guide](panel.md#guide) of the panel contains this step as well.
+
 ### Answer bound
 
 The ranges in the statement may allow answers beyond 64-bit integers while the current data happens not to trigger this, and verification still passes. Write the largest answer that the statement allows in `spec.json`, and it will be caught:

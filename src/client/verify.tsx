@@ -149,6 +149,20 @@ function JudgingRule(props: { readonly settings: JudgingSettings; readonly disab
   )
 }
 
+/** Sets the machine that judges officially, for the guide. */
+export function StandardForm(props: { readonly disabled: boolean; readonly onSave: (standardMs: number) => void }): ReactElement {
+  const [value, setValue] = useState('')
+  return (
+    <form className="aho-stack" onSubmit={(event) => { event.preventDefault(); props.onSave(Number(value)) }}>
+      <span className="aho-hint">把技能目录中的 generator/benchmark.cpp 提交到 OJ，没有输入，时限设为 10 秒，再填写它显示的毫秒数。之后超时按换算用时判断，倍数不起作用。</span>
+      <div className="aho-row">
+        <input className="aho-input" type="number" min={100} max={60000} step="any" required aria-label="OJ 显示的毫秒数" placeholder="OJ 显示的毫秒数" value={value} onChange={(event) => setValue(event.target.value)} />
+        <button type="submit" className="aho-btn small primary" disabled={props.disabled}>保存</button>
+      </div>
+    </form>
+  )
+}
+
 /** Score, or its range while cases are pending or skipped; same as `score_text` in `generator/solutions.py`. */
 function scoreText(solution: VerifiedSolution): string {
   const { score, scoreMax } = solution

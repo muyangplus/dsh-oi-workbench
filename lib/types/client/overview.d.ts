@@ -13,5 +13,7 @@ export declare function OverviewTab(props: {
     readonly run: RunAction;
     readonly onNavigate: (tab: TabKey) => void;
     readonly onCreate: () => void;
+    readonly onGuide: () => void;
+    readonly onGuideDone: () => void;
     readonly onOpenProblem: (name: string) => void;
 }): ReactElement;
