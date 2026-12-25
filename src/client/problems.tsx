@@ -10,10 +10,11 @@ import { PACKAGE_LABELS } from '../api/contract.js'
 import type { GitState, OjProfile, PackageKind, ProblemEntry, WorkbenchState } from '../api/contract.js'
 import { useSavedChecks } from './checks.js'
 import { DataTools } from './data-tools.js'
+import { FilesView } from './files.js'
 import { agentPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
 import type { Step } from './flow.js'
 import { changedFiles, GitSection } from './git.js'
-import { BoxIcon, CheckIcon, EyeIcon, FolderIcon, ListIcon, PlayIcon, UploadIcon } from './icons.js'
+import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, UploadIcon } from './icons.js'
 import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.js'
 import type { SplitItem } from './layout.js'
 import { PublishForm } from './publish.js'
@@ -21,11 +22,10 @@ import { CopyPrompt, ReviewSection } from './review.js'
 import { splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SimilarSection } from './similar.js'
-import { StatementPreview } from './statement.js'
 import { VerifySection } from './verify.js'
 
 /** Groups of tools in the detail of a problem, in the order a problem goes through them. */
-export type ProblemView = 'write' | 'data' | 'verify' | 'publish' | 'git'
+export type ProblemView = 'files' | 'write' | 'data' | 'verify' | 'publish' | 'git'
 
 /** List rows by problem; an unchanged problem keeps its row. */
 const problemRows = new WeakMap<ProblemEntry, { readonly changed: number; readonly status: string; readonly item: SplitItem }>()
@@ -49,6 +49,7 @@ function problemRow(problem: ProblemEntry, changed: number, profiles: readonly O
 }
 
 const PROBLEM_VIEWS: readonly { readonly key: ProblemView; readonly label: string }[] = [
+  { key: 'files', label: '文件' },
   { key: 'write', label: '编写' },
   { key: 'data', label: '数据' },
   { key: 'verify', label: '验题' },
@@ -57,7 +58,7 @@ const PROBLEM_VIEWS: readonly { readonly key: ProblemView; readonly label: strin
 ]
 
 /** Tools that belong to the next step of a problem. */
-function viewOf(problem: ProblemEntry, profiles: readonly OjProfile[]): ProblemView {
+export function viewOf(problem: ProblemEntry, profiles: readonly OjProfile[]): ProblemView {
   const step = nextStep(problem, profiles)
   if (step === 'update' || step === 'done') return 'publish'
   if (step !== 'write') return step
@@ -216,6 +217,7 @@ const WRITTEN: readonly { readonly label: string; readonly file: string }[] = [
 /** One line under the name of each group of tools: where the problem stands there. */
 function viewNote(view: ProblemView, problem: ProblemEntry, profiles: readonly OjProfile[], git: GitState | null): { readonly text: string; readonly done: boolean } {
   const missing = missingFiles(problem)
+  if (view === 'files') return { text: '查看内容', done: false }
   if (view === 'write') {
     const absent = WRITTEN.filter((entry) => missing.includes(entry.label)).map((entry) => entry.label)
     return { text: absent.length === 0 ? '文件齐全' : `缺${absent.join('、')}`, done: absent.every((label) => label === '题解') }
@@ -265,10 +267,7 @@ function ProblemDetail(props: {
   const { problem, target } = props
   const { profiles } = props.state.oj
   const disabled = props.busy !== null
-  const [preview, setPreview] = useState(false)
-  // Decided once, so that finishing a step does not take its result off the screen.
-  const [first] = useState(() => viewOf(problem, profiles))
-  const view = props.view ?? first
+  const view = props.view ?? 'files'
   const { folder, title } = splitName(problem.name)
   const step = nextStep(problem, profiles)
   const [heading, explanation] = stepText(step, problem, profiles)
@@ -292,11 +291,6 @@ function ProblemDetail(props: {
   return (
     <>
       <DetailHead title={title} note={folder}>
-        {problem.badges.hasProblemMd ? (
-          <button type="button" className="aho-btn" onClick={() => setPreview(!preview)}>
-            {preview ? <ListIcon size={13} /> : <EyeIcon size={13} />}{preview ? '返回出题进度' : '预览题面'}
-          </button>
-        ) : null}
         <button type="button" className="aho-btn" disabled={disabled} onClick={check}>
           <CheckIcon size={13} />检查
         </button>
@@ -310,10 +304,7 @@ function ProblemDetail(props: {
         </button>
       </DetailHead>
 
-      {preview ? <StatementPreview problem={problem} state={props.state} disabled={disabled} run={props.run} /> : null}
-
-      {/* 预览时只隐藏，保留各表单已填的内容。 */}
-      <div className="aho-workflow" hidden={preview}>
+      <div className="aho-workflow">
         <section className="aho-next">
           <Ring value={done} total={progress.length} text={`${done}/${progress.length}`} />
           <div>
@@ -336,6 +327,10 @@ function ProblemDetail(props: {
         <StepBar problem={problem} profiles={profiles} git={props.git} view={view} stale={stale} onView={props.onView} />
 
         {/* 切换分组时只隐藏，保留各表单已填的内容。 */}
+        <div className="aho-view" hidden={view !== 'files'}>
+          <FilesView problem={problem} state={props.state} active={view === 'files'} disabled={disabled} run={props.run} />
+        </div>
+
         <div className="aho-view" hidden={view !== 'write'}>
           <section className="aho-section">
             <h3>题目文件</h3>

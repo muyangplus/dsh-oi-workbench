@@ -26,7 +26,7 @@ export function StatementPreview(props: { readonly problem: ProblemEntry; readon
   }, [dir, state])
 
   return (
-    <section className="aho-section" aria-label="题面预览">
+    <div className="aho-preview">
       <link rel="stylesheet" href={KATEX_STYLESHEET} />
       {result === null ? <p className="aho-hint">正在读取题面…</p> : !result.ok ? <p className="aho-form-error">{result.error}</p> : (
         <>
@@ -36,7 +36,7 @@ export function StatementPreview(props: { readonly problem: ProblemEntry; readon
           <p className="aho-hint">修改 problem.md 后点击刷新即可更新。各 OJ 的字体与间距会略有不同，发布后仍需到网页上核对。</p>
         </>
       )}
-    </section>
+    </div>
   )
 }
 

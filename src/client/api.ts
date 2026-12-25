@@ -19,6 +19,8 @@ import type {
   GitState,
   GitVersion,
   PresetDetail,
+  ProblemFiles,
+  ProblemFileText,
   ScoreBook, ProblemStatement,
   PublishJob,
   SavedCheck,
@@ -145,6 +147,16 @@ export function fetchState(): Promise<ApiResult<WorkbenchState>> {
 /** Read the rendered statement of one problem. */
 export function fetchStatement(dir: string): Promise<ApiResult<ProblemStatement>> {
   return request<ProblemStatement>(`/statement?dir=${encodeURIComponent(dir)}`, { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** List the files of one problem. */
+export function fetchFiles(dir: string): Promise<ApiResult<ProblemFiles>> {
+  return request<ProblemFiles>(`/files?dir=${encodeURIComponent(dir)}`, { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read one file of a problem. */
+export function fetchFileText(dir: string, path: string): Promise<ApiResult<ProblemFileText>> {
+  return request<ProblemFileText>(`/file?${new URLSearchParams({ dir, path }).toString()}`, { method: 'GET' }, STATE_TIMEOUT_MS)
 }
 
 /** Read the texts and topics of one template preset. */

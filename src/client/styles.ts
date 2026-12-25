@@ -1959,6 +1959,149 @@ export const STYLES = `
   max-width: 150px;
 }
 
+.aho-section.aho-files {
+  container: aho-files / inline-size;
+  padding: 0;
+}
+.aho-files-split {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+}
+.aho-files-list {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 82vh;
+  padding: 8px;
+  overflow-y: auto;
+}
+.aho-files-list h4 {
+  margin: 0;
+  padding: 8px 8px 3px;
+  color: var(--aho-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.aho-files-list p {
+  margin: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.aho-files-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.aho-files-list button:hover {
+  background: var(--aho-hover);
+}
+.aho-files-list button.is-active {
+  background: var(--aho-selected);
+  color: var(--aho-brand);
+  font-weight: 600;
+}
+.aho-files-list button > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aho-files-list button > span + span {
+  flex: none;
+  color: var(--aho-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.aho-files-folder > button ~ button {
+  padding-left: 22px;
+}
+.aho-files-view {
+  min-width: 0;
+  border-left: 1px solid var(--aho-border);
+}
+.aho-files-view > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 47px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--aho-border);
+}
+.aho-files-view > header > strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aho-files-view > p {
+  margin: 0;
+  padding: 10px 16px 0;
+}
+.aho-files-mode {
+  display: flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--aho-hover);
+}
+.aho-files-mode button {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--aho-text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aho-files-mode button[aria-pressed="true"] {
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  color: var(--aho-text);
+  font-weight: 600;
+}
+.aho-files-body {
+  padding: 14px 16px;
+}
+.aho-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.aho-files-text {
+  max-height: 75vh;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--aho-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  tab-size: 4;
+}
+:is(.aho-files-list, .aho-files-mode) button:focus-visible {
+  outline: 2px solid var(--aho-brand);
+  outline-offset: -2px;
+}
+@container aho-files (max-width: 520px) {
+  .aho-files-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aho-files-list {
+    position: static;
+    max-height: 240px;
+  }
+  .aho-files-view {
+    border-top: 1px solid var(--aho-border);
+    border-left: none;
+  }
+}
+
 @container (min-width: 701px) and (max-width: 1080px) {
   .aho-head {
     width: 57px;
