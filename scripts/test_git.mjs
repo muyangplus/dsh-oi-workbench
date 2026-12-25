@@ -54,7 +54,7 @@ function workbench(sub = '') {
   return { top, root, write, read, git, service, act, problem }
 }
 
-test('保存：默认不含测试数据，勾选一次后总是包含', async () => {
+test('保存：默认不含测试数据，勾选后包含', async () => {
   const { write, git, service, act, problem } = workbench()
   assert.deepEqual(await service.git(), { status: 'none', problems: [] })
   assert.match(await act('git-save', { dir: 'pear' }, false), /还不是 git 仓库/)
@@ -65,7 +65,7 @@ test('保存：默认不含测试数据，勾选一次后总是包含', async ()
   const fresh = await service.git()
   assert.deepEqual([fresh.status, fresh.branch, fresh.remote], ['ready', 'main', undefined])
   assert.deepEqual(await problem('旧题/fig'), {
-    name: '旧题/fig', saved: false, changed: 2, data: 'unsaved', generator: false,
+    name: '旧题/fig', saved: false, changed: 2, data: 'unsaved', ignored: 2, ignoredFiles: ['data/1.in', 'data/1.out'], generator: false,
     files: [{ path: 'problem.md', state: 'new' }, { path: 'spec.json', state: 'new' }],
   })
   assert.equal((await problem('pear')).generator, true)
@@ -80,15 +80,78 @@ test('保存：默认不含测试数据，勾选一次后总是包含', async ()
   assert.equal((await problem('pear')).changed, 0)
   assert.match(await act('git-save', { dir: 'pear' }, false), /没有需要保存的改动/)
 
-  assert.match(await act('git-save', { dir: '旧题/fig', data: true, message: '-m 加入数据' }), /4 个文件/)
+  assert.match(await act('git-save', { dir: '旧题/fig', data: true, ignored: 2, message: '-m 加入数据' }), /4 个文件/)
   assert.equal(git('log', '-1', '--format=%s'), '-m 加入数据')
   assert.equal((await problem('旧题/fig')).data, 'saved')
-  write('旧题/fig/data/2.in', '2\n') // 被 .gitignore 忽略，仍要算作改动
+  write('旧题/fig/data/2.in', '2\n') // 被 .gitignore 忽略，不算作改动
   write('旧题/fig/data/1.in', '3\n')
-  assert.equal((await problem('旧题/fig')).changed, 2)
+  assert.deepEqual([(await problem('旧题/fig')).changed, (await problem('旧题/fig')).data], [1, 'unsaved'])
   write('pear/problem.md', '# 新\n')
-  assert.match(await act('git-save'), /已保存 2 道题的 3 个文件/)
+  assert.match(await act('git-save'), /已保存 2 道题的 2 个文件/)
   assert.deepEqual((await service.git()).problems.map((entry) => entry.changed), [0, 0])
+})
+
+test('被忽略的测试数据不会顺带提交，确认后才保存，推送前提醒', async () => {
+  const { write, git, service, act, problem } = workbench()
+  git('init', '-q', '-b', 'main')
+  write('.gitignore', '**/data/*\n!**/data/*.cpp\n')
+  git('add', '.gitignore')
+  git('commit', '-q', '-m', '忽略规则')
+  write('pear/data/interactor.cpp', '// 交互器\n')
+  write('旧题/fig/data/checker.cpp', '// checker\n')
+  const saved = () => git('ls-files').split('\n').filter((path) => /\.(?:in|out)$/.test(path))
+  // data/ 里的程序照常保存，不代表要保存数据
+  await act('git-save', { dir: 'pear' })
+  await act('git-save')
+  assert.deepEqual(git('ls-files', '*.cpp').split('\n'), ['pear/data/interactor.cpp', '旧题/fig/data/checker.cpp'])
+  assert.deepEqual(saved(), [])
+  assert.deepEqual([(await problem('pear')).changed, (await problem('旧题/fig')).changed], [0, 0])
+  write('pear/data/interactor.cpp', '// 改过\n')
+  write('旧题/fig/problem.md', '改过')
+  assert.equal((await problem('pear')).changed, 1)
+  assert.match(await act('git-save', { dirs: ['pear', '旧题/fig'] }), /已保存 2 道题的 2 个文件/)
+  assert.deepEqual(saved(), [])
+
+  // 要保存被忽略的数据时，先列出来，数量变多也要重新确认
+  const { data, ignored, ignoredFiles } = await problem('旧题/fig')
+  assert.deepEqual([data, ignored, ignoredFiles], ['unsaved', 2, ['data/1.in', 'data/1.out']])
+  for (const extra of [{}, { ignored: 1 }]) {
+    assert.match(await act('git-save', { dir: '旧题/fig', data: true, ...extra }, false), /2 个.*忽略.*data\/1\.in/)
+  }
+  assert.deepEqual(saved(), [])
+  await act('git-save', { dir: '旧题/fig', data: true, ignored: 2 })
+  assert.deepEqual(saved(), ['旧题/fig/data/1.in', '旧题/fig/data/1.out'])
+  write('旧题/fig/data/2.in', '2\n')
+  write('旧题/fig/data/1.in', '3\n')
+  assert.deepEqual([(await problem('旧题/fig')).changed, (await problem('旧题/fig')).ignored], [1, 1])
+  await act('git-save')
+  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(saved().length, 2)
+
+  // 推送前提醒，即使后来又从版本中移除，历史里仍然有
+  const remote = join(HOME, `remote-${count}.git`)
+  spawnSync('git', ['init', '-q', '--bare', remote])
+  git('remote', 'add', 'origin', remote)
+  git('rm', '-q', '--cached', '旧题/fig/data/1.out')
+  git('commit', '-q', '-m', '移除')
+  const { push } = await service.act({ kind: 'git-push' })
+  assert.deepEqual([push.ignored, push.ignoredFiles], [2, ['旧题/fig/data/1.in', '旧题/fig/data/1.out']])
+  assert.match(await act('git-push', { accept: 'local' }, false), /2 个.*忽略.*没有推送/)
+  assert.equal(git('ls-remote', 'origin'), '')
+  await act('git-push', { accept: 'local', ignored: 2 })
+  // 从远程移除时只有删除，不再提醒
+  git('rm', '-q', '--cached', '旧题/fig/data/1.in')
+  git('commit', '-q', '-m', '移除')
+  assert.equal((await service.act({ kind: 'git-push' })).push.ignored, 0)
+})
+
+test('没有忽略规则时，新的测试数据同样要勾选', async () => {
+  const { git, act, problem } = workbench()
+  git('init', '-q', '-b', 'main')
+  await act('git-save')
+  assert.deepEqual([(await problem('旧题/fig')).data, (await problem('旧题/fig')).ignored], ['unsaved', 0])
+  await act('git-save', { dir: '旧题/fig', data: true })
+  assert.equal((await problem('旧题/fig')).data, 'saved')
 })
 
 test('保存只提交这道题，用户暂存的其他内容不受影响', async () => {
@@ -179,7 +242,7 @@ test('历史与退回：先保存当前内容，不丢失没有保存过的文�
   assert.deepEqual([read('pear/problem.md'), read('pear/new.txt')], ['# 没保存\n', 'n'])
 
   // 含数据的版本：数据一起退回；没有保存过的数据不会被覆盖
-  await act('git-save', { dir: 'pear', data: true })
+  await act('git-save', { dir: 'pear', data: true, ignored: 2 })
   const [withData] = await service.gitVersions('pear')
   write('pear/data/1.in', '9\n')
   await act('git-restore', { dir: 'pear', version: withData.id })
@@ -205,7 +268,7 @@ test('推送：核对后才推送，不覆盖远程的内容', async () => {
   git('remote', 'add', 'origin', remote)
   await act('git-save')
   const { push } = await service.act({ kind: 'git-push' })
-  assert.deepEqual(push, { remote: 'origin', urls: [remote], branch: 'main', target: 'main', visibility: 'local', versions: 2, files: 7 })
+  assert.deepEqual(push, { remote: 'origin', urls: [remote], branch: 'main', target: 'main', visibility: 'local', versions: 2, files: 7, ignored: 0, ignoredFiles: [] })
   assert.equal(git('ls-remote', 'origin'), '', '核对不推送')
   await act('git-push', { accept: 'local' })
   assert.equal(git('rev-parse', 'origin/main'), git('rev-parse', 'HEAD'))

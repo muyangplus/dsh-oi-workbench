@@ -168,9 +168,9 @@
 | `env-install` | `agent`、`scope=user/project` | 接入或更新一个 agent | `algohone install --agent <agent>` |
 | `env-uninstall` | `agent`、`scope` | 断开一个 agent | `algohone uninstall --agent <agent>` |
 | `git-init` | 无 | 把 root 变成 git 仓库，并写入缺少的 `.gitignore` 与 `.gitattributes` | `git init` |
-| `git-save` | `dir`，或 `dirs`（多道题），都省略时为全部题目、`message`、`data`（缺省为假） | 保存版本。`data/` 只在 `data` 为真或以前保存过时包含；拒绝超过 100 MB 的文件 | `git add`、`git commit --only` |
+| `git-save` | `dir`，或 `dirs`（多道题），都省略时为全部题目、`message`、`data`（缺省为假）、`ignored` | 保存版本：已保存过的文件与没有被忽略的新文件。新的测试数据只在 `data` 为真，或以前保存过且没有被忽略时包含。`data` 为真而数据被 `.gitignore` 忽略时，要用 `ignored` 给出用户确认过的数量，实际更多时拒绝；拒绝超过 100 MB 的文件 | `git add`、`git commit --only` |
 | `git-restore` | `dir`、`version` | 自动保存当前内容，再把题目退回到该版本并保存 | `git checkout <version> -- <dir>` |
-| `git-push` | `accept` | 省略 `accept` 时不推送，返回 `push`；`accept` 是用户确认过的 `push.visibility`，重新检查后仓库公开或无法确认且与它不同时拒绝 | `git push` |
+| `git-push` | `accept`、`ignored` | 省略 `accept` 时不推送，返回 `push`；`accept` 是用户确认过的 `push.visibility`，重新检查后仓库公开或无法确认且与它不同时拒绝；被忽略的文件多于 `ignored`（缺省 0）时也拒绝 | `git push` |
 | `update-check` | 无 | 检查更新并取得更新日志 | `algohone update --check` |
 | `update-install` | 无 | 安装检查到的新版本 | `algohone update` |
 | `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `algohone config` |
@@ -201,7 +201,7 @@
 | `contests` | `syncoj-contests` 读到的场次 |
 | `comparison` | `oj-compare` 的结果：`same`、`fingerprint`、`changes`（差异）、`extras`（线上多出的测试数据）、`facts`、`warnings` |
 | `preview` | `syncoj-publish` 预演得到的导入计划，`reminders` 是检查题目时的提醒 |
-| `push` | 推送前的核对结果：`remote`、`urls`、`branch`、`target`、`visibility`（`public` / `unknown` / `private` / `local`）、`versions`、`files` |
+| `push` | 推送前的核对结果：`remote`、`urls`、`branch`、`target`、`visibility`（`public` / `unknown` / `private` / `local`）、`versions`、`files`，以及其中被 `.gitignore` 忽略的文件数 `ignored` 与前几个 `ignoredFiles` |
 | `similar` | 查重文字 `text`、是否通过 `ok`、`errors`、`warnings` 与查重网站 `sites` |
 | `review` | 全部审查项 `items`：`key`、`label`、`hint`、是否默认选中 `default`，审查过的另有 `finishedAt`、`changed` 与 `result` |
 
@@ -219,7 +219,7 @@
 ### 3.10 GET /algohone/api/git
 
 返回 root 所在 git 仓库的状态：`status`（`ready` / `none` / `unavailable`）、`top`、`branch`、`remote`、`outgoing`（未推送的版本数）、
-`blocked`（不能保存的原因），以及每道题的 `changed`、`files`、`saved`、`data` 与 `generator`。它不包含在 §3.1 中，以免拖慢状态读取。
+`blocked`（不能保存的原因），以及每道题的 `changed`、`files`、`saved`、`data`、`generator`，以及 `data/` 中被忽略而没有保存的文件数 `ignored` 与前几个 `ignoredFiles`。它不包含在 §3.1 中，以免拖慢状态读取。
 
 - `GET /algohone/api/git-versions?dir=<题目目录>`：这道题的历史版本，从新到旧，最多 100 个。
 - `GET /algohone/api/git-diff?dir=<题目目录>&version=<版本>`：该版本的改动；省略 `version` 时为未保存的改动。
