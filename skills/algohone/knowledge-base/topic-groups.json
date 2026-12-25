@@ -1,0 +1,18 @@
+[
+  {"name": "程序基础", "color": "teal"},
+  {"name": "基础算法", "color": "orange"},
+  {"name": "排序", "color": "lime"},
+  {"name": "搜索", "color": "amber"},
+  {"name": "动态规划", "color": "red"},
+  {"name": "数据结构", "color": "blue"},
+  {"name": "字符串算法", "color": "cyan"},
+  {"name": "树与图", "color": "green"},
+  {"name": "数论", "color": "violet"},
+  {"name": "组合数学", "color": "magenta"},
+  {"name": "线性代数", "color": "indigo"},
+  {"name": "概率与博弈", "color": "rose"},
+  {"name": "计算几何", "color": "sky"},
+  {"name": "多项式与分析", "color": "yellow"},
+  {"name": "其他", "color": "gray"},
+  {"name": "自己添加", "color": "coral"}
+]

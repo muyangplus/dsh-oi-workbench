@@ -342,12 +342,76 @@ test('知识点：改名与合并后组卷两种写法都认得，题目标签�
   await assert.rejects(act({ kind: 'preset-save', id: 'mine', item: 'levels', value: [...levels, { name: '中', min: 5, max: 7 }] }), /重叠/)
 })
 
+test('知识点大类：新增、改名、换颜色、归类、删除与恢复默认，所有预设共用', posix, async (t) => {
+  const { home, env } = sandbox(t)
+  const data = join(home, 'data')
+  bankProblem(home, 'a', { difficulty: 6, tags: ['线段树'] })
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const service = new WorkbenchService({ rootDir: join(home, 'bank'), homeDir: data })
+  const act = (action) => service.act(action)
+  const group = async (id, preset) => (await service.preset(preset)).groups.find((entry) => entry.id === id)
+  const groupOf = async (name, preset) => (await service.preset(preset)).topics.find((topic) => topic.name === name).group
+  // 脚本与面板读到的归类要一致。
+  const agree = async () => {
+    const script = spawnSync('python3', [join(ROOT, 'skills/algohone/generator/presets.py'), '--topics', '--json'], { encoding: 'utf8', env: { ...env, AHO_HOME: data } })
+    assert.deepEqual(JSON.parse(script.stdout).map(({ name, group: own }) => [name, own]), (await service.preset()).topics.filter((topic) => topic.included).map((topic) => [topic.name, topic.group]))
+  }
+  const move = async (name, to) => {
+    const { id, aliases, difficulty } = (await service.preset('noi')).topics.find((topic) => topic.name === name)
+    return act({ kind: 'topic-save', preset: 'noi', topic: id, name, aliases, difficulty, group: to })
+  }
+  const standard = (await service.preset()).groups
+
+  await act({ kind: 'topic-group-save', group: '数据结构', name: '树状结构', color: 'rose' })
+  assert.deepEqual([await groupOf('线段树'), (await group('数据结构', 'xcpc')).color], ['树状结构', 'rose'], '改名后知识点跟着走')
+  const { id } = await act({ kind: 'topic-group-save', name: '区间问题', color: 'sky' })
+  await move('线段树', id)
+  assert.deepEqual([await groupOf('线段树'), await groupOf('线段树', 'xcpc')], ['区间问题', '区间问题'])
+  await act({ kind: 'topic-save', preset: 'mine', name: '倍增优化', aliases: [], difficulty: 8 })
+  assert.equal(await groupOf('倍增优化'), '自己添加')
+  await move('倍增优化', id)
+  await agree()
+  // 不写大类时保持原来的归类，合并后也保持。
+  const { aliases, difficulty } = (await service.preset()).topics.find((topic) => topic.name === '线段树')
+  await act({ kind: 'topic-save', preset: 'mine', topic: '线段树', name: '线段树', aliases, difficulty })
+  await act({ kind: 'topic-merge', from: ['树状数组'], into: '线段树' })
+  assert.equal(await groupOf('线段树'), '区间问题')
+
+  await act({ kind: 'topic-group-delete', group: id })
+  assert.deepEqual([await groupOf('线段树'), await groupOf('倍增优化')], ['树状结构', '自己添加'], '回到原来的大类')
+  await act({ kind: 'topic-group-save', name: '区间问题', color: 'sky' })
+  assert.equal(await groupOf('线段树'), '树状结构', '同名的新大类不带回旧的归类')
+  await act({ kind: 'topic-group-delete', group: '数据结构' })
+  assert.equal(await groupOf('线段树'), '其他')
+  const again = await act({ kind: 'topic-group-save', name: '数据结构', color: 'blue' })
+  assert.notEqual(again.id, '数据结构')
+  assert.equal(await groupOf('线段树'), '其他', '与删除的内置大类同名也不带回')
+  await agree()
+
+  for (const action of [
+    { kind: 'topic-group-save', name: '树与图', color: 'blue' }, { kind: 'topic-group-save', name: '新的', color: 'url(x)' },
+    { kind: 'topic-group-save', name: ' ', color: 'blue' }, { kind: 'topic-group-save', group: 'constructor', name: '新的', color: 'blue' },
+    { kind: 'topic-group-delete', group: '其他' }, { kind: 'topic-group-delete', group: '没有' },
+  ]) await assert.rejects(act(action), { name: 'BadRequestError' }, JSON.stringify(action))
+  await assert.rejects(move('线段树', '没有'), /没有找到这个大类/)
+
+  await move('线段树', '搜索')
+  await act({ kind: 'topic-group-reset' })
+  assert.deepEqual((await service.preset()).groups, standard)
+  assert.equal(await groupOf('线段树'), '数据结构')
+  assert.equal(await groupOf('倍增优化'), '自己添加', '自己的知识点还在')
+  await agree()
+})
+
 test('内置知识点表：名称与别名不重复，参考题的标签都能找到', () => {
   const skill = join(ROOT, 'skills/algohone')
   const fold = (text) => text.replace(/\s+/g, '').toLowerCase()
   const topics = json(join(skill, 'knowledge-base/topics.json'))
   const names = topics.flatMap(({ name, aliases }) => [name, ...aliases]).map(fold)
   assert.equal(new Set(names).size, names.length)
+  const groups = json(join(skill, 'knowledge-base/topic-groups.json'))
+  assert.equal(new Set(groups.map(({ color }) => color)).size, groups.length, '每个内置大类一种颜色')
+  for (const { name, group } of topics) assert.ok(groups.some((entry) => entry.name === group), name)
   for (const { name, difficulty } of topics) assert.ok(Number.isInteger(difficulty) && difficulty >= 1 && difficulty <= 10, name)
   for (const level of ['entry', 'intermediate']) {
     for (const name of readdirSync(join(skill, 'reference', level))) {
@@ -1181,6 +1245,49 @@ test('按条件组卷：难度、知识点、分组、是否允许重复与保�
   }
   assert.match(run('pick', '1:-3', '--repeat').out, /easy3（难度 3，模拟）/)
   for (const args of [[], ['x'], ['0'], ['1:9-2'], ['1:11'], ['1', '--save', ' ']]) assert.equal(run('pick', ...args).code, 2, args.join(' '))
+})
+
+test('题目列表：按题名、难度与知识点搜索和筛选', async () => {
+  const { chosenTopics, countGroups, fittingTags, indexProblems, levelOf, matches, UNLEVELED, UNRATED } = await import(pathToFileURL(join(ROOT, 'lib/api/filter.js')))
+  const levels = [{ name: '入门级', min: 0, max: 5 }, { name: '提高级', min: 6, max: 8 }]
+  const known = [{ name: '背包 DP', aliases: ['背包问题', 'knapsack'], group: '动态规划' }, { name: '最短路', aliases: ['Dijkstra'], group: '树与图' }]
+  const groups = ['树与图', '搜索', '动态规划'].map((name) => ({ id: name, name, color: 'blue', custom: false, fallback: false }))
+  const problem = (name, tags, difficulty) => ({ name, badges: { tags, ...(difficulty === undefined ? {} : { difficulty }) } })
+  const index = indexProblems([
+    problem('dp/bags', ['背包问题', '背包 DP'], 5), problem('graph/road', ['最短路'], 7), problem('misc/road-bag', ['自定标签', '背包 DP'], 9), problem('empty', []),
+  ], levels, known, groups)
+  const find = (query) => index.filter((entry) => matches(entry, { text: '', levels: new Set(), topics: new Set(), ...query })).map((entry) => entry.problem.name)
+  const all = ['dp/bags', 'graph/road', 'misc/road-bag', 'empty']
+
+  assert.deepEqual(find({}), all)
+  assert.deepEqual(find({ text: '  ' }), all)
+  assert.deepEqual(find({ text: 'ROAD' }), ['graph/road', 'misc/road-bag'])
+  // 正式名称、别名与题目里的写法都能搜到，不区分大小写与空格。
+  for (const text of ['背包dp', '背包 DP', 'Knapsack', '背包问题']) assert.deepEqual(find({ text }), ['dp/bags', 'misc/road-bag'], text)
+  assert.deepEqual(find({ text: 'road 背包' }), ['misc/road-bag'])
+  assert.deepEqual(find({ text: '提高' }), ['graph/road'])
+  assert.deepEqual(find({ text: '动态规划' }), ['dp/bags', 'misc/road-bag'], '大类也能搜到')
+  assert.deepEqual(find({ text: '没有这个' }), [])
+
+  assert.deepEqual(index.map((entry) => entry.level), ['入门级', '提高级', UNLEVELED, UNRATED])
+  assert.equal(levelOf(5.5, levels), UNLEVELED)
+  assert.deepEqual(find({ levels: new Set(['入门级', UNRATED]) }), ['dp/bags', 'empty'])
+  assert.deepEqual(find({ topics: new Set(['背包 DP', '最短路']) }), ['dp/bags', 'graph/road', 'misc/road-bag'])
+  assert.deepEqual(find({ text: 'road', levels: new Set([UNLEVELED]), topics: new Set(['背包 DP']) }), ['misc/road-bag'])
+  // 同一道题的两种写法只算一次。
+  const counts = countGroups(index, groups)
+  assert.deepEqual(counts.map(({ key, count, topics }) => [key, count, topics.map((topic) => `${topic.name} ${topic.count}`)]),
+    [['树与图', 1, ['最短路 1']], ['动态规划', 2, ['背包 DP 2']], ['', 1, ['自定标签 1']]])
+  // 只选大类时算其中全部知识点，再选知识点后只算选中的。
+  const chosen = (keys, topics = []) => [...chosenTopics(counts, new Set(keys), new Set(topics))]
+  assert.deepEqual(chosen(['树与图', '动态规划']), ['最短路', '背包 DP'])
+  assert.deepEqual(chosen([''], ['背包 DP']), ['自定标签'])
+  assert.deepEqual(chosen([]), [])
+
+  assert.equal(fittingTags([], 100), 0)
+  assert.equal(fittingTags(['贪心', '最短路'], 140), 2)
+  assert.equal(fittingTags(['贪心', '最短路', '线段树'], 120), 2)
+  assert.equal(fittingTags(['单调队列优化动态规划', '贪心'], 60), 1)
 })
 
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {

@@ -22,10 +22,10 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Tab | Purpose |
 |---|---|
 | Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
-| Problems (题目) | Search, filter, and [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
+| Problems (题目) | Search by name and topic, [filter](#filter-problems) by difficulty and topic, [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
 | OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, enter credentials, and test the connection and login |
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
-| Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics and difficulty |
+| Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics, their groups, and difficulty |
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
 | Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
 | Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the update source, and the download route |
@@ -35,6 +35,15 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 - The Problems, OJ, Contests, and Environments tabs have a list and a details view. In a very narrow panel the list comes first, and you can go back after opening an item.
 - The panel refreshes when you switch back to its window.
 - Command output appears in the details of the selected problem. Output of other operations appears at the bottom of the panel.
+
+## Filter problems
+
+Each row of the problem list shows the difficulty and topics of a problem. Topics that do not fit are shown as a number such as `+2`. Hover over it to see their names.
+
+- The search box accepts problem names, topics, aliases, groups, and difficulty levels. Separate several words with spaces, and a problem must match all of them.
+- Click Filter (筛选) to show difficulty levels and topic groups, each with its number of problems. After you choose a group, you can choose topics in it.
+- A problem must match both the difficulty and the topics. If you choose several levels, one is enough, and the same goes for topics.
+- Difficulty and topics come from the problem's `spec.json`. Levels and colors are set in [Topics and difficulty](presets.md#topics-and-difficulty).
 
 ## Problem details
 

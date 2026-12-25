@@ -548,7 +548,10 @@ export class WorkbenchService {
       case 'preset-save':
       case 'topic-save':
       case 'topic-merge':
-      case 'topic-delete': return this.changePresets(action)
+      case 'topic-delete':
+      case 'topic-group-save':
+      case 'topic-group-delete':
+      case 'topic-group-reset': return this.changePresets(action)
       case 'open': return this.open(action)
       case 'import': return this.importPackage(resolve(this.rootDir, requireString(action.file, 'file').trim()))
       case 'oj-save': return configTurn(() => this.ojSave(action))
@@ -862,6 +865,18 @@ export class WorkbenchService {
       case 'topic-delete': {
         const topic = asBadRequest(() => this.presets.deleteTopic(action.topic))
         return done(`已删除知识点：${topic.name}，题目中的标签不变`, topic.id)
+      }
+      case 'topic-group-save': {
+        const group = asBadRequest(() => this.presets.saveGroup(action))
+        return done(`已保存大类：${group.name}`, group.id)
+      }
+      case 'topic-group-delete': {
+        const group = asBadRequest(() => this.presets.deleteGroup(action.group))
+        return done(`已删除大类：${group.name}，其中的知识点还在`, group.id)
+      }
+      case 'topic-group-reset': {
+        asBadRequest(() => this.presets.resetGroups())
+        return done('已恢复默认的大类、颜色与归类', '')
       }
     }
   }

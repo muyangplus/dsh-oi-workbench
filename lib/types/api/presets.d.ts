@@ -1,4 +1,4 @@
-import type { Preset, PresetDetail, PresetItem, TemplateKind, Topic } from './contract.js';
+import type { Preset, PresetDetail, PresetItem, TemplateKind, Topic, TopicGroup } from './contract.js';
 export declare const TEMPLATE_FILES: Readonly<Record<TemplateKind, string>>;
 export declare const TEMPLATE_KINDS: readonly TemplateKind[];
 /** What the contest description can be filled with. */
@@ -41,11 +41,29 @@ export declare class PresetStore {
         readonly aliases: unknown;
         readonly difficulty: unknown;
         readonly included?: unknown;
+        readonly group?: unknown;
     }): Topic;
     /** Make topics aliases of another one. */
     mergeTopics(from: unknown, into: unknown): Topic;
     /** Remove a topic the user added. */
     deleteTopic(id: unknown): Topic;
+    /** Every group of topics: the built-in ones with the user's changes, then the user's own. */
+    groups(): TopicGroup[];
+    /** Add a group, or change one. @param change.group - id of the group to change. */
+    saveGroup(change: {
+        readonly group?: unknown;
+        readonly name: unknown;
+        readonly color: unknown;
+    }): TopicGroup;
+    deleteGroup(id: unknown): TopicGroup;
+    /** Forget every change of the groups and of which topic is in which. */
+    resetGroups(): void;
+    private dropChoices;
+    private requireGroup;
+    private builtinGroups;
+    private groupEdits;
+    private saveGroupEdit;
+    private writeGroups;
     private require;
     private requireOwn;
     private freeName;
