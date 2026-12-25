@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/github/license/muyangplus/algohone)](https://github.com/muyangplus/algohone/blob/main/LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/muyangplus/algohone)](https://github.com/muyangplus/algohone/stargazers)
 
-[简体中文](../../README.md) | **English**
+[简体中文](../../README.md) | **English** | [Project page (Chinese)](https://www.muyangplus.top/projects/algohone/)
 
 AlgoHone (算砚) is a workbench for competitive programming problem setters. It helps you and an AI agent
 take a problem all the way from choosing a topic to publishing it on a judge.
