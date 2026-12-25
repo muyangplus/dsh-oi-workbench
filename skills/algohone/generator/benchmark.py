@@ -10,16 +10,17 @@ benchmark.py —— 用一段固定的基准程序衡量本机快慢，把本机
 
 本地评测在前后各跑一小段 benchmark.cpp，一键验题在每份解法前后各跑一小段，每次不到一秒：
     换算用时 = 本机用时 × 参考机器跑一轮的用时 / 本机此刻跑一轮的用时
-换算用于显示与“标程不超过时限三分之一”的提醒，不改变 AC、TLE 等结论。
+换算用于显示、“标程不超过时限三分之一”的提醒，以及放宽时限：本机比参考机器慢时，时限按同样的倍数放宽，
+因此换算后没有超过时限的程序不会判超时。本机更快时不收紧。
 
 缺省的参考机器是一台较慢的云服务器。想换算成自己的 OJ：把 benchmark.cpp 当作普通程序提交
 （没有输入，时限设为 10 秒），把 OJ 显示的毫秒数填给 --set-reference。设置保存在 ~/.algohone/benchmark.json。
 
 出现下面任一情况时提醒机器正忙，此时的用时不可靠：
     基准程序分不到完整的一个核心；其他程序占用了一半以上的核心（只在 Linux 上检查）；评测前后的速度相差很多。
-速度稳定、只是比这台机器平时慢很多时，例如省电或过热降频，不算正忙，一键验题会按慢的倍数放宽时限。
+速度稳定、只是比这台机器平时慢很多时，例如省电或过热降频，不算正忙，时限按慢的倍数放宽。
 一键验题怎样处理这两种情况见 verify_solutions.py。
-设置环境变量 AHO_IGNORE_BUSY=1 时不判断机器是否正忙或变慢，超时总是按本机用时。
+设置环境变量 AHO_IGNORE_BUSY=1 时不判断机器是否正忙或较慢，超时总是按本机用时。
 """
 
 import argparse
@@ -86,8 +87,18 @@ def _cpu_ticks():
 class Sample:
     """一次测量：跑一轮的毫秒数，比这台机器平时慢几倍（相差不大时为 1），以及机器正忙的理由。"""
 
-    def __init__(self, wall, slowdown=1.0, reason=None):
+    def __init__(self, wall, slowdown=1.0, reason=None, usual=None):
         self.wall, self.slowdown, self.reason = wall, slowdown, reason
+        # 时限应放宽几倍：base 按平时的速度，不知道平时的速度时为 1；now 按此刻的速度。不比参考机器慢时是 1。
+        self.base = self.now = 1.0
+        if setting("AHO_IGNORE_BUSY") != "1":
+            self.base = max(1.0, usual / reference_ms()) if usual else 1.0
+            self.now = max(1.0, slowdown, wall / reference_ms())
+
+    @property
+    def relax(self):
+        """评测时时限放宽几倍。机器正忙时此刻的速度不可靠，只按平时的速度。"""
+        return self.base if self.reason else self.now
 
 
 def busy_reason(samples):
@@ -146,12 +157,14 @@ class Machine:
             if others / cores > BUSY_CORES:
                 reason = "其他程序占用了约 %d 个核心，共 %d 个" % (round(others), cores)
         ignore = setting("AHO_IGNORE_BUSY") == "1"
-        self.samples.append(Sample(wall) if ignore else Sample(wall, self._slowdown(wall, reason is None), reason))
+        slowdown, usual = (1.0, None) if ignore else self._compare(wall, reason is None)
+        self.samples.append(Sample(wall, slowdown, None if ignore else reason, usual))
         return self.samples[-1]
 
-    def _slowdown(self, wall, idle):
+    def _compare(self, wall, idle):
+        """返回 (比平时慢几倍，相差不大时为 1；平时的毫秒数，不知道时为 None)。"""
         usual = self._usual(wall, idle)
-        return wall / usual if usual and wall / usual > SLOWDOWN else 1.0
+        return wall / usual if usual and wall / usual > SLOWDOWN else 1.0, usual
 
     def _usual(self, wall, idle):
         """这台机器平时跑一轮的毫秒数；还没有足够的记录时返回 None。机器不忙时把这一次也记下来。
@@ -180,6 +193,9 @@ class Machine:
         reason, slowdown = next(filter(None, map(busy_reason, pairs)), None), max(sample.slowdown for sample in self.samples)
         factor = conversion(self.samples)
         message = "本机 1000ms 约合参考机器 %.0fms" % (1000 * factor)
+        relax = max(sample.relax for sample in self.samples)
+        if relax >= 1.05:
+            message += "，时限最多放宽到 %.1f 倍" % relax
         if reason:
             message = "机器正忙，%s，用时偏大且不稳定；%s" % (reason, message)
         elif slowdown > 1:

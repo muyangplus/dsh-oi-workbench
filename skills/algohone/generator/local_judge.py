@@ -57,6 +57,8 @@ DEFAULT_COMPILE = "-O2 -std=c++14 -static"
 COMPILE_JOBS = 4
 # 预热只需要让程序启动一次。Windows 上首次启动可能被杀毒软件拖慢，多等一会儿。
 WARM_UP_MS = 3000 if os.name == "nt" else 1000
+# 交互题实际经过的时间最多是 CPU 时间上限的几倍，超过时多半是在互相等待
+INTERACTIVE_WAIT = 2
 # 选手程序退出后，interactor 应当在这段时间内给出结论
 EARLY_EXIT_SECONDS = 5
 
@@ -241,14 +243,16 @@ class Limits:
         # 超过时限后再等一会儿，以便给出实际用时；不需要知道超过多少时马上终止。
         self.timeout = max(0.05, time_ms / 1000.0 * 1.5 + 0.5) if exact else time_ms / 1000.0 + 0.05
         self.measured = os.name != "nt"
+        # 交互题按 CPU 时间判断，等待对方回复的时间不算，所以实际经过的时间要放宽。
+        self.interactive_timeout = self.timeout * INTERACTIVE_WAIT if self.measured else self.timeout
 
-    def command(self, program):
-        """program 是运行命令的参数列表。"""
+    def command(self, program, timeout=None):
+        """program 是运行命令的参数列表；timeout 是实际经过的秒数上限，缺省为 self.timeout。"""
         if not self.measured:
             return list(program)
         native = runner.available()
         launcher = [native, "run"] if native else [sys.executable, "-S", "-E", RUNNER]
-        return [*launcher, self.report, str(self.timeout), str(self.space(program)), *program]
+        return [*launcher, self.report, str(timeout or self.timeout), str(self.space(program)), *program]
 
     def space(self, program):
         """地址空间上限的字节数，远高于内存限制，只防止失控的程序耗尽整机内存；0 为不限制，见 languages.Command。"""
@@ -262,12 +266,16 @@ class Limits:
 
     def result(self, returncode, elapsed_ms):
         """返回 (退出码, 毫秒, 峰值 MB 或 None, 是否超时)。"""
+        return self.full_result(returncode, elapsed_ms)[:4]
+
+    def full_result(self, returncode, elapsed_ms):
+        """与 result 相同，最后多一项 CPU 毫秒数，测不到时与经过的时间相同。"""
         if not self.measured:
-            return returncode, elapsed_ms, None, False
+            return returncode, elapsed_ms, None, False, elapsed_ms
         with open(self.report, encoding="utf-8") as f:
             report = json.load(f)
         os.remove(self.report)
-        return report["returncode"], report["elapsed_ms"], report["peak_mb"], report["timeout"]
+        return report["returncode"], report["elapsed_ms"], report["peak_mb"], report["timeout"], report["cpu_ms"]
 
     def exceeded(self, peak_mb):
         return peak_mb is not None and peak_mb > self.memory_mb
@@ -368,28 +376,49 @@ def _pump(src, dst):
             pass
 
 
-def run_interactive(program, interactor_exe, in_path, exp_path, output_path, workdir, limits):
-    """运行交互题：solution <-> interactor 双向管道，返回 (verdict, detail, 毫秒或 None)。
-
-    testlib interactor 参数约定：<input-file> <output-file> <answer-file>，
-    output-file 为 interactor 写参与者输出的文件；退出码 0 = AC。
-    使用两个泵线程中转 solution 与 interactor 之间的数据，避免管道 EOF 死锁；
-    错误输出写入文件，不会因管道写满而卡住。
-    """
-    sol_log, inter_log = (os.path.join(workdir, name) for name in ("solution.err", "interactor.err"))
-    with open(sol_log, "wb") as sol_err, open(inter_log, "wb") as inter_err, contextlib.ExitStack() as stack:
-        st = time.perf_counter()
-        inter = subprocess.Popen([interactor_exe, in_path, output_path, exp_path],
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=inter_err)
+def _connect(program_command, interactor_command, stack, sol_err, inter_err, workdir):
+    """启动选手程序与 interactor，两者的标准输入输出互相连接，返回 (选手程序, interactor, 之后要等待的线程)。"""
+    if os.name == "nt":
+        inter = subprocess.Popen(interactor_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=inter_err)
         stack.callback(stop, inter)
-        sol = subprocess.Popen(limits.command(program), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=sol_err, cwd=workdir)
+        sol = subprocess.Popen(program_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sol_err, cwd=workdir)
         stack.callback(stop, sol)
         pumps = [threading.Thread(target=_pump, args=pipes, daemon=True)
                  for pipes in ((sol.stdout, inter.stdin), (inter.stdout, sol.stdin))]
         for pump in pumps:
             pump.start()
-        deadline = st + limits.timeout + (10 if limits.measured else 0)
+        return sol, inter, pumps
+    # 与 OJ 一样直接用管道相连。由本进程中转时，每一轮都要等它被调度，轮数多的题会慢好几倍。
+    (from_sol, sol_out), (from_inter, inter_out) = os.pipe(), os.pipe()
+    # 读端在本进程中保留到结束：一方先退出时，另一方写最后几个字不会因 SIGPIPE 而异常。
+    for end in (from_sol, from_inter):
+        stack.callback(os.close, end)
+    try:
+        inter = subprocess.Popen(interactor_command, stdin=from_sol, stdout=inter_out, stderr=inter_err)
+        stack.callback(stop, inter)
+        sol = subprocess.Popen(program_command, stdin=from_inter, stdout=sol_out, stderr=sol_err, cwd=workdir)
+        stack.callback(stop, sol)
+    finally:
+        # 写端只留给两个程序，否则对方结束后读不到文件尾。
+        os.close(sol_out)
+        os.close(inter_out)
+    return sol, inter, []
+
+
+def run_interactive(program, interactor_exe, in_path, exp_path, output_path, workdir, limits):
+    """运行交互题：solution <-> interactor 双向管道，返回 (verdict, detail, 毫秒或 None)。
+
+    testlib interactor 参数约定：<input-file> <output-file> <answer-file>，
+    output-file 为 interactor 写参与者输出的文件；退出码 0 = AC。
+    用时是选手程序的 CPU 时间，与 Hydro、HOJ 等相同：等待 interactor 回复的时间不算。Windows 上测不到，用经过的时间。
+    错误输出写入文件，不会因管道写满而卡住。
+    """
+    sol_log, inter_log = (os.path.join(workdir, name) for name in ("solution.err", "interactor.err"))
+    with open(sol_log, "wb") as sol_err, open(inter_log, "wb") as inter_err, contextlib.ExitStack() as stack:
+        st = time.perf_counter()
+        sol, inter, pumps = _connect(limits.command(program, limits.interactive_timeout),
+                                     [interactor_exe, in_path, output_path, exp_path], stack, sol_err, inter_err, workdir)
+        deadline = st + limits.interactive_timeout + (10 if limits.measured else 0)
         while sol.poll() is None and time.perf_counter() < deadline:
             if inter.poll():
                 # interactor 已经判错。选手程序可能还在等它的回复，不必等到超时。
@@ -399,8 +428,10 @@ def run_interactive(program, interactor_exe, in_path, exp_path, output_path, wor
                     return "WA", " ".join(read_tail(inter_log).split()), None
             time.sleep(0.002)
         if sol.returncode is None:
-            return "TLE", ">= %.0fms" % (limits.timeout * 1000), None
-        code, elapsed_ms, peak_mb, expired = limits.result(sol.returncode, (time.perf_counter() - st) * 1000)
+            return "TLE", ">= %.0fms" % (limits.interactive_timeout * 1000), None
+        code, wall_ms, peak_mb, expired, cpu_ms = limits.full_result(sol.returncode, (time.perf_counter() - st) * 1000)
+        # Java 等有多个线程，CPU 时间可能比经过的时间还长。
+        elapsed_ms = min(wall_ms, cpu_ms)
         try:
             # 选手程序结束后，interactor 读到文件尾就会给出结论。
             inter.wait(timeout=limits.timeout)
@@ -415,7 +446,9 @@ def run_interactive(program, interactor_exe, in_path, exp_path, output_path, wor
     if limits.exceeded(peak_mb):
         return "MLE", memory_detail(peak_mb, limits), elapsed_ms
     if expired:
-        return "TLE", ">= %.0fms" % (limits.timeout * 1000), None
+        if elapsed_ms > limits.time_ms:
+            return "TLE", "%.1fms > %dms" % (elapsed_ms, limits.time_ms), elapsed_ms
+        return "TLE", "经过 %.0fms 仍没有结束，只用了 %.0fms 的 CPU 时间，可能在等待对方，例如输出后没有刷新" % (wall_ms, elapsed_ms), None
     # interactor 判错后会先退出，选手程序随后因管道关闭而异常，此时以 interactor 的结论为准。
     if code != 0 and inter.returncode == 0:
         return "RE", "solution exit=%d%s" % (code, (" " + message) if message else ""), elapsed_ms
@@ -816,12 +849,15 @@ def main():
         print("[ok] 编译成功")
         if evaluator.factor_of(source) != 1:
             print("[options] %s 的时限是 %dms，C++ 的 %g 倍" % (program.language.name, evaluator.time_of(source), evaluator.factor_of(source)))
-        evaluator.measure()
+        speed = evaluator.measure()
+        relax = speed.relax if speed else 1
+        limit_ms = evaluator.limits_of(program, relax).time_ms
+        if relax >= 1.05:
+            print("[speed] 本机比参考机器或平时慢，时限放宽 %.1f 倍，按 %dms 评测" % (relax, limit_ms))
         verdicts, times, squeezed = {}, [], []
-        limit_ms = evaluator.time_of(source)
-        for idx, case in enumerate(evaluator.run(program), 1):
+        for idx, case in enumerate(evaluator.run(program, relax=relax), 1):
             if evaluator.barely_late(case, limit_ms):
-                case = evaluator.retest(program, case)
+                case = evaluator.retest(program, case, relax)
             if case.squeezed:
                 squeezed.append(case.name)
             verdicts[case.name] = case.verdict
