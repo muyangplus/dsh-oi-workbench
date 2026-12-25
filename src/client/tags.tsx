@@ -12,8 +12,8 @@ import { fittingTags, UNKNOWN_GROUP, UNLEVELED, UNRATED } from '../api/filter.js
 import type { GroupCount, IndexedProblem } from '../api/filter.js'
 import { fetchPreset } from './api.js'
 
-/** Width for the tags of a row in the narrowest list, in pixels. A longer line is cut off by the style. */
-const ROW_WIDTH = 216
+/** Width for the tags of a row in the narrowest list, beside the checkbox, in pixels. A longer line is cut off by the style. */
+const ROW_WIDTH = 190
 
 /** Class and style that give an element the color of a group; `undefined` is a tag that is in no group. */
 export function groupColor(color: GroupColor | undefined): { readonly className: string; readonly style?: CSSProperties } {

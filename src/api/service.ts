@@ -18,6 +18,7 @@ import type {
   ActionOutcome,
   AgentId,
   AnalysisJob,
+  BatchStep,
   CommandResult,
   ContestAnalysis,
   ContestEntry,
@@ -34,6 +35,7 @@ import type {
   PanelHost,
   PickGroup,
   ProblemBadges,
+  ProblemEdit,
   ProblemEntry,
   ProblemFiles,
   ProblemFileText,
@@ -56,7 +58,7 @@ import type {
   PresetItem,
   Topic,
 } from './contract.js'
-import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, STATEMENT_PARTS, TEMPLATE_LABELS, isBasicOj } from './contract.js'
+import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, STATEMENT_PARTS, TEMPLATE_LABELS, isBasicOj } from './contract.js'
 import { ProcessCredentials, type CredentialStore } from './credentials.js'
 import { COMMAND_TIMEOUT_MS, runCommand, type RunOptions } from './command.js'
 import { openDirectory } from './desktop.js'
@@ -65,7 +67,8 @@ import { publicationsOf, recordPublication, verifiedState } from './flow.js'
 import { GitError, ProblemHistory } from './git.js'
 import { isLegacyCredential, setting, stateFolder } from './legacy.js'
 import { contestsByProblem, describeGroup, MAX_DIFFICULTY, foldTopic, pickProblems, shortageText, topicResolver } from './pick.js'
-import { fillContest, PresetError, PresetStore, replaceStatement, replaceTags } from './presets.js'
+import { BatchRunner, checkListener, readBatchView, saveBatchView } from './batch.js'
+import { fillContest, PresetError, PresetStore, replaceDifficulty, replaceStatement, replaceTags } from './presets.js'
 import { isRetestNumber, readRetest, saveRetest } from './retest.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
@@ -120,6 +123,9 @@ const judgeTurn = createQueue()
  * would lose one of the changes. Shared like {@link heavyRun}.
  */
 const configTurn = createQueue()
+
+/** Checking a whole library can take a night; the user can stop it at any time. */
+const BATCH_TIMEOUT_MS = 7 * 24 * 60 * 60_000
 
 /** Building every deliverable of a contest. */
 const CONTEST_BUILD_TIMEOUT_MS = 30 * 60_000
@@ -351,6 +357,10 @@ export class WorkbenchService {
   private readonly scoreStore: ScoreStore
   private readonly credentials: CredentialStore
   private job: PublishJob | null = null
+  /** Settles when the publication in {@link job} has ended. */
+  private jobDone: Promise<void> = Promise.resolve()
+  /** Operations on many problems. */
+  readonly batch = new BatchRunner()
   /** Latest verification of each problem, by path relative to the root. */
   private readonly verifications = new Map<string, VerifyJob>()
   /** Analyses started by this process, by contest plan id. */
@@ -395,6 +405,7 @@ export class WorkbenchService {
       environments: this.environments.list(),
       update: this.updater.state(),
       retest: readRetest(this.homeDir),
+      batchView: readBatchView(this.homeDir),
     }
   }
 
@@ -578,6 +589,22 @@ export class WorkbenchService {
       case 'validate': return this.validate(action)
       case 'stress': return this.stress(action)
       case 'generate': return this.generate(action)
+      case 'batch-check': return this.batchCheck(action)
+      case 'batch-build': return this.batchBuild(action)
+      case 'batch-publish-plan': return this.batchPublishPlan(action)
+      case 'batch-publish': return this.batchPublish(action)
+      case 'batch-contest-build': return this.batchContestBuild(action)
+      case 'batch-stop': {
+        this.batch.stop()
+        return { ok: true, message: '正在停止', ...(this.batch.job === null ? {} : { batch: this.batch.job }) }
+      }
+      case 'batch-view': {
+        if (action.view !== 'bar' && action.view !== 'page') throw new BadRequestError('view 无效')
+        saveBatchView(this.homeDir, action.view)
+        return { ok: true, message: '已保存', state: await this.state() }
+      }
+      case 'problems-edit': return this.editProblems(action)
+      case 'blind-export': return this.exportBlind(action)
       case 'similar': return this.similar(action)
       case 'review': return this.review(action)
       case 'doctor': return this.doctor()
@@ -589,6 +616,7 @@ export class WorkbenchService {
       case 'preset-save':
       case 'topic-save':
       case 'topic-merge':
+      case 'topics-include':
       case 'topic-delete':
       case 'topic-group-save':
       case 'topic-group-delete':
@@ -652,6 +680,7 @@ export class WorkbenchService {
         return { ok: true, message, state: await this.state() }
       }
       if (action.message !== undefined && (typeof action.message !== 'string' || action.message.length > 500)) throw new BadRequestError('版本说明最多 500 个字符')
+      if (action.dirs !== undefined) return { ok: true, message: await this.history.save(await this.requireProblemDirs(action.dirs), action.message === undefined ? {} : { message: action.message }) }
       const dirs = action.dir === undefined
         ? await Promise.all((await this.scanProblemDirs()).map((path) => realpath(path)))
         : [await this.requireProblemDir(action.dir)]
@@ -786,6 +815,177 @@ export class WorkbenchService {
     return { ok: command.ok, message: `重造数据：${basename(dir)}，${result ?? `没有完成，${reason}`}`, command }
   }
 
+  // ── batches ───────────────────────────────────────────────────────────────
+
+  /** Several problem directories, each once. */
+  private async requireProblemDirs(value: unknown): Promise<string[]> {
+    if (!Array.isArray(value) || value.length === 0) throw new BadRequestError('请选择题目')
+    return [...new Set(await Promise.all(value.map((dir) => this.requireProblemDir(dir))))]
+  }
+
+  /** Canonical directory of each problem by {@link ProblemEntry.name}; the order is kept. */
+  private async namedDirs(value: unknown): Promise<Map<string, string>> {
+    if (!Array.isArray(value) || value.length === 0) throw new BadRequestError('请选择题目')
+    return new Map(await Promise.all(value.map(async (input) => {
+      const dir = await this.requireProblemDir(input)
+      return [this.toRootRelative(input as string), dir] as const
+    })))
+  }
+
+  /** Start a batch, refusing a second one. */
+  private startBatch(...args: Parameters<BatchRunner['start']>): ActionOutcome {
+    if (this.batch.running) throw new BadRequestError(`${this.batch.job!.title}还没有完成`)
+    return { ok: true, message: args[0].title, batch: this.batch.start(...args) }
+  }
+
+  /** Run `generator/batch_check.py`, which verifies one problem at a time and keeps finished results when it is stopped. */
+  private async batchCheck(action: Extract<WorkbenchAction, { kind: 'batch-check' }>): Promise<ActionOutcome> {
+    const names = await this.namedDirs(action.dirs)
+    const steps = (Object.keys(BATCH_STEPS) as BatchStep[]).filter((step) => Array.isArray(action.steps) && action.steps.includes(step))
+    if (steps.length === 0) throw new BadRequestError('请选择要做的检查')
+    const script = this.requireScript(join(this.skillsDir, 'generator', 'batch_check.py'))
+    const title = `${steps.length === 1 ? BATCH_STEPS[steps[0]!] : '检查'} ${names.size} 道题`
+    if (heavyRun !== undefined) throw new BadRequestError(`${heavyRun}，同时运行会影响计时，请等待完成`)
+    return this.startBatch({ op: 'check', title, steps }, [...names.keys()], names.size * steps.length, () => this.runAlone(`正在${title}`, async () => {
+      const command = await this.runPython(script, [
+        ...names.values(), '--steps', steps.join(','), '--root', this.rootDir, '--events', ...(action.rerun === true ? ['--rerun'] : []),
+      ], {
+        timeoutMs: BATCH_TIMEOUT_MS,
+        stop: this.batch.signal,
+        onStdout: checkListener(this.batch, new Map([...names].map(([name, dir]) => [dir, name])), steps),
+      })
+      // 1: some problem did not pass, which its own entry says.
+      return command.ok || command.exitCode === 1 && /^\[result\] /m.test(command.stdout) ? undefined : command.stderr.trim().split('\n').at(-1) || `批量检查没有完成（exit ${command.exitCode}）`
+    }))
+  }
+
+  private async batchBuild(action: Extract<WorkbenchAction, { kind: 'batch-build' }>): Promise<ActionOutcome> {
+    const names = await this.namedDirs(action.dirs)
+    if (action.target !== 'both' && !Object.hasOwn(PACKAGE_LABELS, action.target)) throw new BadRequestError(`未知的构建目标: ${String(action.target)}`)
+    return this.startBatch({ op: 'build', title: `导出 ${names.size} 道题的题目包` }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
+      const { ok, message, command } = await this.build({ kind: 'build', dir: names.get(name)!, target: action.target })
+      return { status: ok ? 'ok' : 'failed', message: ok ? message : failureText(command, message) }
+    }))
+  }
+
+  private async batchContestBuild(action: Extract<WorkbenchAction, { kind: 'batch-contest-build' }>): Promise<ActionOutcome> {
+    if (!Array.isArray(action.ids) || action.ids.length === 0) throw new BadRequestError('请选择比赛')
+    const contests = await Promise.all([...new Set(action.ids)].map((id) => this.requireContest(id)))
+    return this.startBatch({ op: 'contest-build', title: `构建 ${contests.length} 场比赛` }, contests.map(({ id }) => id), contests.length, () => this.batch.each(async (id) => {
+      const { ok, message, command } = await this.contestBuild({ kind: 'contest-build', id })
+      return { status: ok ? 'ok' : 'failed', message: ok ? message : failureText(command, message) }
+    }))
+  }
+
+  /** What publishing would do to each problem: a dry run for new ones, a comparison for those that were published from here. */
+  private async batchPublishPlan(action: Extract<WorkbenchAction, { kind: 'batch-publish-plan' }>): Promise<ActionOutcome> {
+    const names = await this.namedDirs(action.dirs)
+    const profile = await this.requireOjProfile(action.profileId)
+    if (profile.kind === 'syncoj') throw new BadRequestError('SyncOJ 按场次导入题目，请先把题目加入比赛，再在比赛页发布整场')
+    const known = new Map((await this.problems()).map((problem) => [problem.name, problem.publications.find((entry) => entry.profileId === profile.id && entry.base === profile.base)]))
+    const taken = new Map<string, string>()
+    return this.startBatch({ op: 'publish-plan', title: `核对 ${names.size} 道题`, profileId: profile.id }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
+      const dir = names.get(name)!
+      const published = known.get(name)
+      if (published === undefined) {
+        const result = await this.publish({ kind: 'publish', dir, profileId: profile.id, hidden: true, dryRun: true })
+        // A dry run does not contact the OJ.
+        if (!result.ok) return { status: 'failed', message: failureText(result.command, result.message), local: true }
+        const spec = await readJsonFile(join(dir, 'spec.json'))
+        const pid = profile.kind === 'uoj' || !isRecord(spec) || !['string', 'number'].includes(typeof spec.pid) ? '' : String(spec.pid).trim()
+        const other = pid === '' ? undefined : taken.get(pid)
+        if (other !== undefined) return { status: 'failed', message: `编号 ${pid} 与 ${other} 相同，请先改 spec.json`, local: true }
+        if (pid !== '') taken.set(pid, name)
+        return { status: 'ok', message: pid === '' ? '新建，编号由 OJ 分配' : `新建，编号 ${pid}`, plan: { change: 'create', pid } }
+      }
+      const { ok, message, command, comparison } = await this.ojCompare({ kind: 'oj-compare', dir, profileId: profile.id, pid: published.pid })
+      if (!ok || comparison === undefined) return { status: 'failed', message: failureText(command, message), local: command?.argv.some((arg) => arg.endsWith('check_problem.py')) === true }
+      const { pid, same, fingerprint, changes, extras, extrasRemoved } = comparison
+      if (same) return { status: 'skipped', message: `线上 ${pid} 与本地一致`, plan: { change: 'same', pid } }
+      const warned = [...comparison.warnings, ...(extras.length === 0 ? [] : [`线上多出 ${extras.length} 个测试数据文件，更新时${extrasRemoved ? '会一并删除' : '保留'}`])]
+      return {
+        status: 'ok', message: `线上 ${pid} 有 ${changes.length} 处与本地不同`,
+        plan: { change: 'update', pid, expect: fingerprint, changes: changes.map((change) => (change.area === change.name ? change.name : `${change.area}：${change.name}`)), warnings: warned },
+      }
+    }, true))
+  }
+
+  /** Publish and update what the user confirmed, one problem at a time. New problems are hidden. */
+  private async batchPublish(action: Extract<WorkbenchAction, { kind: 'batch-publish' }>): Promise<ActionOutcome> {
+    if (!Array.isArray(action.items) || !action.items.every((item) => isRecord(item))) throw new BadRequestError('请选择题目')
+    const { items } = action
+    const profile = await this.requireOjProfile(action.profileId)
+    await this.requireSecret(profile)
+    const names = await this.namedDirs(items.map(({ dir }) => dir))
+    const wanted = new Map(await Promise.all(items.map(async (item) => [await this.requireProblemDir(item.dir), item as { readonly pid?: string; readonly expect?: string }] as const)))
+    if (this.job?.status === 'running') throw new BadRequestError(`正在发布 ${this.job.problem}，请等待完成`)
+    return this.startBatch({ op: 'publish', title: `发布 ${names.size} 道题到 ${profile.name || profile.id}`, profileId: profile.id }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
+      const dir = names.get(name)!
+      const { pid = '', expect } = wanted.get(dir)!
+      const target = { dir, profileId: profile.id }
+      // The id of a new problem comes from its `spec.json`, as in the dry run.
+      await (expect === undefined ? this.publish({ kind: 'publish', ...target, hidden: true, dryRun: false }) : this.ojUpdate({ kind: 'oj-update', ...target, pid, expect }))
+      await this.jobDone
+      const { status, message, command } = this.job!
+      return { status: status === 'ok' ? 'ok' : 'failed', message: status === 'ok' ? message : failureText(command, message) }
+    }, true))
+  }
+
+  /** Change the difficulty and tags of several problems; tags are matched and written by the names of the preset in use. */
+  private async editProblems(action: Extract<WorkbenchAction, { kind: 'problems-edit' }>): Promise<ActionOutcome> {
+    const names = await this.namedDirs(action.dirs)
+    const { difficulty } = action
+    if (difficulty !== undefined && !(typeof difficulty === 'number' && difficulty > 0 && difficulty <= MAX_DIFFICULTY)) throw new BadRequestError(`难度应为大于 0、不超过 ${MAX_DIFFICULTY} 的数`)
+    const resolveTag = topicResolver((await this.preset()).topics)
+    const tagsOf = (value: unknown): string[] => {
+      if (value === undefined) return []
+      if (!Array.isArray(value) || !value.every((tag) => typeof tag === 'string' && tag.length <= 40)) throw new BadRequestError('知识点必须是字符串数组，每个最多 40 个字符')
+      return [...new Set((value as string[]).map((tag) => tag.trim()).filter((tag) => tag !== '').map(resolveTag))]
+    }
+    const [add, remove] = [tagsOf(action.add), tagsOf(action.remove)]
+    if (difficulty === undefined && add.length === 0 && remove.length === 0) throw new BadRequestError('请填写要改的难度或知识点')
+    const gone = new Set(remove.map(foldTopic))
+    if (add.some((tag) => gone.has(foldTopic(tag)))) throw new BadRequestError('同一个知识点不能既添加又去掉')
+    const edits: ProblemEdit[] = []
+    const failed: string[] = []
+    for (const [name, dir] of names) {
+      const file = join(dir, 'spec.json')
+      try {
+        const text = await readFile(file, 'utf8')
+        const spec = JSON.parse(text.replace(/^\uFEFF/, '')) as JsonRecord
+        const tags = Array.isArray(spec.tags) ? spec.tags.filter((tag): tag is string => typeof tag === 'string') : []
+        const kept = tags.filter((tag) => !gone.has(foldTopic(resolveTag(tag))))
+        const own = new Set(kept.map((tag) => foldTopic(resolveTag(tag))))
+        const next = [...kept, ...add.filter((tag) => !own.has(foldTopic(tag)))]
+        const before = Number(spec.difficulty) > 0 ? Number(spec.difficulty) : undefined
+        const retagged = JSON.stringify(next) !== JSON.stringify(tags)
+        const regraded = difficulty !== undefined && difficulty !== before
+        if (!retagged && !regraded) continue
+        if (action.dryRun === false) {
+          const tagged = retagged ? replaceTags(text, next) : text
+          const temporary = `${file}.${process.pid}.tmp`
+          await writeFile(temporary, regraded ? replaceDifficulty(tagged, difficulty) : tagged)
+          await rename(temporary, file)
+        }
+        const after = difficulty ?? before
+        edits.push({ name, before: { ...(before === undefined ? {} : { difficulty: before }), tags }, after: { ...(after === undefined ? {} : { difficulty: after }), tags: next } })
+      } catch {
+        failed.push(name)
+      }
+    }
+    const note = failed.length === 0 ? '' : `。这些题的 spec.json 无法修改：${failed.join('、')}`
+    if (action.dryRun !== false) return { ok: failed.length === 0, message: `会改 ${edits.length} 道题${note}`, edits }
+    return { ok: failed.length === 0, message: `改了 ${edits.length} 道题${note}`, edits, state: await this.state() }
+  }
+
+  /** Run `generator/blind_batch.py export` for some problems. */
+  private async exportBlind(action: Extract<WorkbenchAction, { kind: 'blind-export' }>): Promise<ActionOutcome> {
+    const dirs = await this.requireProblemDirs(action.dirs)
+    const script = this.requireScript(join(this.skillsDir, 'generator', 'blind_batch.py'))
+    const command = await this.runPython(script, ['export', ...dirs, '--root', this.rootDir], { timeoutMs: HEAVY_TIMEOUT_MS })
+    return { ok: command.ok, message: command.ok ? /^\[result\] (.+)$/m.exec(command.stdout)?.[1] ?? '已导出盲审题面' : failureText(command, '导出盲审题面失败'), command }
+  }
+
   /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
   private async similar(action: Extract<WorkbenchAction, { kind: 'similar' }>): Promise<ActionOutcome> {
     const dir = await this.requireProblemDir(action.dir)
@@ -854,7 +1054,7 @@ export class WorkbenchService {
   }
 
   /** Change the template presets or the topics. */
-  private async changePresets(action: Extract<WorkbenchAction, { kind: `preset-${string}` | `topic-${string}` }>): Promise<ActionOutcome> {
+  private async changePresets(action: Extract<WorkbenchAction, { kind: `preset-${string}` | `topic-${string}` | 'topics-include' }>): Promise<ActionOutcome> {
     const done = async (message: string, id: string, rest: Partial<ActionOutcome> = {}): Promise<ActionOutcome> => ({ ok: true, message, id, ...rest, state: await this.state() })
     switch (action.kind) {
       case 'preset-use': {
@@ -902,6 +1102,10 @@ export class WorkbenchService {
         const dirs = await this.retagDirs(action.retag)
         const topic = asBadRequest(() => this.presets.mergeTopics(action.from, action.into))
         return done(`已并入「${topic.name}」${await this.retag(dirs, topic)}`, topic.id)
+      }
+      case 'topics-include': {
+        const topics = asBadRequest(() => this.presets.includeTopics(action.preset, action.topics, action.included))
+        return done(topics.length === 0 ? '没有需要改的知识点' : `已${action.included ? '启用' : '停用'} ${topics.length} 个知识点`, action.preset)
       }
       case 'topic-delete': {
         const topic = asBadRequest(() => this.presets.deleteTopic(action.topic))
@@ -1289,7 +1493,7 @@ export class WorkbenchService {
     if (this.job?.status === 'running') throw new BadRequestError(`正在发布 ${this.job.problem}，请等待完成`)
     const job: PublishJob = { ...start, target: profile.name || profile.id, status: 'running', step: 1 }
     this.job = job
-    void work(job).then((result) => { this.job = result }, (error: unknown) => {
+    this.jobDone = work(job).then((result) => { this.job = result }, (error: unknown) => {
       this.job = { ...job, status: 'failed', message: error instanceof Error ? error.message : String(error) }
     })
     return { ok: true, message: `开始${job.update === true ? `更新 ${job.target} 上的 ${job.problem}` : `发布 ${job.problem} 到 ${job.target}`}`, job }
@@ -2087,6 +2291,12 @@ function takeReport<T>(command: CommandResult, tag: string): readonly [T | undef
 /** The `[warn]` lines of a script. */
 function warnings(command: CommandResult | undefined): string[] {
   return [...(command?.stdout ?? '').matchAll(/^\s*\[warn\] (.+?)\r?$/gm)].map((match) => match[1]!)
+}
+
+/** Why a script failed, on one line. */
+function failureText(command: CommandResult | undefined, fallback: string): string {
+  const lines = `${command?.stdout ?? ''}\n${command?.stderr ?? ''}`.split(/\r?\n/).filter((line) => /^\s*\[error\] /.test(line))
+  return lines.length === 0 ? fallback : lines.map((line) => line.replace(/^\s*\[error\] /, '')).join('；')
 }
 
 /** Suffix of a passed check that still has something to look at. */

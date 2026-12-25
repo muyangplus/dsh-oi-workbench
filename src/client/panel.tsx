@@ -13,6 +13,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState } from 're
 import type { ErrorInfo, ReactElement, ReactNode } from 'react'
 
 import type { PublishJob, WorkbenchState } from '../api/contract.js'
+import { BatchJobBar, isActive, useBatch } from './batch.js'
 import { fetchPublishJob, fetchState, importPackage, runAction } from './api.js'
 import { ContestsTab } from './contests.js'
 import { EnvironmentsTab, isConnected } from './environments.js'
@@ -20,7 +21,7 @@ import { GitPage, useGit } from './git.js'
 import { HelpTab } from './help.js'
 import { BranchIcon, DashboardIcon, DownloadIcon, HelpIcon, HomeIcon, ListIcon, PlugIcon, RefreshIcon, TemplateIcon, TrophyIcon } from './icons.js'
 import type { GlyphProps } from './icons.js'
-import { Highlight } from './layout.js'
+import { Highlight, useTicks } from './layout.js'
 import { LogDrawer, publishLog } from './log.js'
 import type { LogEntry } from './log.js'
 import { OjTab } from './oj.js'
@@ -137,8 +138,10 @@ function Workbench(): ReactElement {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<TabKey>('overview')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [own, setBusy] = useState<string | null>(null)
   const [log, setLog] = useState<LogEntry | null>(null)
+  /** Ticked problems; kept while other pages are open. */
+  const ticks = useTicks()
   const [problemName, setProblemName] = useState<string | null>(null)
   // `null` opens the tools of the next step.
   const [problemView, setProblemView] = useState<ProblemView | null>(null)
@@ -166,6 +169,10 @@ function Workbench(): ReactElement {
       if (alive.current) setLoading(false)
     }
   }, [setState])
+
+  const batch = useBatch(() => void refresh())
+  const followBatch = batch.follow
+  const busy = own ?? (isActive(batch.job) ? 'batch' : null)
 
   /** Follow a publication to its end; the host keeps running it even when the panel closes. */
   const follow = useCallback(async (first: PublishJob): Promise<boolean> => {
@@ -200,9 +207,9 @@ function Workbench(): ReactElement {
   const run = useCallback<RunAction>(async (key, title, action, onOutcome) => {
     const problem = 'dir' in action && action.dir !== undefined ? { problem: action.dir } : {}
     // The preview shows a changed statement at once, and scrolling to a log would hide the checkboxes.
-    const quiet = action.kind === 'statement-save' || /^(?:scores|people)-/.test(action.kind)
+    const quiet = ['statement-save', 'batch-stop', 'batch-view'].includes(action.kind) || /^(?:scores|people)-/.test(action.kind)
     setBusy(key)
-    setLog(quiet ? null : { title, tone: 'running', ...problem })
+    setLog(quiet || action.kind.startsWith('batch-') ? null : { title, tone: 'running', ...problem })
     try {
       const result = await runAction(action)
       if (!alive.current) return false
@@ -212,8 +219,12 @@ function Workbench(): ReactElement {
       }
       const outcome = result.value
       onOutcome?.(outcome)
+      if (outcome.batch !== undefined) {
+        followBatch(outcome.batch)
+        return true
+      }
       if (outcome.job !== undefined) return await follow(outcome.job)
-      if (outcome.picked !== undefined || outcome.ok && (outcome.preview !== undefined || outcome.contests !== undefined || outcome.comparison !== undefined || outcome.push !== undefined)) {
+      if (outcome.picked !== undefined || outcome.edits !== undefined && outcome.state === undefined || outcome.ok && (outcome.preview !== undefined || outcome.contests !== undefined || outcome.comparison !== undefined || outcome.push !== undefined)) {
         // The form shows the answer itself, and an open log would cover its confirmations.
         setLog(null)
         if (outcome.comparison !== undefined) void refresh()
@@ -241,7 +252,7 @@ function Workbench(): ReactElement {
     } finally {
       if (alive.current) setBusy(null)
     }
-  }, [follow, refresh, setState])
+  }, [follow, followBatch, refresh, setState])
 
   // Agents and editors change the files while the panel is in the background.
   useEffect(() => {
@@ -338,6 +349,10 @@ function Workbench(): ReactElement {
         onView={setProblemView}
         startOpen={problemName !== null}
         onSelect={selectProblem}
+        ticks={ticks}
+        job={batch.job}
+        onDismiss={batch.dismiss}
+        onOpen={openProblem}
         onImport={(file) => void importFile(file)}
         onConnect={connect}
         output={inlineLog ? logPanel : null}
@@ -412,6 +427,9 @@ function Workbench(): ReactElement {
             {body}
           </div>
           {inlineLog ? null : logPanel}
+          {state === null || batch.job === null || tab === 'problems' && state.batchView === 'page' ? null : (
+            <BatchJobBar job={batch.job} state={state} disabled={busy !== null} run={run} onDismiss={batch.dismiss} onOpenProblem={openProblem} />
+          )}
         </div>
       </div>
     </section>

@@ -26,6 +26,7 @@ const CHECKS = {
   rename: [node, '--test', 'scripts/test_rename.mjs'],
   analysis: [node, '--test', 'scripts/test_analysis.mjs'],
   git: [node, '--test', 'scripts/test_git.mjs'],
+  batch: [node, '--test', 'scripts/test_batch.mjs'],
   drill: [node, 'tools/update_drill.mjs'],
   verify: [node, 'scripts/verify_plugin.mjs'],
   boot: [node, 'scripts/verify_boot.mjs'],
@@ -39,7 +40,7 @@ const ALL = Object.keys(CHECKS)
 
 /** 从上到下取第一条匹配的规则。测试脚本要写在通用规则之前。 */
 const RULES = [
-  [/^scripts\/test_(system|publish|update|rename|analysis|git)\.mjs$/, (match) => [match[1]]],
+  [/^scripts\/test_(system|publish|update|rename|analysis|git|batch)\.mjs$/, (match) => [match[1]]],
   [/^scripts\/verify_plugin\.mjs$/, ['verify']],
   [/^scripts\/verify_boot\.mjs$/, ['boot']],
   [/^tools\/update_drill\.mjs$/, ['drill']],
@@ -50,13 +51,13 @@ const RULES = [
   [/^tools\/(?:release_assets|prepare_publish)\.mjs$|^\.github\//, ['quality']],
   [/^src\/client\/|^tsdown\.config\.ts$/, ['build', 'typecheck', 'system', 'verify', 'text']],
   [/^src\/api\/update|^src\/api\/(?:environments|legacy)\.ts$/, ['build', 'typecheck', 'system', 'update', 'rename', 'drill', 'verify', 'text']],
-  [/^src\/|^cordis\.patch\.yml$/, ['build', 'typecheck', 'system', 'publish', 'update', 'analysis', 'git', 'verify', 'boot', 'text']],
+  [/^src\/|^cordis\.patch\.yml$/, ['build', 'typecheck', 'system', 'publish', 'update', 'analysis', 'git', 'batch', 'verify', 'boot', 'text']],
   [/^panels\//, ['system', 'verify', 'quality', 'text']],
   // 构建产物跟随 src/，只改它时确认能与源码对上。
   [/^lib\//, ['build', 'verify']],
   [/^skills\/algohone\/(?:hoj|hydro|oj)-bridge\//, ['publish', 'analysis', 'quality', 'text']],
   [/^skills\/algohone\/(?:presets|templates)\/.*\.md$/, ['system', 'verify', 'quality', 'text']],
-  [/^skills\/.*\.(?:py|json|cpp|h|ya?ml|in|out|zip)$/, ['system', 'publish', 'analysis', 'quality', 'packages', 'import', 'reference', 'text']],
+  [/^skills\/.*\.(?:py|json|cpp|h|ya?ml|in|out|zip)$/, ['system', 'publish', 'analysis', 'batch', 'quality', 'packages', 'import', 'reference', 'text']],
   [/\.md$/, ['verify', 'quality', 'text']],
 ]
 

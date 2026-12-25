@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
-import type { GitState, OjProfile, ProblemEntry, WorkbenchState } from '../api/contract.js';
+import type { BatchJob, GitState, OjProfile, ProblemEntry, WorkbenchState } from '../api/contract.js';
+import type { Ticks } from './layout.js';
 import type { RunAction } from './shared.js';
 /** Groups of tools in the detail of a problem, in the order a problem goes through them. */
 export type ProblemView = 'files' | 'write' | 'data' | 'verify' | 'publish' | 'git';
@@ -16,6 +17,11 @@ export declare function ProblemsTab(props: {
     readonly onView: (view: ProblemView) => void;
     readonly startOpen: boolean;
     readonly onSelect: (name: string) => void;
+    readonly ticks: Ticks;
+    /** The running or last operation on several problems. */
+    readonly job: BatchJob | null;
+    readonly onDismiss: () => void;
+    readonly onOpen: (name: string) => void;
     readonly onImport: (file: File) => void;
     readonly onConnect: () => void;
     /** Output of the last command on this problem. */

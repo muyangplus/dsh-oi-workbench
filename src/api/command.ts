@@ -4,6 +4,7 @@
  * @module @muyangplus/algohone/api/command
  */
 import { execFile, spawn, spawnSync } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 import { readFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -35,6 +36,22 @@ export interface RunOptions {
   readonly env?: NodeJS.ProcessEnv
   /** Receives stdout as it arrives; not called when output is captured through files. */
   readonly onStdout?: (chunk: string) => void
+  /** Asks the command to end early; the result arrives once it has cleaned up and exited. */
+  readonly stop?: AbortSignal
+}
+
+/** End a command when its {@link RunOptions.stop} fires. Windows has no signals, so its whole process tree is ended. */
+function endOnStop(child: ChildProcess, stop: AbortSignal | undefined): void {
+  if (stop === undefined) return
+  const end = (): void => {
+    if (process.platform === 'win32' && child.pid !== undefined) spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill())
+    else child.kill()
+  }
+  if (stop.aborted) end()
+  else {
+    stop.addEventListener('abort', end, { once: true })
+    child.once('close', () => stop.removeEventListener('abort', end))
+  }
 }
 
 /**
@@ -150,6 +167,7 @@ function runCommandWithFiles(
         })
         return
       }
+      endOnStop(child, options.stop)
       const timer = setTimeout(() => {
         timedOut = true
         child.kill()
@@ -227,6 +245,7 @@ export function runCommand(command: string, args: readonly string[], options: Ru
           finish(error, String(stdout ?? ''), String(stderr ?? ''))
         },
       )
+      endOnStop(child, options.stop)
       if (options.onStdout !== undefined) child.stdout?.on('data', options.onStdout)
     } catch (error) {
       if (isPipeDenial(error)) {

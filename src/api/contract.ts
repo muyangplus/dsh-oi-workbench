@@ -228,6 +228,67 @@ export interface PublishJob {
   readonly command?: CommandResult
 }
 
+/** What a batch does with each of its problems, or with each contest plan for `contest-build`. */
+export type BatchOp = 'check' | 'build' | 'publish-plan' | 'publish' | 'contest-build'
+
+/** Steps of `generator/batch_check.py`; `data` rewrites `data/`. */
+export type BatchStep = 'data' | 'validate' | 'verify' | 'stress' | 'check'
+
+/** Display name of each step. */
+export const BATCH_STEPS: Readonly<Record<BatchStep, string>> = { data: '重造数据', validate: '校验数据', verify: '验题', stress: '对拍', check: '检查题目' }
+
+/** What publishing one problem to a connection would do. */
+export interface BatchPlan {
+  /** `same`: online and unchanged. */
+  readonly change: 'create' | 'update' | 'same'
+  /** Empty when the OJ or `spec.json` decides. */
+  readonly pid: string
+  /** {@link OjComparison.fingerprint}, needed to update. */
+  readonly expect?: string
+  /** What an update would overwrite. */
+  readonly changes?: readonly string[]
+  readonly warnings?: readonly string[]
+}
+
+/** One problem or contest plan of a batch. */
+export interface BatchItem {
+  /** Path relative to the root, or the id of the contest plan. */
+  readonly name: string
+  /** `warn`: finished with something to look at; `skipped`: nothing to do or stopped before it. */
+  readonly status: 'waiting' | 'running' | 'ok' | 'warn' | 'failed' | 'skipped'
+  readonly message: string
+  /** Answer of `publish-plan`. */
+  readonly plan?: BatchPlan
+}
+
+/** The running or most recent batch; the host keeps it running when the panel closes. */
+export interface BatchJob {
+  readonly id: string
+  readonly op: BatchOp
+  readonly title: string
+  readonly status: 'running' | 'stopping' | 'done' | 'stopped' | 'failed'
+  /** Why the batch as a whole failed or ended early. */
+  readonly message: string
+  readonly steps?: readonly BatchStep[]
+  /** Step that is running. */
+  readonly step?: BatchStep
+  /** Finished and total units of work: one per problem and step. */
+  readonly done: number
+  readonly total: number
+  readonly profileId?: string
+  readonly items: readonly BatchItem[]
+}
+
+/** Where the panel shows what can be done with the selected problems. */
+export type BatchView = 'bar' | 'page'
+
+/** Difficulty and tags of one problem before and after `problems-edit`. */
+export interface ProblemEdit {
+  readonly name: string
+  readonly before: { readonly difficulty?: number; readonly tags: readonly string[] }
+  readonly after: { readonly difficulty?: number; readonly tags: readonly string[] }
+}
+
 /** Result of one program on one test case. */
 export type Verdict = 'AC' | 'WA' | 'TLE' | 'MLE' | 'RE'
 
@@ -879,6 +940,7 @@ export interface WorkbenchState {
   readonly environments: readonly EnvironmentEntry[]
   readonly update: UpdateState
   readonly retest: RetestSettings
+  readonly batchView: BatchView
 }
 
 /** One changed file; `path` is relative to the problem directory in {@link GitProblem}. */
@@ -991,6 +1053,29 @@ export type WorkbenchAction =
     readonly answersOnly?: boolean
   }
   /** Check the text of a duplicate search, saving `text` to `similar.txt` first when given. Nothing is sent. */
+  /** Check, or with the step `data` regenerate, several problems. Follow every `batch-` action through `GET /batch`. */
+  | { readonly kind: 'batch-check'; readonly dirs: readonly string[]; readonly steps: readonly BatchStep[]; /** Repeat what already passed. */ readonly rerun?: boolean }
+  | { readonly kind: 'batch-build'; readonly dirs: readonly string[]; readonly target: BuildTarget }
+  /** Find out what publishing would do to each problem; changes nothing on the OJ. */
+  | { readonly kind: 'batch-publish-plan'; readonly dirs: readonly string[]; readonly profileId: string }
+  /** Publish what the user confirmed. A problem with `expect` overwrites the published one. */
+  | { readonly kind: 'batch-publish'; readonly profileId: string; readonly items: readonly { readonly dir: string; readonly pid?: string; readonly expect?: string }[] }
+  | { readonly kind: 'batch-contest-build'; readonly ids: readonly string[] }
+  /** Stop after the current problem; a check stops at once and keeps its finished results. */
+  | { readonly kind: 'batch-stop' }
+  | { readonly kind: 'batch-view'; readonly view: BatchView }
+  /** Change difficulty and tags of several problems. */
+  | {
+    readonly kind: 'problems-edit'
+    readonly dirs: readonly string[]
+    readonly difficulty?: number
+    readonly add?: readonly string[]
+    readonly remove?: readonly string[]
+    /** Only show the changes; anything but `false` counts as true. */
+    readonly dryRun?: boolean
+  }
+  /** Export the statements of several problems for a blind review. */
+  | { readonly kind: 'blind-export'; readonly dirs: readonly string[] }
   | { readonly kind: 'similar'; readonly dir: string; readonly text?: string }
   /**
    * Optional review by an agent. With `report` the result is saved, with `items` the instructions are returned,
@@ -1031,6 +1116,7 @@ export type WorkbenchAction =
   /** Make topics aliases of another one. */
   | { readonly kind: 'topic-merge'; readonly from: readonly string[]; readonly into: string; readonly retag?: readonly string[] }
   /** Remove a topic the user added; the tags of problems stay. */
+  | { readonly kind: 'topics-include'; readonly preset: string; readonly topics: readonly string[]; readonly included: boolean }
   | { readonly kind: 'topic-delete'; readonly topic: string }
   /** Add a group of topics, or change one; `group` is the id of the one to change. */
   | { readonly kind: 'topic-group-save'; readonly group?: string; readonly name: string; readonly color: GroupColor }
@@ -1167,6 +1253,8 @@ export type WorkbenchAction =
   | {
     readonly kind: 'git-save'
     readonly dir?: string
+    /** Several problems in one version; not together with `dir`. */
+    readonly dirs?: readonly string[]
     readonly message?: string
     /** Also save `data/`, which from then on is part of every version; only with `dir`. */
     readonly data?: boolean
@@ -1193,6 +1281,10 @@ export interface ActionOutcome {
   readonly state?: WorkbenchState
   /** The publication this action started; follow it through `GET /publish`. */
   readonly job?: PublishJob
+  /** The batch this action started or stopped; follow it through `GET /batch`. */
+  readonly batch?: BatchJob
+  /** Answer of `problems-edit`: the problems that change. */
+  readonly edits?: readonly ProblemEdit[]
   /** Problems created by `import`, as paths relative to the root. */
   readonly imported?: readonly string[]
   /** Answer of `contest-pick`, one entry per group. */

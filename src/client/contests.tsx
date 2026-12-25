@@ -14,7 +14,7 @@ import { PublishMissing } from './contest-problems.js'
 import { CredentialForm } from './credential.js'
 import { nextStep, problemStatus, progressOf, STEP_LINKS } from './flow.js'
 import { BoxIcon, DownloadIcon, PlusIcon, TrashIcon, UploadIcon } from './icons.js'
-import { DetailHead, Segments, SplitView } from './layout.js'
+import { DetailHead, Segments, SplitView, useTicks } from './layout.js'
 import { MultiPage, ViewSwitch } from './multi.js'
 import type { ContestsView } from './multi.js'
 import { PickForm, problemFacts } from './pick.js'
@@ -56,6 +56,36 @@ function PartialScoreWarning(props: { readonly names: readonly string[]; readonl
   const partial = props.problems.filter((problem) => props.names.includes(problem.name) && problem.badges.partial).map((problem) => splitName(problem.name).title)
   if (partial.length === 0) return null
   return <div className="aho-banner is-warn"><span>{partial.join('、')} 有部分分，与{props.reason}不一致。题目不会被改动，请确认是否继续使用。</span></div>
+}
+
+/** Operations on the ticked contest plans. */
+function ContestBar(props: { readonly picked: readonly ContestEntry[]; readonly disabled: boolean; readonly run: RunAction; readonly onClear: () => void }): ReactElement {
+  const { picked, disabled, run } = props
+  const [asked, setAsked] = useState(false)
+  const remove = async (): Promise<void> => {
+    for (const { id, title } of picked) if (!await run(`contest-delete:${id}`, `删除比赛 ${title}`, { kind: 'contest-delete', id })) return
+  }
+  return (
+    <div className="aho-dock" role="region" aria-label="批量操作比赛">
+      {!asked ? null : (
+        <div className="aho-dock-window">
+          <h3>删除 {picked.length} 场比赛？</h3>
+          <p className="aho-hint aho-warn">会删除方案、赛后分析与保存的成绩，不能撤回。题目与 OJ 上的比赛不受影响。</p>
+          <p>{picked.map((contest) => contest.title).join('、')}</p>
+          <div className="aho-row">
+            <button type="button" className="aho-btn danger is-confirm" disabled={disabled} onClick={() => void remove()}>确认删除 {picked.length} 场</button>
+            <button type="button" className="aho-btn" onClick={() => setAsked(false)}>取消</button>
+          </div>
+        </div>
+      )}
+      <div className="aho-dock-bar">
+        <strong>已选 {picked.length} 场比赛</strong>
+        <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => void run('batch', '批量构建', { kind: 'batch-contest-build', ids: picked.map((contest) => contest.id) }).then((ok) => { if (ok) props.onClear() })}>构建</button>
+        <button type="button" className="aho-btn danger" disabled={disabled} aria-expanded={asked} onClick={() => setAsked(!asked)}>删除</button>
+        <button type="button" className="aho-btn ghost" onClick={props.onClear}>清除</button>
+      </div>
+    </div>
+  )
 }
 
 /** Creates a contest on an OJ; like publishing, the real run unlocks only after a dry run of the same settings. */
@@ -202,6 +232,7 @@ export function ContestsTab(props: {
   const [contestId, setContestId] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
+  const ticks = useTicks()
   const disabled = props.busy !== null
 
   useEffect(() => {
@@ -410,9 +441,12 @@ export function ContestsTab(props: {
     )
   }
 
+  const picked = contests.filter((entry) => ticks.picked.has(entry.id))
   return (
+    <>
     <SplitView
       label="比赛列表"
+      ticks={ticks}
       items={contests.map((entry) => ({
         key: entry.id,
         title: entry.title,
@@ -499,5 +533,7 @@ export function ContestsTab(props: {
         </>
       ))}
     </SplitView>
+    {picked.length === 0 || props.busy === 'batch' ? null : <ContestBar key={picked.map((entry) => entry.id).join()} picked={picked} disabled={disabled} run={props.run} onClear={() => ticks.set([])} />}
+    </>
   )
 }
