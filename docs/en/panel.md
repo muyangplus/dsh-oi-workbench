@@ -171,7 +171,10 @@ If the root is already in a git repository, that one is used.
 - **Push**: pushes to the remote repository you have already configured, using your computer's git login. Check the address and content first, then confirm. Remote content is never overwritten by force.
 
 Test data is not saved by default, and problems with a generator can [regenerate it](checking.md#regenerate-data). Handwritten inputs go in `generator/manual/` and are saved with the problem.
-For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Once you have saved with it ticked, later versions always include the data.
+For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Data files that have been saved before are saved with the problem whenever they change. Source files in `data/`, such as a checker or interactor, are saved like any other file.
+
+Files ignored by `.gitignore` do not count as changes, and neither saving all problems nor saving a batch commits them. When you tick Include test data, the ignored files are listed first and are committed only after you click again to confirm.
+Ignored files in the versions are also listed before pushing, so that data committed by mistake does not reach the remote.
 Files over 100 MB cannot be saved because GitHub does not accept them. `data-backup/`, `.aho/`, and build outputs are not saved.
 
 Before pushing, the remote repository is accessed once without login information to see whether it is public. If it is public or this cannot be determined, you must tick a box before pushing.
