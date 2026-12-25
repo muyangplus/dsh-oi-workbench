@@ -55,7 +55,7 @@ function pack(version) {
   const file = join(work, `muyangplus-algohone-${version}.tgz`)
   const data = readFileSync(file)
   const integrity = `sha512-${createHash('sha512').update(data).digest('base64')}`
-  return { data, manifest: { ...next, _id: `${NAME}@${version}`, dist: { integrity, signatures: [signature(version, integrity)], tarball: `${base}${version}.tgz` } } }
+  return { data, manifest: { ...next, _id: `${NAME}@${version}`, dist: { integrity, signatures: [signature(version, integrity), signature(version, integrity)], tarball: `${base}${version}.tgz` } } }
 }
 
 /** Release 附件 algohone-update.tgz；`dist` 可以换成伪造的内容。 */
@@ -105,6 +105,13 @@ before(async () => {
     if (tarball !== undefined) return res.end(tarball.data)
     if (!decodeURIComponent(req.url).replace(/^\/(?:late|bare)/, '').startsWith(`/${NAME}`)) return res.writeHead(404).end('{}')
     res.setHeader('content-type', 'application/json')
+    // 华为云镜像的单个版本地址：下载地址缺少主机名，还多一个空的 versions。整份包信息是正常的，更新不应依赖前者。
+    const single = decodeURIComponent(req.url).split(`${NAME}/`)[1]
+    if (single !== undefined) {
+      const item = packages.get(single === 'latest' ? '99.1.0' : single)
+      if (item === undefined) return res.writeHead(404).end('{}')
+      return res.end(JSON.stringify({ ...item.manifest, versions: '', dist: { ...item.manifest.dist, tarball: `/${NAME}/-/algohone-${item.manifest.version}.tgz` } }))
+    }
     res.end(JSON.stringify({ name: NAME, 'dist-tags': { latest: '99.1.0', beta: BETA }, versions: Object.fromEntries([...packages].map(([version, item]) => [version, bare ? { ...item.manifest, dist: { ...item.manifest.dist, signatures: undefined } } : item.manifest])) }))
   })
   base = `http://127.0.0.1:${await listen(registry)}/`
