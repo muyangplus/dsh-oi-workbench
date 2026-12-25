@@ -23,7 +23,7 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
 用时只比时限多一点（缺省 10% 以内）的测试点，如果通过与否会决定这份解法是否符合预期，就自动重测，最多 10 次，
 有一次在时限内就算通过，并提醒时限偏紧。预期就会超时的解法不重测，不会因为碰巧压线通过而误判；只提醒它离时限太近。
 仍待复测的测试点等机器空闲后再说，不在这时重测。开关、范围与次数见 local_judge.retest_rule。
-机器不忙、只是稳定地比平时慢，例如省电或降频时，时限按慢的倍数放宽。
+本机比参考机器慢，或者稳定地比平时慢时，时限按慢的倍数放宽，换算后没有超过时限的不判超时，见 benchmark.py。
 
 为了节省时间：
     错解出现超时，并且剩下的测试点无论结果如何都不会让它得分过高时，不再运行剩下的，得分显示为“不超过 N 分”；
@@ -152,7 +152,7 @@ class Verification:
         """评测 todo() 中的测试点，before 是刚测到的本机速度；返回结束时测到的本机速度。"""
         solution, machine = self.solution, self.evaluator
         names = self.todo()
-        relax = before.slowdown if before and not before.reason else 1
+        relax = before.relax if before else 1
         # 一定允许超时、也没有写预期得分的暴力，超过多少都不影响结论。
         exact = self.full or not (solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect)
         may_stop = not self.full and solution.role != "std" and (solution.role == "wrong" or solution.kind is not None)
@@ -198,13 +198,15 @@ class Verification:
     def doubtful(self, case, samples):
         """按前后测到的本机速度，这个测试点有没有超时是否还不能确定。"""
         samples = [sample for sample in samples if sample]
-        busy = busy_reason(samples)
-        slowest = max((sample.slowdown for sample in samples), default=1) * (BUSY_MARGIN if busy else 1)
-        fastest = min((sample.slowdown for sample in samples), default=1) if not busy else 1
         limit = self.report["timeMs"]
+        if not samples:
+            return False
+        if busy_reason(samples) is None:
+            # 前后速度略有变化时，换算后没有超过时限的不能算超时。
+            return case.verdict == "TLE" and case.at_least_ms <= limit * sum(sample.now for sample in samples) / len(samples)
         if case.verdict == "TLE":
-            return slowest > 1 and case.at_least_ms <= limit * slowest
-        return case.elapsed_ms is not None and case.elapsed_ms > limit * fastest + 1
+            return case.at_least_ms <= limit * max(max(sample.now, sample.base) for sample in samples) * BUSY_MARGIN
+        return case.elapsed_ms is not None and case.elapsed_ms > limit * min(sample.base for sample in samples) + 1
 
     def settle(self, results, samples):
         """记下新的结果，并得出结论。"""

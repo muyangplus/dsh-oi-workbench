@@ -97,7 +97,7 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `AHO_SOLUTION_PYTHON` | Interpreter that runs Python solutions, `pypy3` preferred by default, see [Solution languages](checking.md#solution-languages) |
 | `AHO_HOME` | System data directory, `~/.algohone` by default. An existing data directory from an old version is still used |
 | `AHO_NO_UPDATE` | Set to 1 to turn off background checks and automatic updates |
-| `AHO_IGNORE_BUSY` | Set to 1 to ignore whether [the computer is busy](checking.md#when-the-computer-is-busy). Timeouts then always follow local times |
+| `AHO_IGNORE_BUSY` | Set to 1 to ignore whether [the computer is busy](checking.md#when-the-computer-is-busy) or slow. Timeouts then always follow local times |
 | `AHO_NATIVE` | Set to 0 to turn off the C++ acceleration core. Judging and stress testing give the same results, only more slowly |
 | `HYDRO_PASSWORD`, `HYDRO_COOKIE` | Credentials for publishing to Hydro |
 | `HOJ_PASSWORD`, `HOJ_TOKEN` | Credentials for publishing to HOJ |

@@ -208,7 +208,11 @@ If the computer is slower but steady, for example to save power or because it is
 ### Normalized time
 
 The same code can take several times longer on one computer than on another, and it also slows down when other programs use the CPU. Verification and local judging run a small benchmark before and after,
-and convert local times to times on a reference machine. The conversion is an estimate and does not change results such as AC or TLE.
+and convert local times to times on a reference machine.
+
+- If your computer is slower than the reference machine, the time limit is relaxed by the same factor, so a solution whose normalized time is within the limit never times out. On a faster computer the limit is not tightened.
+- The conversion is an estimate, and the judge has the final say. If the time limit is tight, check again on the judge.
+- For interactive problems, only the CPU time of the solution counts, not the time it waits for the interactor. Windows cannot measure this, so elapsed time is used there.
 
 The default reference machine is a rather slow cloud server. To convert to your own judge, submit `<skill-dir>/generator/benchmark.cpp` to it,
 in a problem with no input and a 10-second limit, and then enter the number of milliseconds it shows:
@@ -228,7 +232,7 @@ The ranges in the statement may allow answers beyond 64-bit integers while the c
 - `max` can be an expression. Derive it from the ranges in the statement, not from the current data.
 - If the model solution stores the answer in a type other than `long long`, add for example `"type": "__int128"`, or `big` for arbitrary precision.
 - If the bound exceeds the type, or an answer exceeds the bound, both checking and verification fail. If answers may exceed `int` but no test has such an answer, you are reminded to add data.
-- If the bound is at least 1000 times the largest answer in the data, you are reminded to check it: the bound may be wrong, or the data may be too weak.
+- If the bound is at least 100 times the largest answer in the data, you are reminded to check it: the bound may be wrong, or the data may be too weak.
 - Only final answers are checked. You need to judge for yourself whether intermediate values overflow.
 
 ## Batch checking

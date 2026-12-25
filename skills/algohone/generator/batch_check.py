@@ -371,10 +371,12 @@ def summarize(steps, names, results, older):
             lines.extend(["", title, ""] + ["- " + entry for entry in entries])
 
     found = [(name, step, results[name, step]) for name in names for step in steps if (name, step) in results]
+    failed = [name for name in names if any((results.get((name, step)) or {}).get("status") in (FAIL, ERROR) for step in steps)]
     section("没有通过：", ["%s，%s%s：%s" % (name, STEPS[step][0], one["status"], one["message"])
                        for name, step, one in found if one["status"] in (FAIL, ERROR)])
+    # 已经列为没有通过的题不再列出，它的待复测结果在表格中。
     section("机器正忙，待复测，空闲后再次运行只重跑这些测试点：", ["%s：%s" % (name, one["message"])
-                                                  for name, _, one in found if one["status"] == PENDING or one.get("unfinished")])
+                                                  for name, _, one in found if name not in failed and (one["status"] == PENDING or one.get("unfinished"))])
     section("这次没有做，但以前的结果需要处理：", ["%s：最近一次%s" % (name, "、".join(older[name])) for name in names if older.get(name)])
     section("得分过高的解法：", ["%s，%s：%d 分，上限 %d 分。%s" % (name, bad["source"], bad["score"], bad["limit"], bad["message"])
                           for name, _, one in found for bad in one.get("overscored", [])])
@@ -394,7 +396,6 @@ def summarize(steps, names, results, older):
             warned.setdefault("%s：%s" % (STEPS[step][0], text), []).append(name)
     section("提醒：", ["%s（%s）" % (text, "、".join(dict.fromkeys(who))) for text, who in warned.items()])
 
-    failed = [name for name in names if any((results.get((name, step)) or {}).get("status") in (FAIL, ERROR) for step in steps)]
     undone = [name for name in names if any((name, step) not in results for step in steps)]
     pending = [name for name in names if name not in failed and any((results.get((name, step)) or {}).get("status") == PENDING for step in steps)]
     undone = [name for name in undone if name not in failed and name not in pending]

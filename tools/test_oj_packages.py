@@ -29,6 +29,7 @@ sys.path.insert(0, str(GEN))
 os.environ["AHO_IGNORE_BUSY"] = "1"
 
 import answer_bound  # noqa: E402
+import batch_check  # noqa: E402
 import benchmark  # noqa: E402
 import build_hoj_package  # noqa: E402
 import build_statement_pdf  # noqa: E402
@@ -526,7 +527,8 @@ class PackageTest(unittest.TestCase):
         self.assertIn("100/100", self.judge(noisy, **spec))
         self.assertIn(": WA", self.judge("int main() { int x; cin >> x; cout << 0 << endl; for (;;) cin >> x; }", **spec))
         self.assertIn(": TLE", self.judge("int main() { for (;;); }", **spec))
-        self.assertIn(": TLE", self.judge("int main() { int x; cin >> x; usleep(700000); cout << x + 1 << endl; }", **spec))
+        self.assertIn(": TLE", self.judge("int main() { int x; cin >> x; usleep(4000000); cout << x + 1 << endl; }", **spec))
+        self.assertIn("100/100", self.judge("int main() { int x; cin >> x; usleep(700000); cout << x + 1 << endl; }", **spec), "等待的时间不算")
         self.assertIn(": RE", self.judge("int main() { int x; cin >> x; cout << x + 1 << endl; return 3; }", **spec))
 
     # ---------- 其他语言 ----------
@@ -639,7 +641,7 @@ class PackageTest(unittest.TestCase):
         self.assertTrue("100/100" in out and "各语言相同" in out, out)
 
     def test_interactive_time_factor(self):
-        code = "import time\nx = int(input())\ntime.sleep(0.75)\nprint(x + 1, flush=True)\n"
+        code = "import time\nx = int(input())\nwhile time.process_time() < 0.75: pass\nprint(x + 1, flush=True)\n"
         for factor, verdict in ((2, "AC"), (1, "TLE")):
             pdir = self.problem(count=1, files={"data/it.cpp": INTERACTOR, "brute.py": code}, time="500ms", timeFactors={"python": factor},
                                 judge={"type": "interactive", "interactor": "it.cpp"})
@@ -773,6 +775,7 @@ class PackageTest(unittest.TestCase):
         self.assertIn("生成器", report["overscored"][0]["stress"]["message"])
         self.assertIn("暴力得了满分", self.verify({"brute.cpp": right})[0])
 
+    @unittest.mock.patch.dict(os.environ, {"AHO_IGNORE_BUSY": "0"})
     def test_verify_stops_early_and_continues_after_a_busy_run(self):
         """一份解法在各种速度下的结论。times 是空闲时各测试点的用时，WA 与 RE 直接写结果；时限 1000ms，共 10 个测试点。"""
         class Fake:
@@ -814,53 +817,61 @@ class PackageTest(unittest.TestCase):
 
             return go(first, load), go
 
-        with unittest.mock.patch.dict(os.environ, {"AHO_IGNORE_BUSY": "0"}):
-            late = [10] * 5 + [9000] * 5
-            wrong = {"kind": "slow", "expect": ["TLE"]}
-            self.assertEqual(verify("wrong", late, **wrong)[0], ("ok", "不超过 70 分", 8, 0), "三个超时后得分不会超过 75")
-            self.assertEqual(verify("wrong", late, full=True, **wrong)[0], ("ok", "50 分", 10, 0))
-            self.assertEqual(verify("wrong", late, score=[40, 60], **wrong)[0], ("ok", "不超过 60 分", 9, 0), "写了预期得分时按它判断")
-            self.assertEqual(verify("wrong", ["WA"] * 10, kind="idea", expect=["WA"])[0], ("ok", "0 分", 10, 0), "没有超时就全部运行")
-            self.assertEqual(verify("brute", late)[0], ("ok", "50 分", 10, 0), "暴力要全部运行，才能发现答错")
-            self.assertEqual(verify("wrong", [10] * 8 + [9000] * 2, **wrong)[0], ("failed", "80 分", 10, 0))
-            self.assertEqual(verify("wrong", [10] * 8 + ["RE", 9000], **wrong)[0][0], "failed")
+        late = [10] * 5 + [9000] * 5
+        wrong = {"kind": "slow", "expect": ["TLE"]}
+        self.assertEqual(verify("wrong", late, **wrong)[0], ("ok", "不超过 70 分", 8, 0), "三个超时后得分不会超过 75")
+        self.assertEqual(verify("wrong", late, full=True, **wrong)[0], ("ok", "50 分", 10, 0))
+        self.assertEqual(verify("wrong", late, score=[40, 60], **wrong)[0], ("ok", "不超过 60 分", 9, 0), "写了预期得分时按它判断")
+        self.assertEqual(verify("wrong", ["WA"] * 10, kind="idea", expect=["WA"])[0], ("ok", "0 分", 10, 0), "没有超时就全部运行")
+        self.assertEqual(verify("brute", late)[0], ("ok", "50 分", 10, 0), "暴力要全部运行，才能发现答错")
+        self.assertEqual(verify("wrong", [10] * 8 + [9000] * 2, **wrong)[0], ("failed", "80 分", 10, 0))
+        self.assertEqual(verify("wrong", [10] * 8 + ["RE", 9000], **wrong)[0][0], "failed")
 
-            # 机器正忙：不确定的超时只在影响结论时复测，复测只运行这些测试点。
-            first, go = verify("std", [600] * 2 + [10] * 8, busy, 2)
-            self.assertEqual(first, ("pending", "80 到 100 分", 10, 2))
-            self.assertEqual(go(busy, 2), ("pending", "80 到 100 分", 2, 2))
-            self.assertEqual(go(idle, 1), ("ok", "100 分", 2, 0))
-            self.assertEqual(verify("std", [9000] + [10] * 9, busy, 2)[1](idle, 1), ("failed", "90 分", 1, 0))
-            self.assertEqual(verify("std", [400] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 1), "对错已定，只重测用时")
-            self.assertEqual(verify("std", [100] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 0), "忙时也很快，不必重测")
-            self.assertEqual(verify("brute", late, busy, 2)[0], ("ok", "50 到 100 分", 10, 0), "暴力能否超时都符合预期")
-            self.assertEqual(verify("wrong", ["WA"] * 10, busy, 2, kind="idea", expect=["WA"])[0], ("ok", "0 分", 10, 0))
-            first, go = verify("wrong", late, busy, 2, **wrong)
-            self.assertEqual((first, go(idle, 1)), (("pending", "50 到 100 分", 10, 5), ("ok", "50 到 70 分", 3, 0)))
-            # 稳定地慢：按慢的倍数放宽，不必等到空闲。
-            self.assertEqual(verify("std", [600] * 2 + [10] * 8, slow, 2)[0], ("ok", "100 分", 10, 0))
-            self.assertEqual(verify("std", [1200] + [10] * 9, slow, 2)[0], ("failed", "90 分", 10, 0))
+        # 机器正忙：不确定的超时只在影响结论时复测，复测只运行这些测试点。
+        first, go = verify("std", [600] * 2 + [10] * 8, busy, 2)
+        self.assertEqual(first, ("pending", "80 到 100 分", 10, 2))
+        self.assertEqual(go(busy, 2), ("pending", "80 到 100 分", 2, 2))
+        self.assertEqual(go(idle, 1), ("ok", "100 分", 2, 0))
+        self.assertEqual(verify("std", [9000] + [10] * 9, busy, 2)[1](idle, 1), ("failed", "90 分", 1, 0))
+        self.assertEqual(verify("std", [400] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 1), "对错已定，只重测用时")
+        self.assertEqual(verify("std", [100] + [10] * 9, busy, 2)[0], ("ok", "100 分", 10, 0), "忙时也很快，不必重测")
+        self.assertEqual(verify("brute", late, busy, 2)[0], ("ok", "50 到 100 分", 10, 0), "暴力能否超时都符合预期")
+        self.assertEqual(verify("wrong", ["WA"] * 10, busy, 2, kind="idea", expect=["WA"])[0], ("ok", "0 分", 10, 0))
+        first, go = verify("wrong", late, busy, 2, **wrong)
+        self.assertEqual((first, go(idle, 1)), (("pending", "50 到 100 分", 10, 5), ("ok", "50 到 70 分", 3, 0)))
+        # 稳定地慢：按慢的倍数放宽，不必等到空闲。
+        self.assertEqual(verify("std", [600] * 2 + [10] * 8, slow, 2)[0], ("ok", "100 分", 10, 0))
+        self.assertEqual(verify("std", [1200] + [10] * 9, slow, 2)[0], ("failed", "90 分", 10, 0))
+        # 一直比参考机器慢：换算后没有超过时限的不算超时，正忙时也按平时的速度放宽。
+        steady, unknown = benchmark.Sample(165.0, usual=165.0), benchmark.Sample(165.0)
+        for speed in (steady, unknown):
+            self.assertEqual(verify("std", [900] + [10] * 9, speed, 2.2)[0], ("ok", "100 分", 10, 0))
+            self.assertEqual(verify("std", [1200] + [10] * 9, speed, 2.2)[0], ("failed", "90 分", 10, 0))
+        loaded = benchmark.Sample(200.0, reason="忙", usual=165.0)
+        self.assertEqual(verify("std", [900] + [10] * 9, loaded, 2.2)[0][0], "ok")
+        self.assertEqual(verify("std", [900] + [10] * 9, benchmark.Sample(165.0, reason="忙"), 2.2)[0][0], "pending", "不知道平时的速度")
+        self.assertEqual(benchmark.Sample(40.0, usual=40.0).relax, 1, "比参考机器快时不收紧")
 
-            # 超时一点点：能决定是否符合预期时才重测。
-            rest = [10] * 9
-            self.assertEqual(verify("std", [[1050, 1020, 990]] + rest)[0], ("ok", "100 分", 12, 0))
-            self.assertEqual(self.report["cases"]["1.in"]["retests"], 2)
-            self.assertIn("压线通过：1（第 2 次）", self.report["warnings"][0])
-            self.assertEqual(verify("std", [1050] + rest)[0], ("failed", "90 分", 20, 0), "重测 10 次都超时")
-            self.assertIn("重测 10 次仍然超时：1", self.report["warnings"][0])
-            self.assertEqual(verify("std", [1050, 1060] + rest)[0][2], 21, "有一个没有救回来，其他的不必再测")
-            self.assertEqual(verify("std", [1101] + rest)[0], ("failed", "90 分", 10, 0), "超得多的不重测")
-            self.assertEqual(verify("std", [[1050, 990]] + rest, retest=False)[0], ("failed", "90 分", 10, 0), "关闭开关")
-            self.assertEqual(verify("std", [[1050, 990], 9000] + rest)[0][2], 11, "另有测试点超时很多，重测也没有用")
-            self.assertEqual(verify("std", [[1050, 1040, "WA"]] + rest)[0], ("failed", "90 分", 12, 0), "重测后答错仍算答错")
-            self.assertEqual(verify("std", [[525, 495]] + rest, busy, 2)[0], ("pending", "90 到 100 分", 10, 1), "机器正忙时先待复测")
-            self.assertEqual(verify("std", [[1050, 990]] + rest, slow, 2)[0], ("ok", "100 分", 11, 0), "稳定地慢时，超过放宽后的时限才算超时")
-            self.assertEqual(verify("std", [[525 * 2, 520, 495]] + rest, busy, 1)[1](idle, 1)[0], "ok", "空闲后仍超时一点点，再重测")
-            # 太慢的错解本来就应超时，不重测，只提醒离上限太近。
-            self.assertEqual(verify("wrong", [10] * 7 + [1050] * 3, **wrong)[0], ("ok", "70 分", 10, 0))
-            self.assertIn("得分会达到 100，超过上限 75", self.report["warnings"][0])
-            self.assertEqual(verify("brute", [[1050, 990]] + rest, score=[90, 90])[0], ("ok", "90 分", 10, 0))
-            self.assertEqual(verify("brute", [[1050, 990]] + rest, score=[100, 100])[0], ("ok", "100 分", 11, 0), "预期得分取决于它时重测")
+        # 超时一点点：能决定是否符合预期时才重测。
+        rest = [10] * 9
+        self.assertEqual(verify("std", [[1050, 1020, 990]] + rest)[0], ("ok", "100 分", 12, 0))
+        self.assertEqual(self.report["cases"]["1.in"]["retests"], 2)
+        self.assertIn("压线通过：1（第 2 次）", self.report["warnings"][0])
+        self.assertEqual(verify("std", [1050] + rest)[0], ("failed", "90 分", 20, 0), "重测 10 次都超时")
+        self.assertIn("重测 10 次仍然超时：1", self.report["warnings"][0])
+        self.assertEqual(verify("std", [1050, 1060] + rest)[0][2], 21, "有一个没有救回来，其他的不必再测")
+        self.assertEqual(verify("std", [1101] + rest)[0], ("failed", "90 分", 10, 0), "超得多的不重测")
+        self.assertEqual(verify("std", [[1050, 990]] + rest, retest=False)[0], ("failed", "90 分", 10, 0), "关闭开关")
+        self.assertEqual(verify("std", [[1050, 990], 9000] + rest)[0][2], 11, "另有测试点超时很多，重测也没有用")
+        self.assertEqual(verify("std", [[1050, 1040, "WA"]] + rest)[0], ("failed", "90 分", 12, 0), "重测后答错仍算答错")
+        self.assertEqual(verify("std", [[525, 495]] + rest, busy, 2)[0], ("pending", "90 到 100 分", 10, 1), "机器正忙时先待复测")
+        self.assertEqual(verify("std", [[1050, 990]] + rest, slow, 2)[0], ("ok", "100 分", 11, 0), "稳定地慢时，超过放宽后的时限才算超时")
+        self.assertEqual(verify("std", [[525 * 2, 520, 495]] + rest, busy, 1)[1](idle, 1)[0], "ok", "空闲后仍超时一点点，再重测")
+        # 太慢的错解本来就应超时，不重测，只提醒离上限太近。
+        self.assertEqual(verify("wrong", [10] * 7 + [1050] * 3, **wrong)[0], ("ok", "70 分", 10, 0))
+        self.assertIn("得分会达到 100，超过上限 75", self.report["warnings"][0])
+        self.assertEqual(verify("brute", [[1050, 990]] + rest, score=[90, 90])[0], ("ok", "90 分", 10, 0))
+        self.assertEqual(verify("brute", [[1050, 990]] + rest, score=[100, 100])[0], ("ok", "100 分", 11, 0), "预期得分取决于它时重测")
 
     def test_retest_rule(self):
         with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"AHO_HOME": home}):
@@ -883,8 +894,8 @@ class PackageTest(unittest.TestCase):
             machine = benchmark.Machine.__new__(benchmark.Machine)
             machine.flags, machine.samples = "", [benchmark.Sample(75.0), benchmark.Sample(76.0)]
             self.assertFalse(machine.report()["busy"])
-            self.assertEqual([machine._slowdown(wall, True) for wall in [40.0] + [75.0] * 9], [1] * 10, "偶尔一次特别快，不影响平时的速度")
-            self.assertEqual([machine._slowdown(wall, False) for wall in (80.0, 150.0, 300.0, 150.0)], [1, 2, 4, 2])
+            self.assertEqual([machine._compare(wall, True)[0] for wall in [40.0] + [75.0] * 9], [1] * 10, "偶尔一次特别快，不影响平时的速度")
+            self.assertEqual([machine._compare(wall, False)[0] for wall in (80.0, 150.0, 300.0, 150.0)], [1, 2, 4, 2])
             machine.samples = [benchmark.Sample(150.0, 2.0)] * 2
             self.assertIn("本机现在比平时慢 2.0 倍", machine.report()["message"])
             self.assertEqual((machine.report()["busy"], machine.report()["factor"]), (False, 0.5), "稳定地慢不算正忙")
@@ -894,6 +905,20 @@ class PackageTest(unittest.TestCase):
                 self.assertTrue(machine.report()["busy"], "前后速度变化很大")
             machine.samples = []
             self.assertIsNone(machine.report())
+
+    def test_batch_summary_lists_a_problem_once(self):
+        def result(status, unfinished=False):
+            return {"status": status, "message": status, "unfinished": unfinished, "warnings": []}
+
+        results = {("a", "verify"): result("未通过", True), ("b", "verify"): result("待复测", True), ("c", "verify"): result("待复测", True),
+                   ("d", "verify"): result("通过", True), ("a", "stress"): result("通过"), ("b", "stress"): result("未通过"),
+                   ("c", "stress"): result("通过"), ("d", "stress"): result("通过")}
+        lines, message = batch_check.summarize(["verify", "stress"], list("abcd"), results, {})
+        text = "\n".join(lines)
+        failed, pending = text.split("没有通过：")[1].split("机器正忙，待复测")
+        self.assertEqual([name for name in "abcd" if "- %s，" % name in failed], ["a", "b"])
+        self.assertEqual([name for name in "abcd" if "- %s：" % name in pending], ["c", "d"])
+        self.assertIn("2 题没有通过", message)
 
     def test_verify_answer_bound(self):
         for text, value in (("2*10^5 * 10^9", 2 * 10 ** 14), ("5000*4999*4998/6", 5000 * 4999 * 833), ("(1e9+7)^2-1", (10 ** 9 + 7) ** 2 - 1)):
@@ -907,13 +932,14 @@ class PackageTest(unittest.TestCase):
                 ({"max": "10^10"}, 0, "答案可以超过 int"),
                 ({"max": 1}, 1, "答案超过填写的上界 1"),
                 ({"max": 5000}, 0, "请核对 answer.max"),
+                ({"max": 500}, 0, "请核对 answer.max"),
                 ({"max": 10 ** 18}, 1, "请写成字符串"),
                 ({"max": "1", "type": "double"}, 1, "answer.type 应为")):
             with self.subTest(answer):
                 out, report = self.verify({}, code=code, answer=answer)
                 self.assertIn(message, out)
                 self.assertEqual(report["answer"]["ok"], code == 0)
-        self.assertNotIn("请核对", self.verify({}, answer={"max": 4999})[0])
+        self.assertNotIn("请核对", self.verify({}, answer={"max": 499})[0])
         self.assertIsNone(self.verify({}, answer={"type": "big"})[1]["answer"])
 
     def test_check_asks_for_lemon_files_only_when_started(self):
