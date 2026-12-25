@@ -97,7 +97,7 @@ export class BatchRunner {
 interface CheckEvent {
   readonly dir: string
   readonly step: BatchStep
-  readonly status?: '通过' | '未通过' | '无法运行' | '待复测' | '缺少'
+  readonly status?: '通过' | '未通过' | '无法运行' | '待复测' | '缺少' | '不适用'
   readonly message?: string
   readonly warnings?: number
   readonly reused?: boolean

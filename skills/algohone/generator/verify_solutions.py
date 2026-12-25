@@ -319,7 +319,9 @@ class Verification:
         converted = report["maxMs"] if report["convertedMs"] is None else report["convertedMs"]
         if report["role"] == "std" and not late and not squeezed and not report["retime"] and converted is not None and converted > report["timeMs"] / TIME_RATIO:
             text = "%.0fms" % report["maxMs"] + ("" if report["convertedMs"] is None else "，换算后约 %.0fms" % converted)
-            warnings.append("最慢的测试点用时 %s，超过时限 %dms 的三分之一，建议放宽时限或减小数据" % (text, report["timeMs"]))
+            advice = ("这是本机用时，没有换算；以 OJ 上的用时为准，在 OJ 上也超过时，建议放宽时限或减小数据"
+                      if report["convertedMs"] is None else "建议放宽时限或减小数据")
+            warnings.append("最慢的测试点用时 %s，超过时限 %dms 的三分之一。%s" % (text, report["timeMs"], advice))
 
 
     def tight(self):

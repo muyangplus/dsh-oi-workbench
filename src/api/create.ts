@@ -12,6 +12,9 @@ import { MAX_DIFFICULTY } from './pick.js'
 /** Hashes of the generated files, so that an untouched template does not count as written. */
 const SCAFFOLD = join('.aho', 'scaffold.json')
 
+/** Keeps `.aho/` out of git from the start, same as `ignored_folder` in `generator/check_state.py`. */
+const IGNORE = join('.aho', '.gitignore')
+
 /** Used when the preset has no code template. */
 const EMPTY_PROGRAM = '#include <bits/stdc++.h>\nusing namespace std;\n\nint main()\n{\n    return 0;\n}\n'
 
@@ -99,7 +102,7 @@ export function writeProblem(dir: string, files: Readonly<Record<string, string>
   const staging = mkdtempSync(join(parent, `.${basename(dir)}-`))
   try {
     const { 'spec.json': _, ...templates } = files
-    const all = { ...files, [SCAFFOLD]: `${JSON.stringify(Object.fromEntries(Object.entries(templates).map(([path, text]) => [path, digest(text)])), null, 2)}\n` }
+    const all = { ...files, [IGNORE]: '*\n', [SCAFFOLD]: `${JSON.stringify(Object.fromEntries(Object.entries(templates).map(([path, text]) => [path, digest(text)])), null, 2)}\n` }
     const root = join(staging, basename(dir))
     for (const [path, text] of Object.entries(all)) {
       mkdirSync(dirname(join(root, path)), { recursive: true })

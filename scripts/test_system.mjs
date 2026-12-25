@@ -617,6 +617,7 @@ test('在面板新建题目：按预设生成初始文件，没有改过的模�
   assert.match(statement, /^# 末班地铁 \$&$/m)
   assert.match(statement, /时间限制：1\.5s；空间限制：512MB。/)
   assert.deepEqual(readdirSync(join(root, 'graph')), ['Last-Metro'])
+  assert.equal(readFileSync(join(dir, '.aho/.gitignore'), 'utf8'), '*\n')
 
   assert.deepEqual(await stages('graph/Last-Metro'), { 题面: false, 标程: false, 数据: false, 样例: false, 题解: false, 打包: false })
   writeFileSync(join(dir, 'problem.md'), '# 末班地铁\n')

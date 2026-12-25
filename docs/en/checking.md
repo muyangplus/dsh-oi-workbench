@@ -147,6 +147,7 @@ We recommend writing the expected result of each wrong solution in `spec.json`, 
 - `role` is `std`, `brute`, or `wrong`. Set it if the file name does not match the table above.
 
 You get a reminder, not a failure, if the slowest test of the model solution takes more than a third of the time limit of its language (in converted time if a [standard environment](#how-timeouts-are-decided) is set), or if a wrong solution is only slightly slower than the limit.
+Without a standard environment, the reminder shows the time measured on your computer. If your computer is slow, go by the time on the OJ.
 
 For interactive problems, a contestant program that exits immediately is tried as well. The interactor should report a wrong answer. Crashing, hanging, or reporting that the problem is broken counts as a failure, see
 [how to write an interactor](../../skills/algohone/specs/checker-design.md#3-interactor-的写法) (Chinese).
@@ -339,6 +340,7 @@ python <skill-dir>/generator/batch_check.py  # without the algohone command
 - **Results**: the summary is saved in `.aho/batch.md` of the library, and the full output for each problem in `.aho/batch-<step>.log` of the problem.
   Times of the model solution are converted if a [standard environment](#how-timeouts-are-decided) is set. Wrong solutions that score too high and counterexamples are listed separately.
   Steps skipped because of a missing validator, brute-force solution, and so on are also listed and do not count as failures.
+  Stress testing does not support interactive, function-interactive, and submit-answer problems. It is shown as "不适用" (not applicable) and the problem can still count as "全部通过" (all passed).
   Problems with an earlier failed or outdated result for a check that was not run this time are listed too, and do not count as "全部通过" (all passed).
 - Stress testing takes the most time. With many problems, do a first pass with `--rounds 1000`, or run it separately at the end.
 
