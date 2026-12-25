@@ -1432,6 +1432,10 @@ export const STYLES = `
   line-height: 1.6;
   resize: vertical;
 }
+.aho-input.aho-masked {
+  resize: none;
+  -webkit-text-security: disc;
+}
 .aho-input.aho-source {
   font-family: var(--aho-mono);
   font-size: 12px;
@@ -1479,6 +1483,38 @@ export const STYLES = `
 }
 .aho-fields .aho-field.is-tags {
   flex: 1 1 180px;
+}
+.aho-sign-in {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.aho-sign-in > .aho-form-grid {
+  align-self: stretch;
+}
+.aho-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--aho-track);
+}
+.aho-switch > button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--aho-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.aho-switch > button[aria-pressed='true'] {
+  background: var(--aho-base);
+  color: var(--aho-text);
+  font-weight: 600;
+  box-shadow: var(--aho-shadow);
 }
 .aho-pick-groups {
   display: flex;

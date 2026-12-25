@@ -25,6 +25,7 @@ publish_problem.py —— 把算砚题目发布到 HOJ（HimitZH/HOJ）。
 """
 
 import argparse
+import json
 import os
 import sys
 import tempfile
@@ -52,7 +53,6 @@ def read_json_from_zip(zip_path):
         names = [n for n in z.namelist() if n.endswith(".json") and "/" not in n]
         if not names:
             return None
-        import json
         return json.loads(z.read(names[0]).decode("utf-8"))
 
 
@@ -74,7 +74,6 @@ def direct_publish(oj, problem_dir, args):
     if args.hidden:
         payload["problem"]["auth"] = 2  # 1 公开 / 2 私有 / 3 比赛
     if args.dry_run:
-        import json
         print("[dry-run] 将直接创建题目（admin API）")
         print(json.dumps({"problemId": payload["problem"]["problemId"],
                           "title": payload["problem"]["title"],
@@ -154,6 +153,7 @@ def main():
     ap.add_argument("--gid", type=int, default=None, help="团队 ID（可选）")
     ap.add_argument("--hidden", action="store_true", help="创建为私有题目（仅 --direct）")
     ap.add_argument("--check-login", action="store_true", help="只确认能否登录，不发布")
+    ap.add_argument("--print-login", action="store_true", help="与 --check-login 一起使用，输出登录状态，供面板保存；不要在共享的终端中使用")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -180,6 +180,8 @@ def run(args):
         me = oj.login_with_token(attempts=1)
         roles = [r.get("role", r) if isinstance(r, dict) else r for r in (me or {}).get("roles") or []]
         print(f"[ok] 已登录 {(me or {}).get('username') or args.user or ''} 角色={roles or '(未知)'}")
+        if args.print_login:
+            print("[login] " + json.dumps({"token": oj.auth_token}))
         return
     if not args.dry_run:
         print("[step 1/5] 登录")

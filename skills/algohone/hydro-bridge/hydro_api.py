@@ -129,6 +129,8 @@ class HydroClient:
         except HydroError as e:
             if "user_login_id" in str(e):
                 raise HydroError("登录过于频繁，Hydro 限制每个账号每分钟登录 5 次，请一分钟后再试", e.status) from e
+            if "LoginError" in str(e) or "UserNotFoundError" in str(e):
+                raise HydroError("Hydro 登录失败：用户名或密码错误", e.status) from e
             raise
         cookies = headers.get_all("Set-Cookie") or []
         if not cookies:

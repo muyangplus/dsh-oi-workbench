@@ -61,7 +61,7 @@ export function PublishForm(props: {
       </div>
     )
   }
-  const configured = props.state.credentials[profile.credentialEnv]?.configured === true
+  const configured = props.state.credentials[profile.id]?.configured === true
   // UOJ numbers new problems itself; a given id only names one to compare.
   const numbered = profile.kind === 'uoj'
   const action = (dryRun: boolean): WorkbenchAction => ({
@@ -143,7 +143,7 @@ export function PublishForm(props: {
         </button>
       </div>
       <p className="aho-hint">
-        {configured ? '先预演核对标题与编号，再确认发布。预演不会发送任何内容。' : '此连接还没有凭据：可以先预演，填写下面的凭据后再发布。'}
+        {configured ? '先预演核对标题与编号，再确认发布。预演不会发送任何内容。' : '此连接还没有登录：可以先预演，在下面登录后再发布。'}
         {profile.kind === 'domjudge' ? '题目会进入题库，加入比赛之前参赛队看不到。' : numbered ? '新题目的编号由 UOJ 分配。' : ''}
       </p>
       {configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}

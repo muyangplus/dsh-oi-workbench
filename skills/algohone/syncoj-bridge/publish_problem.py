@@ -29,7 +29,7 @@ import os
 import re
 import sys
 
-from syncoj_api import SyncojClient, SyncojError
+from syncoj_api import TOKEN_DAYS, SyncojClient, SyncojError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IDENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -43,7 +43,12 @@ class Refused(Exception):
 
 def connect(args):
     """返回 (客户端, 服务器版本)。"""
-    token = os.environ.get("SYNCOJ_TOKEN", "").strip()
+    token, password = os.environ.get("SYNCOJ_TOKEN", "").strip(), os.environ.get("SYNCOJ_PASSWORD", "")
+    if args.print_login and args.user and password and not token:
+        oj = SyncojClient(args.base, "")
+        version = oj.require_integration()
+        oj.sign_in(args.user, password)
+        return oj, version
     if not token:
         raise Refused("需要环境变量 SYNCOJ_TOKEN，在 SyncOJ 的「评测」→「题目」卡片 →「访问令牌」中签发")
     if not (token.isascii() and token.isprintable()):
@@ -151,6 +156,8 @@ def run(args):
         contests = [contest_row(c) for c in oj.contests()]
         if args.check_login:
             print("[ok] 令牌有效，SyncOJ %s，可以访问 %d 个场次" % (version, len(contests)))
+            if args.print_login:
+                print("[login] " + json.dumps({"token": oj.token}))
             return
         for contest in contests:
             print("%s\t%s\t%s" % (contest["id"], status_name(contest), contest["name"]))
@@ -175,6 +182,8 @@ def main():
     ap.add_argument("--allow-overwrite", action="store_true", help="允许覆盖场次中的同名题目")
     ap.add_argument("--allow-running", action="store_true", help="允许修改正在进行的场次")
     ap.add_argument("--check-login", action="store_true", help="只确认令牌是否有效")
+    ap.add_argument("--print-login", action="store_true", help="与 --check-login 一起使用，用管理员账号与环境变量 SYNCOJ_PASSWORD 签发 %d 天的访问令牌并输出，供面板保存" % TOKEN_DAYS)
+    ap.add_argument("--user", default=None, help="管理员账号，只与 --print-login 一起使用")
     ap.add_argument("--list-contests", action="store_true", help="列出未归档的场次")
     ap.add_argument("--dry-run", action="store_true", help="只取得导入预览，不改动场次")
     args = ap.parse_args()

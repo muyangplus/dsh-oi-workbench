@@ -7,13 +7,15 @@ oj_session.py —— DOMjudge、QDUOJ 与 UOJ 客户端共用的 HTTP 会话（�
 """
 
 import json
+import re
 import uuid
 from http.client import HTTPException
-from http.cookiejar import CookieJar
+from http.cookiejar import Cookie, CookieJar, eff_request_host
 from urllib import error, parse, request
 
 USER_AGENT = "algohone-oj-bridge/0.1"
 UPLOAD_TIMEOUT = 600
+EXPIRED = "登录状态已失效，请重新登录或重新填写 Cookie"
 
 
 class OjError(RuntimeError):
@@ -54,6 +56,19 @@ class Session:
 
     def cookie(self, name):
         return next((c.value for c in self.cookies if c.name == name), "")
+
+    def cookie_header(self):
+        """现有的全部 Cookie，写成请求头的样子。"""
+        return "; ".join("%s=%s" % (c.name, c.value) for c in self.cookies)
+
+    def adopt(self, header):
+        """使用从浏览器复制的 Cookie。"""
+        pairs = [part.strip().partition("=") for part in re.sub(r"(?i)^\s*cookie:", "", header).split(";") if part.strip()]
+        if not pairs or not all(name and mark for name, mark, _ in pairs):
+            raise OjError("Cookie 要写成「名称=值」，多个之间用分号隔开")
+        host = eff_request_host(request.Request(self.base))[1]
+        for name, _, value in pairs:
+            self.cookies.set_cookie(Cookie(0, name, value, None, False, host, False, False, "/", True, False, None, True, None, None, {}))
 
     def send(self, method, path, query=None, form=None, body=None, files=None, headers=None, timeout=None):
         """发送请求，返回 Reply，状态码由调用者判断。files 是 {字段: (文件名, 内容)}，与 form 一起以 multipart 发送。"""

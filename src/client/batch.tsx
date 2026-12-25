@@ -216,7 +216,7 @@ function PublishPicker({ state, selected, disabled, run, onConnect }: BatchConte
   if (profile === undefined) {
     return <div className="aho-row"><span className="aho-hint">{only || '还没有可用的 OJ 连接。'}</span><button type="button" className="aho-btn" onClick={onConnect}>新增连接</button></div>
   }
-  const configured = state.credentials[profile.credentialEnv]?.configured === true
+  const configured = state.credentials[profile.id]?.configured === true
   return (
     <>
       <div className="aho-fields">
@@ -480,7 +480,7 @@ function PublishPlan({ job, state, disabled, run }: JobProps): ReactElement {
       items: chosen.map(({ name, plan }) => ({ dir: name, ...(plan?.change === 'update' ? { pid: plan.pid, ...(plan.expect === undefined ? {} : { expect: plan.expect }) } : {}) })),
     })
   }
-  const configured = profile !== undefined && state.credentials[profile.credentialEnv]?.configured === true
+  const configured = profile !== undefined && state.credentials[profile.id]?.configured === true
   return (
     <>
       <Rows title={`会新建 ${create.length} 道${profile?.kind === 'domjudge' ? '' : '，对选手隐藏'}`} items={create} row={row} />

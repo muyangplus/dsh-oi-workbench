@@ -40,7 +40,7 @@ export function HelpTab(props: { readonly state: WorkbenchState }): ReactElement
         <h2 className="aho-card-title">安全边界</h2>
         <p className="aho-text">
           面板只向宿主发送结构化参数，由宿主在工作台根目录内执行固定工具链；
-          密码与 Token 由凭据服务或环境变量提供，工作台自己的配置文件只记录凭据名。
+          密码只用来登录，不写入工作台的文件；登录状态由凭据服务保存或只留在内存中。
           发布前必须预演，题目默认对选手隐藏。
         </p>
       </section>

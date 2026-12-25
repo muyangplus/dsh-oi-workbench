@@ -154,12 +154,12 @@ export function OverviewTab(props: {
             {profiles.length === 0 ? <p className="aho-hint">还没有 OJ 连接，添加后可以直接发布题目。</p> : (
               <ul className="aho-rows">
                 {profiles.map((profile) => {
-                  const configured = state.credentials[profile.credentialEnv]?.configured === true
+                  const configured = state.credentials[profile.id]?.configured === true
                   return (
                     <li key={profile.id}>
                       <Dot tone={configured ? 'ok' : 'warn'} />
                       <strong title={profile.name}>{profile.name}</strong>
-                      <span className="aho-hint is-end">{configured ? '凭据就绪' : '缺少凭据'}</span>
+                      <span className="aho-hint is-end">{configured ? '已登录' : '尚未登录'}</span>
                     </li>
                   )
                 })}

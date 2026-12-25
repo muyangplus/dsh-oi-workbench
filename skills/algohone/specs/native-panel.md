@@ -15,7 +15,7 @@
 |---|---|---|
 | 总览 | 整体进度、各阶段完成情况、接下来要处理的题目、比赛、OJ 凭据与 agent 接入状态、工作台根目录与版本；`algohone` 技能未注册时给出提示 | 打开题目、构建整场 |
 | 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的文件、下一步、各阶段状态与命令输出 | 查看文件与预览题面、检查、把指令发送给 agent 或复制提示词、构建（Hydro、HOJ 与其他七种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
-| OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、填写凭据、登录检查 |
+| OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、登录（账号密码，或粘贴登录信息）、登录检查 |
 | 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、选择模板预设与封面文字、按条件选题、一键构建、一次发布还没有发布的题目、导出合并的题解、在 OJ 上创建比赛、赛后分析、多场分析 |
 | 模板 | 全部模板预设、每一项是否修改过、知识点与难度 | 使用、复制、重命名、删除预设，修改或恢复每一项；添加、改名、合并、停用知识点，调整难度等级 |
 | 版本 | 工作台所在的 git 仓库、未保存的题目、未推送的版本数 | 创建仓库、保存全部题目、核对并推送；单题的保存与退回在「题目」页 |
@@ -67,7 +67,7 @@
 | `skillRegistered` | boolean | 会话技能目录中是否已注册该技能 |
 | `problems` | ProblemEntry[] | 题目列表，字段见 §2 |
 | `oj` | OjConfig | OJ 配置：`profiles` 与 `activeProfileId` |
-| `credentials` | 对象 | 以凭据名为键：`configured` 与来源 `source`，不含值 |
+| `credentials` | 对象 | 以档案 `id` 为键：`configured`、来源 `source` 与是否在面板中登录 `signedIn`，不含值 |
 | `contests` | ContestEntry[] | 比赛计划：`id`、`title`、`problems`、`updatedAt`，可选 `preset`、`subtitle`、`level`、`time` |
 | `presets` | 对象 | `current` 是正在使用的预设，`list` 是全部预设：`id`、`name`、`builtin`、`base`、`changed`（修改过的项目）、`rules`、`cover`、`levels`。完整内容用 §3.11 读取 |
 | `host` | `dsh` / `standalone` | 面板由谁提供 |
@@ -144,8 +144,9 @@
 | `oj-set-active` | `id` | 设为默认档案 | 写入 OJ 配置 |
 | `oj-test` | `id` | 对档案 `base` 做 HTTP 可达性探测 | 不启动登录：只回显状态码与耗时，不发送凭据 |
 | `oj-login` | `id` | 用凭据登录并确认权限，不改动 OJ | `publish_problem.py --check-login` |
-| `oj-credential-set` | `id`、`value` | 保存该档案引用的凭据，见 §4 | 设置同名环境变量 |
-| `oj-credential-clear` | `id` | 清除已保存的凭据 | 无 |
+| `oj-sign-in` | `id`、`password` | 用档案的 `user` 与密码登录，只保留取得的登录状态，见 §4 | 设置同名环境变量 |
+| `oj-credential-set` | `id`、`value`、`token` | 保存凭据；`token` 为真时 `value` 是从浏览器复制的内容，从中识别 Cookie 或 Token，见 §4 | 设置同名环境变量 |
+| `oj-credential-clear` | `id` | 清除登录状态与已保存的凭据 | 无 |
 | `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
 | `oj-compare` | `dir`、`profileId`、`pid` | 检查题目后取回 OJ 上的同一道题（SyncOJ 除外）并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
 | `oj-update` | `dir`、`profileId`、`pid`、`expect`、`deleteExtra` | 用本地内容更新线上题目。`expect` 是 `comparison.fingerprint`，线上或本地有变化时拒绝更新；更新前备份到 `backups/`。在后台进行，用 §3.3 查询 | `update_problem.py --problem-dir <dir> --apply --expect <确认码> [--delete-extra]` |
@@ -237,8 +238,10 @@
 
 - 档案字段：`id`、`kind`（`hydro`、`hoj`、`syncoj`、`domjudge`、`qduoj` 或 `uoj`）、`name`、`base`、`user`、`credentialEnv`。
 - `credentialEnv` 是**凭据名**，与环境变量同名（例如 `HYDRO_PASSWORD`、`HOJ_TOKEN`），不是密码本身。
-  填了 `user` 时凭据是密码；没填时 Hydro 为 Cookie，HOJ 为 Token。SyncOJ 只用访问令牌，`user` 总是空。DOMjudge、QDUOJ 与 UOJ 必须填 `user`，凭据是密码。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
-- 在 DSH 中，凭据由它的凭据服务保存与读取。独立面板读取环境变量，在面板里填写的值只留在进程内存中。
+  填了 `user` 时它是密码；没填时是 Cookie 或 Token。SyncOJ 的总是访问令牌。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
+- 在面板中登录后使用登录状态，忽略 `credentialEnv`。登录状态按档案的 `id`、`kind`、`base` 与 `user` 保存，改动其中一项或删除档案时清除。
+  DOMjudge 的会话很快失效，所以改为把密码留在进程内存中。
+- 在 DSH 中，登录状态由它的凭据服务保存与读取。独立面板读取环境变量，在面板里填写的值只留在进程内存中。
   面板只能写入以 `HYDRO_`、`HOJ_`、`SYNCOJ_`、`DOMJUDGE_`、`QDUOJ_`、`UOJ_`、`AHO_` 开头的凭据名，避免覆盖模型密钥等无关凭据。
 - 连接测试只对档案的 `base` 做 HTTP 可达性探测并回显状态码与耗时，**不发送凭据**；登录检查才会使用凭据。
 - 凭据只经环境变量传给发布脚本，不出现在命令行、状态与日志中。

@@ -160,7 +160,7 @@ export function SyncojForm(props: {
       <p className="aho-hint">
         {props.configured
           ? '先选场次并预演，再确认发布。预演会上传题目包供 SyncOJ 核对，不改动场次。'
-          : '此连接还没有访问令牌，请先在下面填写。'}
+          : '此连接还没有登录，请先在下面登录。'}
       </p>
       {props.configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}
     </>
