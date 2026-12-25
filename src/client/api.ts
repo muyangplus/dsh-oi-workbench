@@ -19,6 +19,7 @@ import type {
   GitDiff,
   GitState,
   GitVersion,
+  InboxState,
   PresetDetail,
   ProblemFiles,
   ProblemFileText,
@@ -174,6 +175,11 @@ export function fetchSavedChecks(dir: string): Promise<ApiResult<readonly SavedC
 /** Read the running or most recent publication. */
 export function fetchPublishJob(): Promise<ApiResult<PublishJob | null>> {
   return request<PublishJob | null>('/publish', { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read the instructions sent to agents and who is waiting for one. */
+export function fetchInbox(): Promise<ApiResult<InboxState>> {
+  return request<InboxState>('/inbox', { method: 'GET' }, STATE_TIMEOUT_MS)
 }
 
 /** Read the running or most recent operation on many problems. */

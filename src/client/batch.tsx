@@ -19,6 +19,8 @@ import type { Tone } from './layout.js'
 import { ProfilePicker } from './publish.js'
 import { splitName } from './shared.js'
 import type { RunAction } from './shared.js'
+import { useTopics } from './tags.js'
+import { TopicPicker } from './topic-picker.js'
 
 /** Pause between two reads of a running batch. */
 const POLL_MS = 1_000
@@ -73,7 +75,6 @@ export interface BatchContext {
 }
 
 const dirsOf = (problems: readonly ProblemEntry[]): string[] => problems.map((problem) => problem.path)
-const splitTags = (text: string): string[] => text.split(/[,，、\n]/).map((tag) => tag.trim()).filter((tag) => tag !== '')
 
 function CheckForm({ selected, disabled, run }: BatchContext): ReactElement {
   const [steps, setSteps] = useState<readonly BatchStep[]>(['validate', 'verify', 'stress', 'check'])
@@ -105,30 +106,34 @@ function factsOf({ difficulty, tags }: ProblemEdit['before']): string {
 
 function EditForm({ state, selected, disabled, run }: BatchContext): ReactElement {
   const [difficulty, setDifficulty] = useState('')
-  const [add, setAdd] = useState('')
-  const [remove, setRemove] = useState('')
+  const [add, setAdd] = useState<readonly string[]>([])
+  const [remove, setRemove] = useState<readonly string[]>([])
+  const topics = useTopics(state)
   const [preview, setPreview] = useState<{ readonly of: string; readonly edits: readonly ProblemEdit[] } | null>(null)
   const value = Number(difficulty)
   const valid = difficulty.trim() === '' || value > 0 && value <= MAX_DIFFICULTY
   const change = {
-    kind: 'problems-edit', dirs: dirsOf(selected), add: splitTags(add), remove: splitTags(remove), ...(difficulty.trim() === '' ? {} : { difficulty: value }),
+    kind: 'problems-edit', dirs: dirsOf(selected), add, remove, ...(difficulty.trim() === '' ? {} : { difficulty: value }),
   } as const
   // Any change of the fields or the selection needs another look.
   const of = JSON.stringify(change)
   const edits = preview?.of === of ? preview.edits : null
   const online = edits?.filter((edit) => publicationsOn(selected.find((problem) => problem.name === edit.name)!, state.oj.profiles).length > 0).length ?? 0
   const known = [...new Set(selected.flatMap((problem) => problem.badges.tags))]
+  // Only what the selected problems have can be taken away; names outside the list are offered as well.
+  const present = topics === null ? null : { ...topics, topics: topics.topics.filter((topic) => known.includes(topic.name)) }
   return (
     <>
       <div className="aho-fields">
         <label className="aho-field is-count"><span>难度</span><input className="aho-input" inputMode="decimal" value={difficulty} placeholder="不改" onChange={(event) => setDifficulty(event.target.value)} /></label>
-        <label className="aho-field"><span>添加知识点</span><input className="aho-input" value={add} placeholder="例如 贪心、二分" onChange={(event) => setAdd(event.target.value)} /></label>
-        <label className="aho-field"><span>去掉知识点</span><input className="aho-input" value={remove} list="aho-batch-tags" placeholder="不去掉" onChange={(event) => setRemove(event.target.value)} /></label>
-        <datalist id="aho-batch-tags">{known.map((tag) => <option key={tag} value={tag} />)}</datalist>
+        <TopicPicker className="is-tags" label="添加知识点" preset={topics} value={add} onChange={setAdd} placeholder="不添加" />
+        <TopicPicker className="is-tags" label="去掉知识点" preset={present} value={remove} onChange={setRemove} placeholder="不去掉" all unlisted={known} />
+      </div>
+      <div className="aho-row">
         <button
           type="button"
           className={edits === null ? 'aho-btn primary' : 'aho-btn'}
-          disabled={disabled || !valid || difficulty.trim() === '' && add.trim() === '' && remove.trim() === ''}
+          disabled={disabled || !valid || difficulty.trim() === '' && add.length === 0 && remove.length === 0}
           onClick={() => void run('problems-edit', '预览改动', change, (outcome) => setPreview({ of, edits: outcome.edits ?? [] }))}
         >
           预览改动
@@ -143,7 +148,10 @@ function EditForm({ state, selected, disabled, run }: BatchContext): ReactElemen
           <div className="aho-row">
             <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => void run('problems-edit', '改难度与知识点', { ...change, dryRun: false }).then((ok) => {
               setPreview(null)
-              if (ok) for (const clear of [setDifficulty, setAdd, setRemove]) clear('')
+              if (!ok) return
+              setDifficulty('')
+              setAdd([])
+              setRemove([])
             })}>确认改 {edits.length} 道</button>
             {online === 0 ? null : <span className="aho-hint">其中 {online} 道已发布，改后会提示更新 OJ。</span>}
           </div>

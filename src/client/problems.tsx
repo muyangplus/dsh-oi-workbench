@@ -12,17 +12,19 @@ import { chosenTopics, countGroups, indexProblems, matches } from '../api/filter
 import type { IndexedProblem } from '../api/filter.js'
 import { BatchBar, BatchJobPage, BatchPage } from './batch.js'
 import { useSavedChecks } from './checks.js'
+import { CreateForm } from './create.js'
 import { DataTools } from './data-tools.js'
 import { FilesView } from './files.js'
 import { agentPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
 import type { Step } from './flow.js'
 import { changedFiles, GitSection } from './git.js'
-import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, UploadIcon } from './icons.js'
+import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, UploadIcon } from './icons.js'
 import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.js'
 import type { SplitItem, Ticks } from './layout.js'
 import { presetOf } from './presets.js'
 import { PublishForm } from './publish.js'
-import { CopyPrompt, ReviewSection } from './review.js'
+import { ReviewSection } from './review.js'
+import { ProblemInbox, SendPrompt } from './send.js'
 import { splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SimilarSection } from './similar.js'
@@ -118,6 +120,9 @@ export function ProblemsTab(props: {
   readonly view: ProblemView | null
   readonly onView: (view: ProblemView) => void
   readonly startOpen: boolean
+  /** The form for a new problem is open. */
+  readonly creating: boolean
+  readonly onCreating: (creating: boolean) => void
   readonly onSelect: (name: string) => void
   readonly ticks: Ticks
   /** The running or last operation on several problems. */
@@ -145,19 +150,33 @@ export function ProblemsTab(props: {
   const [opened, setOpened] = useState(false)
   const [targets, setTargets] = useState<Record<string, PackageKind>>({})
 
+  const form = !props.creating ? null : (
+    <CreateForm
+      state={props.state}
+      topics={topics}
+      busy={props.busy}
+      run={props.run}
+      onCreated={(name) => { setAway(true); props.onSelect(name); setQuery(''); setFilter('all'); setChoice(NO_CHOICE) }}
+      onCancel={() => props.onCreating(false)}
+    />
+  )
+  const createButton = (
+    <button type="button" className="aho-btn primary" disabled={props.busy !== null} onClick={() => props.onCreating(true)}><PlusIcon size={13} />新建题目</button>
+  )
   const toggle = props.ticks.toggle
   const tick = useCallback((key: string, order?: readonly string[]): void => { setAway(false); toggle(key, order) }, [toggle])
 
   if (problem === undefined) {
+    if (form !== null) return <div className="aho-page">{form}</div>
     return (
       <div className="aho-page">
         <div className="aho-placeholder">
-          <h2>还没有发现题目包</h2>
-          <p>
-            在工作台根目录下创建题目目录（含 <code className="aho-code">spec.json</code>）后点击刷新。
-          </p>
-          <p>也可以导入 Hydro、HOJ 或 Polygon 的题目包。</p>
-          <ImportButton busy={props.busy} onImport={props.onImport} />
+          <h2>还没有题目</h2>
+          <p>新建一道题，或导入 Hydro、HOJ、Polygon 的题目包。</p>
+          <div className="aho-row">
+            {createButton}
+            <ImportButton busy={props.busy} onImport={props.onImport} />
+          </div>
           <p className="aho-hint">当前根目录：<code className="aho-code">{props.state.root}</code></p>
         </div>
       </div>
@@ -194,12 +213,12 @@ export function ProblemsTab(props: {
     <SplitView
       label="题目列表"
       items={shown.map((entry) => problemRow(entry, levels, changedFiles(props.git, entry.problem.name), profiles))}
-      selected={problem.name}
+      selected={form === null ? problem.name : undefined}
       onSelect={(name) => { setAway(true); props.onSelect(name) }}
       ticks={{ ...ticks, toggle: tick }}
       startOpen={props.startOpen}
-      forceOpen={page !== null && opened}
-      onBack={() => setOpened(false)}
+      forceOpen={form !== null || page !== null && opened}
+      onBack={() => { props.onCreating(false); setOpened(false) }}
       top={(
         <div className="aho-list-top">
           <div className="aho-search-row">
@@ -230,7 +249,10 @@ export function ProblemsTab(props: {
             ))}
             <Highlight />
           </div>
-          <ImportButton busy={props.busy} onImport={props.onImport} />
+          <div className="aho-new-row">
+            {createButton}
+            <ImportButton busy={props.busy} onImport={props.onImport} />
+          </div>
           <div className="aho-list-count">
             <span aria-live="polite">{shown.length === problems.length ? `共 ${problems.length} 道` : `符合 ${shown.length} 道`}{picked.length === 0 ? '' : `，已选 ${picked.length} 道`}</span>
             <button type="button" className="aho-link" disabled={shown.length === 0} onClick={() => { setAway(false); tickShown() }}>{allShown ? '取消全选' : '全选'}</button>
@@ -239,7 +261,7 @@ export function ProblemsTab(props: {
       )}
       empty={<p className="aho-list-empty">没有符合条件的题目</p>}
     >
-      {page ?? <ProblemDetail
+      {form ?? page ?? <ProblemDetail
         key={problem.name}
         state={props.state}
         git={props.git}
@@ -254,7 +276,7 @@ export function ProblemsTab(props: {
         output={props.output}
       />}
     </SplitView>
-    {page !== null && opened || job !== null && !paged || picked.length === 0 && job === null ? null : !paged ? <BatchBar {...batch} /> : (
+    {form !== null || page !== null && opened || job !== null && !paged || picked.length === 0 && job === null ? null : !paged ? <BatchBar {...batch} /> : (
       <div className={page === null ? 'aho-dock' : 'aho-dock is-narrow-only'} role="region" aria-label="批量操作">
         <div className="aho-dock-bar">
           <strong>{job !== null ? job.title : `已选 ${picked.length} 道题`}</strong>
@@ -298,7 +320,7 @@ function viewNote(view: ProblemView, problem: ProblemEntry, profiles: readonly O
 /** Heading and explanation of the next step. */
 function stepText(step: Step, problem: ProblemEntry, profiles: readonly OjProfile[]): readonly [string, string] {
   const missing = missingFiles(problem).filter((label) => label !== '题解')
-  if (step === 'write') return [`下一步：补齐${missing.join('、')}`, '可以把提示词交给 agent，也可以自己编写。补齐后检查一次。']
+  if (step === 'write') return [`下一步：补齐${missing.join('、')}`, '可以交给 agent，也可以自己编写。补齐后检查一次。']
   if (step === 'verify') {
     if (problem.verified === 'failed') return ['下一步：处理没有通过的解法', '不符合预期的解法与原因列在「验题」中，修正后重新验题。']
     if (problem.verified === 'pending') return ['下一步：复测', '上次验题时机器正忙，有的测试点不能确定是否超时。空闲后重新验题，只会重跑这些测试点。']
@@ -372,7 +394,7 @@ function ProblemDetail(props: {
             <h3>{heading}</h3>
             <p>{explanation}{step !== 'write' && missingFiles(problem).includes('题解') ? '题解还没有写，不影响这一步。' : ''}</p>
           </div>
-          {step === 'write' || problem.verified === 'failed' && step === 'verify' ? <CopyPrompt text={agentPrompt(problem)} primary /> : null}
+          {step === 'write' || problem.verified === 'failed' && step === 'verify' ? <SendPrompt label={`继续制作 ${problem.name}`} about={problem.name} text={agentPrompt(problem)} primary /> : null}
           {step === 'verify' ? (
             <button type="button" className={problem.verified === 'failed' ? 'aho-btn' : 'aho-btn primary'} disabled={disabled} onClick={verify}>
               <PlayIcon size={13} />{verifying ? '正在验题' : problem.verified === 'none' ? '开始验题' : '重新验题'}
@@ -384,6 +406,7 @@ function ProblemDetail(props: {
             </button>
           ) : null}
         </section>
+        <ProblemInbox name={problem.name} />
 
         <StepBar problem={problem} profiles={profiles} git={props.git} view={view} stale={stale} onView={props.onView} />
 

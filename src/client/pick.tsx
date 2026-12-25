@@ -3,13 +3,14 @@
  *
  * @module @muyangplus/algohone/client/pick
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import type { DifficultyLevel, PickGroup, ProblemEntry } from '../api/contract.js'
+import type { DifficultyLevel, PickGroup, PresetDetail, ProblemEntry } from '../api/contract.js'
 import { MAX_DIFFICULTY, shortageText } from '../api/pick.js'
 import { PlusIcon, RefreshIcon, TrashIcon } from './icons.js'
 import type { RunAction } from './shared.js'
+import { TopicPicker } from './topic-picker.js'
 
 /** One group as typed. */
 interface GroupDraft {
@@ -17,7 +18,7 @@ interface GroupDraft {
   readonly count: string
   readonly min: string
   readonly max: string
-  readonly tags: string
+  readonly tags: readonly string[]
 }
 
 /** Difficulty, knowledge points and earlier contests of a problem, for lists. */
@@ -38,8 +39,7 @@ function parseDraft(draft: GroupDraft): PickGroup | string {
   const [min, max] = [draft.min, draft.max].map((text) => (text.trim() === '' ? undefined : Number(text.trim())))
   if ([min, max].some((value) => value !== undefined && !(value >= 0 && value <= MAX_DIFFICULTY))) return `难度需为 0–${MAX_DIFFICULTY} 之间的数`
   if (min !== undefined && max !== undefined && min > max) return '最低难度不能高于最高难度'
-  const tags = draft.tags.split(/[,，、]/).map((tag) => tag.trim()).filter((tag) => tag !== '')
-  return { count, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }), tags }
+  return { count, ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }), tags: draft.tags }
 }
 
 /** Conditions to start from, and where they come from. */
@@ -49,7 +49,7 @@ export interface PickStart {
 }
 
 function toDraft({ count, min, max, tags = [] }: PickGroup, key: number): GroupDraft {
-  return { key, count: String(count), min: min === undefined ? '' : String(min), max: max === undefined ? '' : String(max), tags: tags.join('、') }
+  return { key, count: String(count), min: min === undefined ? '' : String(min), max: max === undefined ? '' : String(max), tags }
 }
 
 /** Groups of conditions and the button that picks; `onPick` receives the problems in contest order. */
@@ -59,17 +59,19 @@ export function PickForm(props: {
   readonly contestId: string | undefined
   /** Difficulty levels of the preset, offered as shortcuts for a range. */
   readonly levels: readonly DifficultyLevel[]
+  /** Knowledge points to choose from. */
+  readonly topics: PresetDetail | null
   readonly disabled: boolean
   readonly run: RunAction
   readonly onPick: (problems: readonly string[]) => void
   readonly start?: PickStart | undefined
 }): ReactElement {
-  const [groups, setGroups] = useState<readonly GroupDraft[]>(props.start?.groups.map(toDraft) ?? [{ key: 0, count: '4', min: '', max: '', tags: '' }])
+  const [groups, setGroups] = useState<readonly GroupDraft[]>(props.start?.groups.map(toDraft) ?? [{ key: 0, count: '4', min: '', max: '', tags: [] }])
   const [repeat, setRepeat] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [shortages, setShortages] = useState<readonly string[]>([])
   const [picked, setPicked] = useState(false)
-  const known = [...new Set(props.problems.flatMap((problem) => problem.badges.tags ?? []))].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  const known = useMemo(() => [...new Set(props.problems.flatMap((problem) => problem.badges.tags))].sort((a, b) => a.localeCompare(b, 'zh-CN')), [props.problems])
 
   const change = (key: number, value: Partial<GroupDraft>): void => {
     setGroups(groups.map((group) => (group.key === key ? { ...group, ...value } : group)))
@@ -133,10 +135,7 @@ export function PickForm(props: {
               <span>最高难度</span>
               <input className="aho-input" inputMode="decimal" value={group.max} placeholder="不限" onChange={(event) => change(group.key, { max: event.target.value })} />
             </label>
-            <label className="aho-field is-tags">
-              <span>知识点</span>
-              <input className="aho-input" value={group.tags} placeholder={known.length === 0 ? '不限' : `不限，例如 ${known.slice(0, 2).join('、')}`} onChange={(event) => change(group.key, { tags: event.target.value })} />
-            </label>
+            <TopicPicker className="is-tags" label="知识点" preset={props.topics} all unlisted={known} value={group.tags} placeholder="不限" onChange={(tags) => change(group.key, { tags })} />
             {groups.length === 1 ? null : (
               <button
                 type="button"
@@ -156,7 +155,7 @@ export function PickForm(props: {
           type="button"
           className="aho-btn"
           disabled={groups.length >= 20}
-          onClick={() => { setGroups([...groups, { key: Math.max(...groups.map((group) => group.key)) + 1, count: '1', min: '', max: '', tags: '' }]); setPicked(false) }}
+          onClick={() => { setGroups([...groups, { key: Math.max(...groups.map((group) => group.key)) + 1, count: '1', min: '', max: '', tags: [] }]); setPicked(false) }}
         >
           <PlusIcon size={13} />添加一组条件
         </button>
@@ -168,7 +167,7 @@ export function PickForm(props: {
           <RefreshIcon size={13} />{picked ? '换一批' : '选题'}
         </button>
       </div>
-      <span className="aho-hint">难度为 0–10，多个知识点用逗号分开，满足一个即可，写别名也能选到。只选题面、标程与数据齐全的题，选中的题会替换下面的选择。</span>
+      <span className="aho-hint">难度为 0–10，选了多个知识点时满足一个即可。只选题面、标程与数据齐全的题，选中的题会替换下面的选择。</span>
       {error === null ? null : <div className="aho-form-error">{error}</div>}
       {shortages.map((text) => <p className="aho-hint aho-warn" key={text}>{text}</p>)}
     </div>

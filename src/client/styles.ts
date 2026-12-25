@@ -1537,6 +1537,112 @@ export const STYLES = `
   font-size: 12.5px;
   color: var(--aho-text-2);
 }
+.aho-field > label {
+  font-size: 12.5px;
+  color: var(--aho-text-2);
+}
+.aho-new-row {
+  display: flex;
+  gap: 6px;
+}
+.aho-new-row > .aho-btn {
+  flex: 1 1 0;
+}
+.aho-topic-picker {
+  position: relative;
+}
+.aho-topic-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  height: auto;
+  min-height: 32px;
+  padding-block: 4px;
+  box-sizing: border-box;
+  cursor: text;
+}
+.aho-topic-box:focus-within {
+  border-color: var(--aho-blue);
+  outline: 3px solid color-mix(in srgb, var(--aho-blue) 30%, transparent);
+}
+[data-aho-view] .aho-topic-box > input {
+  flex: 1 1 90px;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.aho-topic-box > .aho-tag {
+  max-width: 100%;
+  line-height: 20px;
+  cursor: pointer;
+}
+.aho-topic-box > .aho-tag > span {
+  margin-left: 5px;
+  opacity: 0.7;
+}
+.aho-topic-box > .aho-tag:hover {
+  border-color: var(--aho-tint);
+}
+.aho-topic-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 200px;
+  max-height: 260px;
+  padding: 6px;
+  border: 1px solid var(--aho-border-strong);
+  border-radius: 10px;
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  overflow: auto;
+}
+/* The window scrolls, so a floating list would be cut off at its edge. */
+.aho-dock-window .aho-topic-list {
+  position: static;
+  max-height: 180px;
+  margin-top: 4px;
+  box-shadow: none;
+}
+.aho-dock-window .aho-fields:has(.aho-topic-picker) {
+  align-items: flex-start;
+}
+.aho-topic-list > .aho-hint {
+  margin: 6px;
+}
+.aho-topic-list h5 {
+  margin: 8px 6px 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--aho-text-2);
+}
+.aho-topic-list [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.aho-topic-list [role='option']:hover {
+  background: color-mix(in srgb, var(--aho-text) 6%, transparent);
+}
+.aho-topic-list [role='option'].is-active {
+  background: color-mix(in srgb, var(--aho-brand) 14%, transparent);
+}
+.aho-topic-list small {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--aho-text-2);
+}
 .aho-check {
   display: inline-flex;
   align-items: center;
@@ -1573,6 +1679,74 @@ export const STYLES = `
 }
 .aho-pick:hover {
   background: var(--aho-hover);
+}
+
+/* --- instructions for an agent --------------------------------------------- */
+.aho-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid var(--aho-border);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-overlay, var(--aho-base));
+  color: var(--aho-text);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
+}
+.aho-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aho-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+.aho-dialog h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.aho-dialog p {
+  overflow-wrap: anywhere;
+}
+.aho-instruction {
+  min-height: 60px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--aho-border);
+  border-radius: 9px;
+  background: var(--aho-subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aho-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:is(ul.aho-inbox, .aho-inbox > ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aho-inbox-item strong {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.aho-inbox-actions {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+.aho-send {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aho-inbox-summary {
+  padding-left: 16px;
+  color: var(--aho-text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 /* --- banners / placeholders ------------------------------------------------ */

@@ -26,6 +26,8 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone pick <criterion>… [--repeat] [--save <contest-title>] [--root <directory>] [--json]` | [Pick problems by criteria](contests.md#pick-problems-by-criteria), and optionally save them as a contest plan |
 | `algohone similar <problem> [--json]` | Check whether the text for duplicate search is safe to share, and list the websites. Works offline, see [Duplicate search](checking.md#duplicate-search) |
 | `algohone review <problem> [--json]` | Show the latest review result, see [Problem review](checking.md#problem-review) |
+| `algohone inbox wait [--agent <name>] [--timeout <seconds>] [--json]` | Wait for an [instruction from the panel](panel.md#send-instructions-to-an-agent), print it, and exit. Waits up to 110 minutes by default |
+| `algohone inbox done <id> [--summary <result>] [--failed]` | Report the result of an instruction |
 | `algohone doctor [--json]` | Check the environment: Python, g++, static builds, testlib, other solution languages, and XeLaTeX, with suggested fixes |
 | `algohone preset [use\|copy\|rename\|delete <preset> [<name>]] [--json]` | View, switch, copy, rename, or delete [template presets](presets.md#template-presets) |
 | `algohone template [<template> [<file>\|none]] [--json]` | View, set, or restore a template of the preset in use: `code`, `editorial`, `statement`, `requirements`, `misleading`, `contest` |
@@ -81,10 +83,12 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `algohone_contest_save` | Create or overwrite a contest plan |
 | `algohone_contest_build` | Build the deliverables of a contest |
 | `algohone_contest_solutions` | Merge the editorials of a contest into one document |
+| `algohone_inbox` | Receive an [instruction from the panel](panel.md#send-instructions-to-an-agent), waiting if there is none |
+| `algohone_inbox_done` | Report the result of an instruction, shown in the panel |
 | `algohone_oj_test` | Test whether a judge's address can be reached, without sending credentials |
 
 - `algohone_status`, `algohone_check`, `algohone_judge`, and `algohone_build` can show an [interactive card](panel.md#cards-in-the-conversation) in the conversation. Clients without card support only get text.
-- DeepSeek Harness only has `algohone_status`. Use the panel or scripts for everything else.
+- DeepSeek Harness only has `algohone_status` and `algohone_inbox_done`. Use the panel or scripts for everything else.
 - There is no tool for publishing or updating online problems. Confirm these in the panel, or explicitly ask the agent to run a script.
 - The root is taken from `--root` or `AHO_ROOT`, then the project directory declared by the agent, then the current directory.
 
@@ -115,6 +119,7 @@ Source, mirror, and proxy addresses cannot contain an account or password. Put r
 | `~/.algohone/analysis/` | Latest post-contest analysis of each contest plan, without contestant information |
 | `~/.algohone/scores/` | Individual scores and the name table for [multi-contest analysis](contests.md#multi-contest-analysis). Exists only after you turn it on, readable only by the current user |
 | `~/.algohone/backups/` | Online content backed up before updating published problems, never cleaned automatically |
+| `~/.algohone/inbox/`, `inbox.json` | [Instructions sent to agents](panel.md#send-instructions-to-an-agent) from the panel and their results, readable only by the current user and removed seven days after they are done, and whether to ask before sending |
 | `~/.algohone/update.json` | Update settings |
 | `~/.algohone/cache/` | Compiled checkers, interactors, validators, and acceleration core, and the latest update check. Can be deleted at any time |
 | `~/.algohone/templates/`, `presets/`, `presets.json` | [Template presets](presets.md#template-presets): "My preset", other presets you created, and which one is in use |

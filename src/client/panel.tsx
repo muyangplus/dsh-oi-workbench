@@ -29,6 +29,7 @@ import { OverviewTab } from './overview.js'
 import { PresetsTab } from './presets.js'
 import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
+import { SendProvider } from './send.js'
 import { toMessage } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
 import { STYLES } from './styles.js'
@@ -145,6 +146,7 @@ function Workbench(): ReactElement {
   const [problemName, setProblemName] = useState<string | null>(null)
   // `null` opens the tools of the next step.
   const [problemView, setProblemView] = useState<ProblemView | null>(null)
+  const [creating, setCreating] = useState(false)
   /** Page that asked for a new OJ connection. */
   const [connecting, setConnecting] = useState<TabKey | null>(null)
   const refreshedAt = useRef(0)
@@ -300,11 +302,13 @@ function Workbench(): ReactElement {
   const problem = problems.find((entry) => entry.name === problemName) ?? problems[0]
   const openTab = (next: TabKey): void => {
     setConnecting(null)
+    setCreating(false)
     setTab(next)
   }
   /** Kept the same between renders, so that the rows of a long list are not drawn again. */
   const selectProblem = useCallback((name: string): void => {
     setProblemView(null)
+    setCreating(false)
     setProblemName(name)
   }, [])
   const openProblem = (name: string, view: ProblemView | null = null): void => {
@@ -348,6 +352,8 @@ function Workbench(): ReactElement {
         view={problemView}
         onView={setProblemView}
         startOpen={problemName !== null}
+        creating={creating}
+        onCreating={setCreating}
         onSelect={selectProblem}
         ticks={ticks}
         job={batch.job}
@@ -380,6 +386,7 @@ function Workbench(): ReactElement {
         run={run}
         onNavigate={openTab}
         onOpenProblem={openStep}
+        onCreate={() => { openTab('problems'); setCreating(true) }}
       />
     )
   }
@@ -387,51 +394,53 @@ function Workbench(): ReactElement {
   return (
     <section className="aho" data-aho-view="">
       <style>{STYLES}</style>
-      <div className="aho-shell">
-        <header className="aho-head">
-          <h1 className="aho-title">算砚 AlgoHone</h1>
-          <nav className="aho-tabs" aria-label="算砚导航">
-            {TABS.map((entry) => {
-              const badge = state === null ? undefined : tabBadge(entry.key, counts)
-              const Icon = entry.icon
-              return (
-                <button
-                  key={entry.key}
-                  type="button"
-                  className={entry.key === tab ? 'aho-tab is-active' : 'aho-tab'}
-                  title={entry.label}
-                  onClick={() => openTab(entry.key)}
-                  aria-current={entry.key === tab ? 'page' : undefined}
-                >
-                  <Icon size={16} /><span className="aho-tab-label">{entry.label}</span>
-                  {badge === undefined ? null : <span className="aho-tab-count">{badge}</span>}
-                  {entry.key === 'update' && state?.update?.available ? <span className="aho-tab-new">新</span> : null}
-                </button>
-              )
-            })}
-            <Highlight />
-          </nav>
-          <button type="button" className={loading ? 'aho-btn ghost aho-refresh is-loading' : 'aho-btn ghost aho-refresh'} title="刷新" aria-label="刷新" onClick={() => void refresh()} disabled={loading}>
-            <RefreshIcon size={16} /><span className="aho-tab-label">刷新</span>
-          </button>
-        </header>
-        <div className="aho-main">
-          {busy === null ? null : <span className="aho-activity" aria-hidden="true" />}
-          <div className="aho-body">
-            {loadError !== null ? (
-              <div className="aho-banner is-error is-top" role="alert">
-                <span>刷新失败：{loadError}</span>
-                <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
-              </div>
-            ) : null}
-            {body}
+      <SendProvider state={state} onFinished={refresh}>
+        <div className="aho-shell">
+          <header className="aho-head">
+            <h1 className="aho-title">算砚 AlgoHone</h1>
+            <nav className="aho-tabs" aria-label="算砚导航">
+              {TABS.map((entry) => {
+                const badge = state === null ? undefined : tabBadge(entry.key, counts)
+                const Icon = entry.icon
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    className={entry.key === tab ? 'aho-tab is-active' : 'aho-tab'}
+                    title={entry.label}
+                    onClick={() => openTab(entry.key)}
+                    aria-current={entry.key === tab ? 'page' : undefined}
+                  >
+                    <Icon size={16} /><span className="aho-tab-label">{entry.label}</span>
+                    {badge === undefined ? null : <span className="aho-tab-count">{badge}</span>}
+                    {entry.key === 'update' && state?.update?.available ? <span className="aho-tab-new">新</span> : null}
+                  </button>
+                )
+              })}
+              <Highlight />
+            </nav>
+            <button type="button" className={loading ? 'aho-btn ghost aho-refresh is-loading' : 'aho-btn ghost aho-refresh'} title="刷新" aria-label="刷新" onClick={() => void refresh()} disabled={loading}>
+              <RefreshIcon size={16} /><span className="aho-tab-label">刷新</span>
+            </button>
+          </header>
+          <div className="aho-main">
+            {busy === null ? null : <span className="aho-activity" aria-hidden="true" />}
+            <div className="aho-body">
+              {loadError !== null ? (
+                <div className="aho-banner is-error is-top" role="alert">
+                  <span>刷新失败：{loadError}</span>
+                  <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
+                </div>
+              ) : null}
+              {body}
+            </div>
+            {inlineLog ? null : logPanel}
+            {state === null || batch.job === null || tab === 'problems' && state.batchView === 'page' ? null : (
+              <BatchJobBar job={batch.job} state={state} disabled={busy !== null} run={run} onDismiss={batch.dismiss} onOpenProblem={openProblem} />
+            )}
           </div>
-          {inlineLog ? null : logPanel}
-          {state === null || batch.job === null || tab === 'problems' && state.batchView === 'page' ? null : (
-            <BatchJobBar job={batch.job} state={state} disabled={busy !== null} run={run} onDismiss={batch.dismiss} onOpenProblem={openProblem} />
-          )}
         </div>
-      </div>
+      </SendProvider>
     </section>
   )
 }

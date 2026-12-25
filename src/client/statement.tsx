@@ -11,7 +11,7 @@ import type { ProblemEntry, ProblemStatement, WorkbenchState } from '../api/cont
 import { fetchStatement, KATEX_STYLESHEET } from './api.js'
 import type { ApiResult } from './api.js'
 import { explanationPrompt } from './flow.js'
-import { CopyPrompt } from './review.js'
+import { SendPrompt } from './send.js'
 import type { RunAction } from './shared.js'
 
 /** Reads the statement again whenever the panel state is refreshed. */
@@ -78,7 +78,7 @@ function PartPicker(props: { readonly problem: ProblemEntry; readonly statement:
       {misleading !== before || (misleading && trap?.status === 'unset') ? (
         <div className="aho-row">
           <span className="aho-hint">开关不会改写已有的样例解释，需要让 agent 重写。</span>
-          <CopyPrompt text={explanationPrompt(problem, misleading)} />
+          <SendPrompt label={`重写 ${problem.name} 的样例解释`} about={problem.name} text={explanationPrompt(problem, misleading)} />
         </div>
       ) : null}
       <p className="aho-hint">取消勾选的部分不进预览、整卷 PDF 与题目包，problem.md 保留原文，可以随时恢复。{absent.length === 0 ? '' : `题面中没有写：${absent.join('、')}。`}</p>

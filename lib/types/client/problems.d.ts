@@ -16,6 +16,9 @@ export declare function ProblemsTab(props: {
     readonly view: ProblemView | null;
     readonly onView: (view: ProblemView) => void;
     readonly startOpen: boolean;
+    /** The form for a new problem is open. */
+    readonly creating: boolean;
+    readonly onCreating: (creating: boolean) => void;
     readonly onSelect: (name: string) => void;
     readonly ticks: Ticks;
     /** The running or last operation on several problems. */

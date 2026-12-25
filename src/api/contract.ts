@@ -943,6 +943,35 @@ export interface WorkbenchState {
   readonly update: UpdateState
   readonly retest: RetestSettings
   readonly batchView: BatchView
+  readonly inbox: InboxState
+}
+
+/** One instruction sent from the panel to an agent. */
+export interface InboxItem {
+  readonly id: string
+  /** What it is about, in a few words. */
+  readonly label: string
+  readonly text: string
+  /** {@link ProblemEntry.name} of the problem it belongs to. */
+  readonly about?: string
+  /** The agent that took it, or the only one that may. */
+  readonly agent?: string
+  /** `waiting`: no agent took it yet. An agent that stops without reporting leaves it at `running`. */
+  readonly status: 'waiting' | 'running' | 'done' | 'failed'
+  /** ISO timestamp. */
+  readonly sentAt: string
+  readonly finishedAt?: string
+  /** Result in the words of the agent. */
+  readonly summary?: string
+}
+
+/** Instructions of this workbench and the agents that wait for one. */
+export interface InboxState {
+  /** Show an instruction in full and ask before sending it. */
+  readonly confirm: boolean
+  readonly listeners: readonly string[]
+  /** Newest first. */
+  readonly items: readonly InboxItem[]
 }
 
 /** One changed file; `path` is relative to the problem directory in {@link GitProblem}. */
@@ -1028,8 +1057,24 @@ export interface CommandResult {
   readonly argv: readonly string[]
 }
 
+/** Kinds of problems the panel can create. */
+export const PROBLEM_TYPES = { traditional: '传统题', spj: '特殊评测', interactive: '交互题' } as const
+export type ProblemType = keyof typeof PROBLEM_TYPES
+
 /** One action the panel may ask the host to perform. */
 export type WorkbenchAction =
+  /** Create the directory and the first files of a problem from the preset in use. */
+  | {
+    readonly kind: 'problem-create'
+    /** New directory, relative to the root. */
+    readonly dir: string
+    readonly title: string
+    readonly type: ProblemType
+    readonly difficulty?: number
+    readonly tags: readonly string[]
+    readonly timeMs: number
+    readonly memoryMb: number
+  }
   | { readonly kind: 'check'; readonly dir: string }
   | { readonly kind: 'build'; readonly dir: string; readonly target: BuildTarget }
   | { readonly kind: 'judge'; readonly dir: string; /** Omitted: the reference solution. */ readonly source?: string; /** Omitted: the limit in `spec.json`. */ readonly timeLimitMs?: number }
@@ -1271,6 +1316,21 @@ export type WorkbenchAction =
     /** The visibility the user confirmed; without it nothing is pushed and the plan is returned. */
     readonly accept?: GitVisibility
   }
+  /** Send an instruction to an agent that is already open. */
+  | {
+    readonly kind: 'inbox-send'
+    readonly label: string
+    readonly text: string
+    /** {@link ProblemEntry.name}. */
+    readonly about?: string
+    /** Only this agent may take it; omitted: the first one that asks. */
+    readonly to?: string
+    /** The panel puts it into a conversation of this host itself. */
+    readonly direct?: boolean
+  }
+  /** Withdraw an instruction nobody took yet, or drop the record of another one. */
+  | { readonly kind: 'inbox-remove'; readonly id: string }
+  | { readonly kind: 'inbox-confirm'; readonly confirm: boolean }
   | { readonly kind: 'update-check' }
   | { readonly kind: 'update-install' }
   | { readonly kind: 'update-settings'; readonly settings: Partial<UpdateSettings> }
@@ -1298,7 +1358,7 @@ export interface ActionOutcome {
   readonly contests?: readonly SyncojContest[]
   /** Answer of a `syncoj-publish` dry run. */
   readonly preview?: SyncojPreview
-  /** The preset or topic an action created, changed or selected. */
+  /** The preset or topic an action created, changed or selected; the name of the problem that `problem-create` made. */
   readonly id?: string
   /** Answer of `similar`. */
   readonly similar?: SimilarReport
@@ -1310,6 +1370,10 @@ export interface ActionOutcome {
   readonly scores?: ScoreBook
   /** Answer of `git-push` without `accept`. */
   readonly push?: GitPushPlan
+  /** Answer of the `inbox-` actions. */
+  readonly inbox?: InboxState
+  /** Answer of `inbox-send` with `direct`: the text for the conversation. */
+  readonly delivery?: string
 }
 
 /** Envelope of every JSON response; `ok: false` carries a readable `error`. */

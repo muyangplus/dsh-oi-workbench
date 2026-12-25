@@ -22,6 +22,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 
+import { provideSessions } from './conversations.js'
+import type { SessionsService } from './conversations.js'
 import { WorkbenchIcon } from './icons.js'
 import { WORKBENCH_PANEL_ID, WorkbenchPanel } from './panel.js'
 
@@ -108,6 +110,11 @@ function registerWorkbenchPanel(ctx: ClientContext): () => void {
 export function apply(ctx: ClientContext): void {
   try {
     ctx.effect(() => registerWorkbenchPanel(ctx), 'algohone: sidebar row + main panel')
+    // Not among the required services: without it the panel works, only sending into a conversation is missing.
+    ctx.inject(['sessions'], (scope) => {
+      const { sessions } = scope as unknown as { readonly sessions: SessionsService }
+      scope.effect(() => provideSessions(sessions), 'algohone: conversations')
+    })
   } catch (error) {
     // A plugin apply MUST NOT throw: the shell treats it as a boot failure.
     console.error('[algohone] 客户端面板注册失败，已跳过', error)

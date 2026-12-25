@@ -14,7 +14,7 @@
 | 标签页 | 展示 | 动作 |
 |---|---|---|
 | 总览 | 整体进度、各阶段完成情况、接下来要处理的题目、比赛、OJ 凭据与 agent 接入状态、工作台根目录与版本；`algohone` 技能未注册时给出提示 | 打开题目、构建整场 |
-| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的文件、下一步、各阶段状态与命令输出 | 查看文件与预览题面、检查、复制给 agent 的提示词、构建（Hydro、HOJ 与其他七种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
+| 题目 | 左侧列出 root 下所有含 `spec.json` 的题目目录与进度，右侧是所选题目的文件、下一步、各阶段状态与命令输出 | 查看文件与预览题面、检查、把指令发送给 agent 或复制提示词、构建（Hydro、HOJ 与其他七种 OJ）、本地评测、一键验题、数据校验、自动对拍、原题查重、打开目录、发布（先预演再确认） |
 | OJ | Hydro/HOJ 连接档案列表、默认档案与凭据状态 | 新增/编辑/删除、设为默认、连接测试、登录（账号密码，或粘贴登录信息）、登录检查 |
 | 比赛 | 已保存的比赛计划（标题 + 题目列表） | 新增/编辑/删除、选择模板预设与封面文字、按条件选题、一键构建、一次发布还没有发布的题目、导出合并的题解、在 OJ 上创建比赛、赛后分析、多场分析 |
 | 模板 | 全部模板预设、每一项是否修改过、知识点与难度 | 使用、复制、重命名、删除预设，修改或恢复每一项；添加、改名、合并、停用知识点，调整难度等级 |
@@ -39,6 +39,7 @@
 
 - 每题另有 `stages`：按出题顺序列出题面、标程、数据、样例、题解、打包是否完成。数据要求输入输出成对且不少于声明的测试点数；
   打包要求目录旁的题目包不早于题面、配置与数据。`algohone_status` 的进度条由它生成。
+- 面板新建题目时，把生成的模板的哈希记在 `.aho/scaffold.json`。内容与它相同的文件视为没有写，`hasProblemMd`、`hasSolution` 与 `hasStd` 为假。
 - `verified`：最近一次验题的结论，`none`（没有记录）、`ok`、`failed` 或 `stale`（之后有改动），规则与 `check_state.py` 相同。
 - `publications`：发布到过哪些 OJ 连接，每项含 `profileId`、`base`、`pid`、`at` 与 `stale`（之后本地有改动，或上次核对时不同）。
   记录在题目目录的 `.aho/published.json`，由面板的发布、更新与核对写入。连接已删除或换了地址的记录会忽略。
@@ -105,12 +106,18 @@
 数据保存在系统数据目录的 `scores/` 中，目录权限为 0700，文件为 0600，另有内容为 `*` 的 `.gitignore`。
 其中有姓名与用户名，因此只供面板使用，不提供对应的 MCP 工具，运行日志与提示信息也不写出姓名与用户名。
 
+### GET /algohone/api/inbox
+
+返回发送给 agent 的指令：`confirm`（发送前是否确认）、`listeners`（正在等待的 agent）、`items`（最近的在前，状态为 `waiting`、`running`、`done` 或 `failed`）。
+数据在系统数据目录的 `inbox/` 中，面板、MCP 服务与 `algohone inbox` 命令通过它交接。状态快照中的 `inbox` 内容相同。
+
 ### 3.7 POST /algohone/api/action
 
 请求体是一个动作对象，用 `kind` 判别：
 
 | kind | 参数 | 行为 | 等价命令 |
 |---|---|---|---|
+| `problem-create` | `dir`、`title`、`type`：`traditional`、`spj` 或 `interactive`、`difficulty`（可省略）、`tags`、`timeMs`、`memoryMb` | 按正在使用的预设新建题目目录、`spec.json`、题面与题解模板、标程骨架，题目名在 `id`。目录已存在、在另一道题之内或超过四层时拒绝 | 无 |
 | `check` | `dir` | 检查完整性、题面与配置及数据的一致性、检查结果是否过期，以及根目录中有没有英文名相同的题目 | `python tools/check_problem.py <dir> --root <根目录>` |
 | `build` | `dir`、`target`：`both`（Hydro 与 HOJ）或单个 OJ | 打题目包 | `python generator/build_package.py` / `build_hoj_package.py` / `build_oj_package.py --target <OJ>` |
 | `judge` | `dir`、`source`、`timeLimitMs`（省略时用 `spec.json` 的 `time`） | 本地逐点评测 | `python generator/local_judge.py <dir> --source <source> --time <ms>` |
@@ -123,6 +130,8 @@
 | `doctor` | 无 | 实际运行出题需要的程序，列出不能用的项与修复方法 | `python tools/doctor.py` |
 | `statement-save` | `dir`、`hide`、`misleading` | 选择题面显示哪些部分、样例解释是否误导向，写进 `spec.json` 的 `statement`，不改 `problem.md` | 无 |
 | `preset-use`、`preset-delete` | `id` | 切换正在使用的预设；删除自建的预设，用过它的比赛改为跟随正在使用的预设 | `algohone preset use/delete <预设>` |
+| `inbox-send` | `label`、`text`，可选 `about`、`to`、`direct` | 把指令放进队列等 agent 取走；`direct` 表示面板自己送进宿主的对话 | 无 |
+| `inbox-remove`、`inbox-confirm` | `id`；`confirm` | 撤回指令或移除记录；发送前是否确认 | 无 |
 | `preset-copy`、`preset-rename` | `id`、`name` | 复制或改名。内置预设只能复制 | `algohone preset copy/rename <预设> <名称>` |
 | `preset-save` | `id`、`item`、`value` | 修改一项，`value` 为 `null` 或空白时恢复默认。`item` 是 `rules`、`parts`、`cover`、`levels` 或文字模板 `code`、`editorial`、`statement`、`requirements`、`misleading`、`contest`。`rules` 中没有给出的字段保持不变。代码模板按预设的 C++ 标准检查能否编译，不通过也会保存。各项的用法见 `specs/user-content.md` §5 | `algohone template <模板> <文件 或 none>` |
 | `topic-save` | `preset`、`topic`（省略时新增）、`name`、`aliases`、`difficulty`、`included`、`retag` | 修改知识点。名称与别名对所有预设生效，难度与是否收录只对 `preset` 生效；改名后旧名成为别名。`retag` 是要一起改标签的题目目录 | 无 |
@@ -265,6 +274,7 @@
 - [ ] 侧边栏出现「算砚」，九个标签页可切换。
 - [ ] 总览显示 root、插件版本、题目数与整体进度；skill 未注册时有提示。
 - [ ] 至少一道题出现在题目页，检查与构建返回可读日志。
+- [ ] 新建题目后列表中出现这道题，进度全部未完成；修改题面后「题面」变为完成。
 - [ ] 本地评测按指定时限跑通 std，输出逐点结果。
 - [ ] 一键验题显示每份解法的逐点结果与换算用时，不符合预期的解法标出原因，得分过高的解法单独列出。
 - [ ] 保存 Hydro/HOJ 档案后刷新可见；连接测试对不可达实例给出可读原因（HTTP 状态码或网络错误）。

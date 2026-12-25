@@ -22,7 +22,7 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Tab | Purpose |
 |---|---|
 | Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
-| Problems (题目) | Search by name and topic, [filter](#filter-problems) by difficulty and topic, [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
+| Problems (题目) | Search by name and topic, [filter](#filter-problems) by difficulty and topic, [create](#create-a-problem) or [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
 | OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, log in, and test the connection |
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
 | Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics, their groups, and difficulty |
@@ -45,6 +45,40 @@ Each row of the problem list shows the difficulty and topics of a problem. Topic
 - A problem must match both the difficulty and the topics. If you choose several levels, one is enough, and the same goes for topics.
 - Difficulty and topics come from the problem's `spec.json`. Levels and colors are set in [Topics and difficulty](presets.md#topics-and-difficulty).
 
+## Create a problem
+
+In the Problems (题目) tab, click New problem (新建题目), fill in the form, and click New problem (新建题目) in the form. This step does not use AI.
+
+- The directory is relative to the workspace root and ends with the English name, for example `graph/last-metro`. Missing parent directories are created, up to four levels. An existing directory is never overwritten.
+- Search for topics by name, alias, or group, and choose with the arrow keys and Enter. Click a chosen topic to remove it. The list comes from the [template preset](presets.md) in use.
+- The panel creates `spec.json`, a statement template, an editorial template, and a skeleton of the model solution from the template preset in use. A template that has not been edited does not count as done, so the progress still shows it as missing.
+- For special judge and interactive problems, write `checker/checker.cpp` or `checker/interactor.cpp` yourself.
+- Create and send to agent (新建并发送给 agent) also [sends an instruction](#send-instructions-to-an-agent) for writing the problem, including what you wrote under Ideas (想法).
+
+## Send instructions to an agent
+
+The panel can put instructions, such as completing files or reviewing a problem, into the agent conversation you already use. Replies and permission prompts stay in that conversation, and the panel only shows the status.
+
+1. Make the agent start receiving, as shown in the table below.
+2. Click Send to agent (发送给 agent) in the panel. A window shows the full instruction and who receives it. Confirm to send.
+3. The status goes from waiting (待取走) to in progress (进行中), then done (已完成) or not done (没有完成). The last two come with the result written by the agent.
+
+| Agent | How to start receiving | While waiting |
+|---|---|---|
+| DeepSeek Harness | Nothing to set up. Choose a conversation of the workbench directory when sending | The conversation is not affected |
+| OpenCode 2 | Nothing to set up if the [built-in panel](#opencode-built-in-panel) is installed. Instructions go to the open session | The conversation is not affected |
+| Claude Code | Say "开始接收算砚的指令" (start receiving AlgoHone instructions) once in the conversation. It runs a waiting command in the background | You can keep using the conversation |
+| Codex, Copilot CLI, OpenCode 1 | Say "开始接收算砚的指令" once in the conversation | The conversation is occupied. Press Esc to stop |
+| Cursor, Gemini CLI | Same as above, waiting at most 45 seconds at a time | The conversation is occupied and every wait uses quota, so send first and then ask it to fetch once |
+
+- The agent must be opened in the workbench directory, or in a directory above or below it, and must be [connected](installation.md).
+- You can also send when no agent is receiving, and the instruction waits to be fetched. You can withdraw it until then. After that, removing it only removes the record and does not stop the agent.
+- If no instruction arrives, the agent stops waiting after about one hour, or about four hours for Claude Code. Say the sentence again when you need it.
+- Tick "以后跳过确认，直接发送" (send without asking from now on) to turn the confirmation off. Turn it on again under Instructions for agents (发给 agent 的指令) in the Overview tab.
+- If several agents are receiving, choose one in the confirmation window. With the confirmation off, DeepSeek Harness uses the most recent conversation, and otherwise the first agent to fetch the instruction gets it.
+- Instructions are kept on this computer in `~/.algohone/inbox/`, not in the problem directory, and are removed seven days after they are done.
+- If you cannot send, use Copy prompt (复制提示词) next to it and paste the text into the conversation.
+
 ## Problem details
 
 Opening a problem shows [its files](#view-problem-files) first. The five steps after that follow the order of setting a problem. Each step shows its status. Click it to show its tools. What you have entered is kept when you switch:
@@ -64,7 +98,7 @@ The buttons next to the title are always available: [check the problem](checking
 
 | Next step | When it appears | What to do |
 |---|---|---|
-| Complete the files | The statement, model solution, data, or samples are missing | Copy the prompt for the agent, or write them yourself |
+| Complete the files | The statement, model solution, data, or samples are missing | [Send it to an agent](#send-instructions-to-an-agent), or write them yourself |
 | Verify | Never verified, failed, or changed since | Start verification directly |
 | Publish | Verified but not published | Do a dry run and confirm. The package is built automatically, so you do not need to build it first |
 | Update | Changed locally after publishing | Compare with the online problem, then confirm the update |
@@ -83,7 +117,7 @@ Tick the boxes in front of the titles in the Problems (题目) list, and a bar w
 | Operation | Description |
 |---|---|
 | Check (检查) | Validate data, verify solutions, stress test, and check problems. You can choose only some of these. It is the same as [batch checking](checking.md#batch-checking) on the command line |
-| Edit difficulty and topics (改难度与知识点) | Lists each problem before and after the change, then asks you to confirm |
+| Edit difficulty and topics (改难度与知识点) | Search for topics to add or remove. Lists each problem before and after the change, then asks you to confirm |
 | Add to contest (加入比赛) | Add to an existing contest plan or create a new one |
 | Export (导出) | Generate packages for the chosen judge, or export statements for a [blind review](checking.md#blind-review) |
 | Publish (发布到 OJ) | Compares each problem first, lists those to create and to update, then asks you to confirm |

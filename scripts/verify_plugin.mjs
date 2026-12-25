@@ -258,10 +258,10 @@ await checkAsync('apply() wires routes, the skill provider, and the status tool'
   for (const expected of ['/algohone/api/state', '/algohone/api/problems', '/algohone/api/action']) {
     assert(paths.includes(expected), `route ${expected} is not registered (got ${paths.join(', ')})`)
   }
-  assert(registered.tools.length === 1, `expected one tool, got ${registered.tools.length}`)
-  assert(registered.tools[0]?.name === 'algohone_status', `unexpected tool ${registered.tools[0]?.name}`)
+  const tools = registered.tools.map((tool) => tool.name).join(', ')
+  assert(tools === 'algohone_status, algohone_inbox_done', `unexpected tools ${tools}`)
   assert(registered.providers === 1, `expected one skill provider, got ${registered.providers}`)
-  return `${paths.length} routes, 1 tool, 1 provider`
+  return `${paths.length} routes, ${registered.tools.length} tools, 1 provider`
 })
 
 // ── 4. Skill provider ──────────────────────────────────────────────────────

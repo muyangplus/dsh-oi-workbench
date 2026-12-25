@@ -327,6 +327,7 @@ DeepSeek Harness 的会话工具只有 `algohone_status`，其余操作使用脚
 | 原题查重 | `algohone_similar` | `python generator/find_similar.py <题目目录>`，只检查脱敏，不联网 |
 | 题目审查 | `algohone_review` | `python generator/review_problem.py <题目目录> [--plan --items <各项>] [--out <盲审导出目录>] [--save <报告.json>]`，可选 |
 | 环境体检 | `algohone_doctor` | `python tools/doctor.py` |
+| 接收面板的指令 | `algohone_inbox`、`algohone_inbox_done` | `npx @muyangplus/algohone inbox wait`、`inbox done <编号>`；用户说“开始接收算砚的指令”时使用 |
 | OJ 连接测试 | `algohone_oj_test` | 对档案 `base` 做 HTTP 可达性探测（只回显状态码与耗时，不发送凭据） |
 | 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`，SyncOJ 用 `syncoj-bridge/`，其余用 `oj-bridge/`） |
 | 发布 | 无 | 见第 8 节；面板必须先预演 |

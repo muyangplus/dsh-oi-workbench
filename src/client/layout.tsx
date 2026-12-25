@@ -110,6 +110,8 @@ export function SplitView(props: {
   readonly children: ReactNode
 }): ReactElement {
   const [opened, setOpened] = useState(props.startOpen === true)
+  // What was filled in stays in view after it is saved.
+  if (props.forceOpen === true && !opened) setOpened(true)
   const open = opened || props.forceOpen === true
   const detail = useRef<HTMLDivElement>(null)
   const { onSelect, selected } = props
