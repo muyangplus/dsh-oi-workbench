@@ -108,7 +108,7 @@ export function VerifySection(props: {
 
 /** Which rule decides that a solution is too slow, and a form to change it. */
 function JudgingRule(props: { readonly settings: JudgingSettings; readonly disabled: boolean; readonly onSave: (settings: Partial<JudgingSettings>) => void }): ReactElement {
-  const { limitFactor, standardMs } = props.settings
+  const { limitFactor, standardMs, standardOutdated } = props.settings
   const [open, setOpen] = useState(false)
   const [factor, setFactor] = useState('')
   const [standard, setStandard] = useState('')
@@ -125,7 +125,9 @@ function JudgingRule(props: { readonly settings: JudgingSettings; readonly disab
     <>
       <div className="aho-row" title="适用于这台电脑上的全部题目，下次验题与评测时生效">
         <span className="aho-hint">
-          {standardMs === null ? `超过时限的 ${limitFactor} 倍算超时，没有设置标准环境` : `超时按标准环境换算判断，它运行基准程序用 ${standardMs} ms`}
+          {standardMs !== null
+            ? `超时按标准环境换算判断，它运行基准程序用 ${standardMs} ms`
+            : `超过时限的 ${limitFactor} 倍算超时，${standardOutdated === true ? '基准程序已更换，请重新提交并填写标准环境的用时' : '没有设置标准环境'}`}
         </span>
         <button type="button" className="aho-btn" aria-expanded={open} disabled={props.disabled} onClick={toggle}>{open ? '取消' : '修改'}</button>
       </div>

@@ -377,7 +377,8 @@ function configure(name: string | undefined, value: string | undefined): void {
   const settings = { ...updater.settings(), ...readRetest(homeDir()), ...readJudging(homeDir()) }
   for (const [key, field] of Object.entries({ ...SETTINGS, ...RETEST_SETTINGS, ...JUDGING_SETTINGS })) {
     const current = settings[field]
-    console.log(`${key.padEnd(15)}${typeof current === 'boolean' ? (current ? 'on' : 'off') : current || 'none'}`)
+    const note = field === 'standardMs' && settings.standardOutdated === true ? '（基准程序已更换，请重新提交 benchmark.cpp 并填写）' : ''
+    console.log(`${key.padEnd(15)}${typeof current === 'boolean' ? (current ? 'on' : 'off') : current || 'none'}${note}`)
   }
 }
 
