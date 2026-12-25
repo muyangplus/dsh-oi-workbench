@@ -54,6 +54,13 @@
 
 题目列表的每一行显示英文名、中文题名、难度与知识点。中文题名取自 `spec.json` 的 `title`。放不下的知识点写成 `+2` 这样的数量，鼠标停在上面可以看到名称。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/beta-problems-dark.png">
+  <img src="images/beta-problems-light.png" alt="题目列表与题目文件，每一行有题名、难度、知识点和进度">
+</picture>
+
+题目列表与题目详情（0.8.0 测试版）。
+
 - 搜索框可以输入英文名、中文题名、知识点、别名、大类或难度等级，多个词用空格分开，要全部符合。
 - 点击「筛选」展开难度等级与知识点大类，后面的数字是题数。选中一个大类后，可以再选其中的知识点。
 - 正在看的题目不符合条件时，右侧仍显示它，并在上方提醒。点击「显示全部题目」清除全部条件。
@@ -63,6 +70,13 @@
 ## 新建题目
 
 在「题目」页点击「新建题目」，填写后点击表单中的「新建题目」。这一步不使用 AI。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/beta-new-problem-dark.png">
+  <img src="images/beta-new-problem-light.png" alt="新建题目的表单">
+</picture>
+
+新建题目（0.8.0 测试版）。
 
 - 目录相对工作台根目录，最后一段是英文名，例如 `graph/last-metro`。前面的目录不存在时会自动建立，最多四层；已有的目录不会被覆盖。
   填写时会提示重名：同一个目录不能使用，与其他目录中的题目同名时仍可新建，但两道题不能放进同一场比赛。
@@ -193,6 +207,13 @@
 3. 在「题目」页选中题目，切换到「发布」，先预演并核对计划，再确认。
 4. 发布后会自动核对（SyncOJ 除外），结果显示在输出中。再到 OJ 网页上确认，见[发布后核对](publishing.md#发布后核对)。
 5. 之后修改了题目时，点击「核对线上题目」查看差异，再确认更新，见[更新已发布的题目](publishing.md#更新已发布的题目)。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/publish-preview-dark.png">
+  <img src="images/publish-preview-light.png" alt="题目的发布页，可以预演、确认发布或导出题目包">
+</picture>
+
+题目的发布页（0.7.0），OJ 连接为示例。
 
 Hydro 的非默认域写在地址里，例如 `https://hydro.example.com/d/<域>`。
 

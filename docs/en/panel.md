@@ -54,6 +54,13 @@ If you already have problems, contests, or judge connections, the guide does not
 
 Each row of the problem list shows the English name, Chinese title, difficulty, and topics of a problem. The title comes from `title` in `spec.json`. Topics that do not fit are shown as a number such as `+2`. Hover over it to see their names.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/beta-problems-dark.png">
+  <img src="../images/beta-problems-light.png" alt="Problem list and problem files, with the title, difficulty, topics, and progress of each problem">
+</picture>
+
+Problem list and details (0.8.0 beta).
+
 - The search box accepts English names, Chinese titles, topics, aliases, groups, and difficulty levels. Separate several words with spaces, and a problem must match all of them.
 - Click Filter (筛选) to show difficulty levels and topic groups, each with its number of problems. After you choose a group, you can choose topics in it.
 - If the open problem does not match, it stays on the right with a notice above it. Click Show all problems (显示全部题目) to clear all conditions.
@@ -63,6 +70,13 @@ Each row of the problem list shows the English name, Chinese title, difficulty, 
 ## Create a problem
 
 In the Problems (题目) tab, click New problem (新建题目), fill in the form, and click New problem (新建题目) in the form. This step does not use AI.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/beta-new-problem-dark.png">
+  <img src="../images/beta-new-problem-light.png" alt="Form for creating a problem">
+</picture>
+
+Creating a problem (0.8.0 beta).
 
 - The directory is relative to the workspace root and ends with the English name, for example `graph/last-metro`. Missing parent directories are created, up to four levels. An existing directory is never overwritten.
   The form warns about repeated names as you type. The same directory cannot be used. A name that a problem in another directory already has is allowed, but the two problems cannot be in the same contest.
@@ -193,6 +207,13 @@ The panel does not handle branches, merges, or conflicts. It stops and explains 
 3. Select a problem in the Problems (题目) tab and open Publish (发布). Do a dry run, check the plan, and confirm.
 4. After publishing to any judge except SyncOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
 5. If you change the problem later, click Compare online problem (核对线上题目) to see the differences and confirm the update, see [Update a published problem](publishing.md#update-a-published-problem).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/publish-preview-dark.png">
+  <img src="../images/publish-preview-light.png" alt="Publish step of a problem, with a dry run, publishing, and package export">
+</picture>
+
+Publishing a problem (0.7.0) with an example connection.
 
 Write a Hydro domain other than the default in the address, for example `https://hydro.example.com/d/<domain>`.
 
