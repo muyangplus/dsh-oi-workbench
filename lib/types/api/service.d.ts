@@ -203,6 +203,7 @@ export declare class WorkbenchService {
     private runAlone;
     /** Run `generator/verify_solutions.py`, keeping its progress and report in {@link verifyJobs}. */
     private verify;
+    private timeoutChoice;
     private runVerification;
     /**
      * Run `generator/import_package.py`: every problem of the package becomes a new directory under the root.

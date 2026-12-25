@@ -5,7 +5,7 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
 
 用法:
     python generator/verify_solutions.py <题目目录> [--json <文件>]
-        [--rerun] [--full] [--no-stress] [--stress-seconds 20] [--jobs 线程数]
+        [--rerun] [--full] [--on-timeout <源码>=<方式>] [--no-stress] [--stress-seconds 20] [--jobs 线程数]
 
 依次做这些事：
     1. 逐点评测每份解法，列出它在哪些测试点上没有通过；
@@ -26,6 +26,13 @@ verify_solutions.py —— 一键验题：运行标程、暴力与全部错解�
 有一次没有超时就算通过，并提醒时限偏紧；有一个每次都超时，其他的不再重测。预期就会超时的解法不重测，不会因为碰巧压线通过而误判。
 仍待复测的测试点等机器空闲后再说，不在这时重测。开关与次数见 local_judge.retest_rule。
 
+不该超时的解法超时后怎么办，可以在偏好设置中选，也可以用 --on-timeout 为一份解法选，之后验题沿用：
+    strict   按平常的界限判断，超时就不符合预期，缺省
+    wide     放宽界限（缺省为时限的 3 倍），按真实的对错判断；题目没有改动时只重跑超时的测试点
+    accept   错解与暴力超时只提醒，不算不符合预期；标程不能选
+    default  清除为这份解法做的选择，按偏好设置
+只写方式、不写源码时，用于上次验题中有测试点意外超时的全部解法。选择保存在 .aho/timeouts.json，只对这台电脑有效。
+
 为了节省时间：
     错解出现超时，并且剩下的测试点无论结果如何都不会让它得分过高时，不再运行剩下的，得分显示为“不超过 N 分”；
 加 --full 时全部运行，超时后多等一会儿，测出实际用时，并提醒哪些错解只比界限慢一点。
@@ -43,8 +50,8 @@ import sys
 import tempfile
 
 from answer_bound import check_answer
-from benchmark import busy_reason, conversion, relaxation, rules
-from check_state import Recorder, changed_files, input_names, load_record, tools_digest
+from benchmark import ON_TIMEOUT, busy_reason, conversion, limit_factor, relaxation, rules, wide_factor, widen
+from check_state import TIMEOUTS, Recorder, changed_files, input_names, load_record, timeout_choices, tools_digest, write_record
 from local_judge import FAR, MEASURE, STOP, Evaluator, load_spec
 from solutions import KINDS, ROLES, UNLABELED_LIMIT, VERDICTS, SolutionError, load_solutions, score_text
 from stress_test import find_counterexample
@@ -55,6 +62,7 @@ TIME_RATIO = 3
 BUSY_MARGIN = 1.25
 # 机器正忙时最多等到界限的几倍。
 BUSY_WAIT = 3
+CHOICES = {"wide": "wide 放宽后重测", "accept": "accept 接受超时"}
 PENDING_CODE = 3
 
 
@@ -89,15 +97,42 @@ class Verification:
     close 列出重测后仍然超时，或者测到只比界限慢一点的测试点。
     """
 
-    def __init__(self, evaluator, solution, full, report=None):
+    def __init__(self, evaluator, solution, full, report=None, choice=None):
         self.evaluator, self.solution, self.full = evaluator, solution, full
+        self.mode = solution.on_timeout(choice)
         self.names = sorted((name for name, _ in evaluator.pairs), key=natural_key)
-        self.report = report or {
+        rule = [self.mode, wide_factor() if self.mode == "wide" else None]
+        before = (report or {}).get("rule", rule)
+        self.changed = before != rule
+        # 以前放宽过，现在的界限不同：结果是按以前的界限得出的，全部重跑。
+        self.report = self.blank() if report is None or self.changed and before[0] == "wide" else report
+        self.report.update(rule=rule, chosen=choice)
+        self.limit = round(self.report["timeMs"] * self.relax([]))
+        if self.changed and self.report["cases"]:
+            self.reconsider()
+
+    def blank(self):
+        evaluator, solution = self.evaluator, self.solution
+        return {
             "source": solution.source, "role": solution.role, "expect": list(solution.expect),
             "declared": solution.declared, "kind": solution.kind, "keep": solution.keep, "score": None, "scoreMax": None,
             "maxMs": None, "convertedMs": None, "timeMs": evaluator.time_of(solution.source),
             "timeFactor": evaluator.factor_of(solution.source), "cases": {}, "pending": [], "skipped": [], "retime": [], "close": [],
-            "settled": True, "problems": [], "warnings": []}
+            "timeouts": [], "choices": [], "relied": False, "settled": True, "problems": [], "warnings": []}
+
+    def reconsider(self):
+        """换了处理方式，沿用已有的结果重新下结论；放宽时要重跑超时的测试点。"""
+        report = self.report
+        if self.mode == "wide" and report["timeouts"]:
+            # 放宽后可能是任何结果，即使现在看来结论已定也要重跑。
+            report["pending"], report["retime"] = list(report["timeouts"]), list(report["timeouts"])
+        self.conclude()
+        self.summarize(None)
+
+    def relax(self, samples):
+        """时限放宽几倍。"""
+        relax, _ = relaxation(samples)
+        return widen(relax) if self.mode == "wide" else relax
 
     def fail(self, text):
         self.report["problems"] = [text]
@@ -129,7 +164,7 @@ class Verification:
             if best:
                 verdicts.update({name: "AC" for name in self.names if name not in cases})
             score, _ = self.evaluator.total(verdicts)
-            ends.append((self.solution.problems(seen, score), score))
+            ends.append((self.solution.problems(seen, score, self.mode == "accept"), score))
         return ends
 
     def decided(self, pending):
@@ -154,7 +189,7 @@ class Verification:
         """评测 todo() 中的测试点，before 是刚测到的本机速度；返回结束时测到的本机速度。"""
         solution, machine = self.solution, self.evaluator
         names = self.todo()
-        relax, _ = relaxation([before])
+        relax = self.relax([before])
         # 一定允许超时、也没有写预期得分的暴力，超过多少都不影响结论。
         harmless = solution.role == "brute" and solution.kind is None and solution.score is None and "TLE" in solution.expect
         wait = MEASURE if self.full else STOP
@@ -178,7 +213,7 @@ class Verification:
         late = [name for name, case in results.items() if name not in self.report["pending"] and machine.retestable(case, limit)]
         close = {name for name in self.report["close"] if name not in results}
         close |= {name for name in late if results[name].elapsed_ms is not None and results[name].elapsed_ms <= limit * FAR}
-        relax, _ = relaxation([before, after])
+        relax = self.relax([before, after])
         retested = {}
         while late and self.improvable(late):
             case = machine.retest(program, results[late.pop(0)], relax)
@@ -211,7 +246,7 @@ class Verification:
         samples = [sample for sample in samples if sample]
         if not samples:
             return False
-        relax, _ = relaxation(samples)
+        relax = self.relax(samples)
         limit = self.report["timeMs"] * relax
         if busy_reason(samples) is None:
             return False
@@ -255,6 +290,18 @@ class Verification:
         if solution.role == "brute" and solution.kind is None and report["score"] == 100:
             warnings.append("暴力得了满分，没有和正解拉开差距，建议扩大数据范围或收紧时限")
         late = [case for case in cases.values() if case["verdict"] == "TLE"]
+        report["timeouts"] = [name for name in self.names if name in cases and cases[name]["verdict"] == "TLE"
+                              and name not in report["pending"] and "TLE" not in solution.expect]
+        report["choices"] = []
+        if report["timeouts"] and self.mode != "accept":
+            report["choices"] = [mode for mode, usable in (("wide", self.mode != "wide"), ("accept", solution.role != "std")) if usable]
+        if report["timeouts"] and self.mode == "accept":
+            warnings.append("%d 个测试点超时，按选择的方式只提醒：%s。它们按 0 分计，实际得分可能更高" % (len(report["timeouts"]), case_list(report["timeouts"])))
+        slower = [name for name in self.names if self.mode == "wide" and name in cases and cases[name]["verdict"] != "TLE" and (
+            cases[name]["convertedMs"] > report["timeMs"] if cases[name].get("convertedMs") else (cases[name]["ms"] or 0) > report["timeMs"] * limit_factor())]
+        if slower:
+            warnings.append("%d 个测试点超过平常的界限，放宽后没有超时：%s" % (len(slower), case_list(slower)))
+        report["relied"] = bool(slower or self.mode == "accept" and report["timeouts"])
         tight = self.tight()
         warnings += tight
         if not tight and solution.role == "wrong" and late and not busy and not report["pending"] and all(
@@ -311,18 +358,52 @@ def print_solution(report):
         print("  [warn] %s" % text)
     for text in report["problems"]:
         print("  [FAIL] %s" % text)
+    if report["choices"] and report["settled"]:
+        print("  [choose] 可能只是这台电脑较慢。%s：--on-timeout %s=<%s>" % (
+            "，或".join(CHOICES[mode] for mode in report["choices"]), report["source"], "|".join(report["choices"])))
     if not report["settled"]:
         print("  [retest] 待复测")
     elif not report["problems"]:
         print("  [ok] 符合预期")
 
 
-def saved_report(pdir, tools):
-    """上次验题留下待复测的测试点，之后题目与工具都没有改动时，返回当时的报告；否则返回 None。"""
+def saved_report(pdir, tools, finished=False):
+    """上次验题留下待复测的测试点，之后题目与工具都没有改动时，返回当时的报告；否则返回 None。finished 表示没有留下时也返回。"""
     record = load_record(pdir, "verify")
-    if record is None or not record.get("unfinished") or record.get("tools") != tools:
+    if record is None or not (finished or record.get("unfinished")) or record.get("tools") != tools:
         return None
     return None if changed_files(pdir, record["snapshot"], input_names(pdir, "verify")) else record["report"]
+
+
+def choose(pdir, solutions, wanted):
+    """按 --on-timeout 更新保存的选择，返回全部选择。写错时退出。"""
+    choices, known = timeout_choices(pdir), {solution.source: solution for solution in solutions}
+    record = load_record(pdir, "verify") or {}
+    last = [one for one in (record.get("report") or {}).get("solutions") or [] if one["source"] in known]
+    for text in wanted:
+        source, _, mode = text.rpartition("=")
+        if mode not in (*ON_TIMEOUT, "default"):
+            sys.exit("[error] --on-timeout 的方式应为 %s 或 default" % "、".join(ON_TIMEOUT))
+        if source and source not in known:
+            sys.exit("[error] 没有这份解法: %s" % source)
+        if source and "TLE" in known[source].expect:
+            sys.exit("[error] %s 预期就会超时，不用选择" % source)
+        if source and mode == "accept" and known[source].role == "std":
+            sys.exit("[error] 标程不能接受超时")
+        chosen = [source] if source else [one["source"] for one in last if (
+            mode in one.get("choices", ()) or mode in ("strict", "default") and one.get("chosen"))]
+        for name in chosen:
+            choices.pop(name, None)
+            if mode != "default":
+                choices[name] = mode
+        if not chosen:
+            print("[note] 上次验题中没有可以这样处理的解法")
+    if wanted:
+        try:
+            write_record(pdir, TIMEOUTS, choices)
+        except OSError as error:
+            sys.exit("[error] 没有保存选择: %s" % error)
+    return choices
 
 
 def find_overscored(pdir, spec, solutions, reports, args, known):
@@ -368,6 +449,8 @@ def main():
     ap.add_argument("--json", metavar="文件", help="把完整结果写入 JSON 文件")
     ap.add_argument("--rerun", action="store_true", help="全部重做，不沿用上次机器正忙时留下的结果")
     ap.add_argument("--full", action="store_true", help="得分已有定论时也运行剩下的测试点，并测出超时的实际用时")
+    ap.add_argument("--on-timeout", action="append", default=[], metavar="[源码=]方式",
+                    help="不该超时的解法超时后怎么办：strict、wide、accept 或 default，可以写多次；不写源码时用于上次有测试点意外超时的全部解法")
     ap.add_argument("--no-stress", action="store_true", help="错解得分过高时不自动对拍")
     ap.add_argument("--stress-seconds", type=float, default=20, help="每份得分过高的错解最多对拍多少秒，缺省 20")
     ap.add_argument("--jobs", type=int, help="编译与对拍的线程数，缺省按核心数；评测总是逐份进行")
@@ -390,15 +473,16 @@ def main():
     if undeclared:
         warnings.append("没有写明预期结果，只确认了不能通过：%s" % "、".join(undeclared))
 
+    choices = choose(pdir, solutions, args.on_timeout)
     recorder, tools = Recorder(pdir, "verify"), "%s %s" % (tools_digest(), rules())
-    saved = None if args.rerun or args.full else saved_report(pdir, tools)
+    saved = None if args.rerun or args.full else saved_report(pdir, tools, bool(args.on_timeout))
     kept = {report["source"]: report for report in saved["solutions"]} if saved else {}
     with tempfile.TemporaryDirectory(prefix="aho-verify-", ignore_cleanup_errors=True) as folder:
         evaluator = Evaluator(pdir, folder, timing=True)
-        runs = [Verification(evaluator, solution, args.full, kept.get(solution.source)) for solution in solutions]
+        runs = [Verification(evaluator, solution, args.full, kept.get(solution.source), choices.get(solution.source)) for solution in solutions]
         chosen = [run for run in runs if run.todo()]
         if saved:
-            print("[retest] 题目没有改动，沿用上次的结果，只复测 %d 份解法的 %d 个测试点；全部重做时加 --rerun" % (
+            print("[retest] 题目没有改动，沿用上次的结果，只重跑 %d 份解法的 %d 个测试点；全部重做时加 --rerun" % (
                 len(chosen), sum(len(run.todo()) for run in chosen)))
         # 编译可以同时进行；评测逐份进行，避免互相影响计时。
         compiled = evaluator.compile_all([run.solution.path(pdir) for run in chosen], args.jobs)
@@ -419,7 +503,7 @@ def main():
                 print_solution(run.report)
                 continue
             programs[run] = program
-            if not saved or not (speed and speed.reason):
+            if not saved or run.changed or not (speed and speed.reason):
                 judge(run, "复测 " if saved else "")
         if any(run.todo() for run in programs):
             speed = evaluator.measure()

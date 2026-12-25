@@ -263,6 +263,8 @@ export interface BatchItem {
   readonly message: string
   /** Answer of `publish-plan`. */
   readonly plan?: BatchPlan
+  /** Rules that can be applied to the unexpected timeouts of this problem. */
+  readonly timeouts?: readonly TimeoutRule[]
 }
 
 /** The running or most recent batch; the host keeps it running when the panel closes. */
@@ -341,6 +343,16 @@ export interface VerifiedSolution {
   /** Where the result differs from the expectation; empty when it matches. */
   readonly problems: readonly string[]
   readonly warnings: readonly string[]
+  /** Cases that timed out although `expect` does not allow it. This and the next four are missing in results saved before 0.8.0. */
+  readonly timeouts?: readonly string[]
+  /** Other rules that can be applied to those timeouts. */
+  readonly choices?: readonly TimeoutRule[]
+  /** The rule that was used, and its factor. */
+  readonly rule?: readonly [TimeoutRule, number | null]
+  /** What the user chose for this solution; `null` when the setting applies. */
+  readonly chosen?: TimeoutRule | null
+  /** The result would be different under `strict`. */
+  readonly relied?: boolean
 }
 
 /** A solution that scores more than its kind or its declared score allows. */
@@ -735,8 +747,21 @@ export interface ReleaseNote {
   readonly text: string
 }
 
+/** What a timeout of a solution that should not time out means; same as `ON_TIMEOUT` in `generator/benchmark.py`. */
+export type TimeoutRule = 'strict' | 'wide' | 'accept'
+
+/** Display text of each rule. */
+export const TIMEOUT_RULES: Readonly<Record<TimeoutRule, string>> = {
+  strict: '按超时算，不符合预期',
+  wide: '放宽倍数后再判断',
+  accept: '错解与暴力只提醒',
+}
+
 /** How local judging decides that a solution is too slow. */
 export interface JudgingSettings {
+  readonly onTimeout: TimeoutRule
+  /** With `wide`, those solutions are too slow only beyond this many times the limit. */
+  readonly wideFactor: number
   /** Without a standard environment, a solution is too slow beyond this many times the limit. */
   readonly limitFactor: number
   /** Milliseconds `benchmark.cpp` takes on the machine that judges officially, used to convert local times; `null` when not set. */
@@ -1182,7 +1207,12 @@ export type WorkbenchAction =
   | { readonly kind: 'build'; readonly dir: string; readonly target: BuildTarget }
   | { readonly kind: 'judge'; readonly dir: string; /** Omitted: the reference solution. */ readonly source?: string; /** Omitted: the limit in `spec.json`. */ readonly timeLimitMs?: number }
   /** Run every solution and compare the results with the expectations; progress is at `GET /verify`. */
-  | { readonly kind: 'verify'; readonly dir: string }
+  | {
+    readonly kind: 'verify'
+    readonly dir: string
+    /** Choose what the unexpected timeouts of one solution mean, and judge again only what that changes. */
+    readonly onTimeout?: { readonly source: string; readonly rule: TimeoutRule | 'default'; /** Make it the setting as well. */ readonly remember?: boolean }
+  }
   /** For this computer, not for one problem. */
   | { readonly kind: 'retest-save'; readonly settings: Partial<RetestSettings> }
   | { readonly kind: 'judging-save'; readonly settings: Partial<JudgingSettings> }
@@ -1216,7 +1246,7 @@ export type WorkbenchAction =
   }
   /** Check the text of a duplicate search, saving `text` to `similar.txt` first when given. Nothing is sent. */
   /** Check, or with the step `data` regenerate, several problems. Follow every `batch-` action through `GET /batch`. */
-  | { readonly kind: 'batch-check'; readonly dirs: readonly string[]; readonly steps: readonly BatchStep[]; /** Repeat what already passed. */ readonly rerun?: boolean }
+  | { readonly kind: 'batch-check'; readonly dirs: readonly string[]; readonly steps: readonly BatchStep[]; /** Repeat what already passed. */ readonly rerun?: boolean; /** Applied to every solution that timed out unexpectedly last time. */ readonly onTimeout?: TimeoutRule }
   | { readonly kind: 'batch-build'; readonly dirs: readonly string[]; readonly target: BuildTarget }
   /** Find out what publishing would do to each problem; changes nothing on the OJ. */
   | { readonly kind: 'batch-publish-plan'; readonly dirs: readonly string[]; readonly profileId: string }

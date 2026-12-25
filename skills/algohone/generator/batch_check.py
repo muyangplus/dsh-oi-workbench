@@ -5,7 +5,7 @@ batch_check.py —— 批量检查：对整个题库依次做校验、验题、�
 
 用法:
     python batch_check.py [<题库目录或题目目录> ...] [--steps validate,verify,stress,check]
-        [--jobs N] [--rerun | --failed] [--full] [--rounds 10000] [--seconds 120] [--root <题库目录>] [--json <文件>] [--events]
+        [--jobs N] [--rerun | --failed] [--full] [--on-timeout <方式>] [--rounds 10000] [--seconds 120] [--root <题库目录>] [--json <文件>] [--events]
 
     没有写目录时检查 AHO_ROOT 或当前目录中的全部题目，查找范围与管理面板相同。
 
@@ -26,6 +26,10 @@ batch_check.py —— 批量检查：对整个题库依次做校验、验题、�
     没有通过的重做。全部重做时加 --rerun。换了工具版本，或改了 --rounds 与 --seconds，也会重做。
     --failed 只重跑上次没有通过、无法运行或待复测的题目。上次通过的直接沿用，换了工具版本或改动过也不重做，
     改动过的会在表中注明；从来没有做过的不补做。
+
+超时:
+    验题时有不该超时的解法超时，全部做完后在汇总中列出，中途不询问。用 --on-timeout 对它们一起选择 wide、accept 或 default，
+    含义见 verify_solutions.py。同时只验这些题：algohone batch --steps verify --failed --on-timeout wide
 
 机器正忙:
     验题时的对错与得分照常保留，只有结论取决于用时的测试点记为“待复测”，见 verify_solutions.py。
@@ -57,12 +61,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import benchmark
 from check_state import (FOLDER, JUDGE_KEYS, KINDS, changed_files, check_states, input_names, load_record, match_files,
-                         now, state_folder, state_path, take_snapshot, tools_digest, write_record)
+                         now, state_folder, state_path, take_snapshot, timeout_choices, tools_digest, write_record)
 from legacy import home_dir, setting
 from library import find_problems, library_root
-from local_judge import CACHE_VARIABLE
+from local_judge import CACHE_VARIABLE, load_spec
 from make_data import MANUAL, DataError, find_commands
-from solutions import SolutionError, find_solution
+from solutions import SolutionError, find_solution, load_solutions
 from spec_support import resolve_judge
 from validate_data import find_validator, input_files
 from verify_solutions import PENDING_CODE
@@ -168,6 +172,8 @@ class Runner:
                 return None
             if entry["identity"] != self.identity(step) and not self.args.failed:
                 return None
+            if step == "verify" and not self.same_rules(pdir, entry["result"].get("relied") or {}):
+                return None
             if step == "data":
                 snapshot, names = entry["snapshot"], data_files(pdir)
             else:
@@ -182,6 +188,16 @@ class Runner:
             return {**entry["result"], "reused": True, "changed": changed}
         except (KeyError, TypeError, ValueError):
             return None
+
+    def same_rules(self, pdir, relied):
+        """靠放宽或接受超时才通过的解法，现在是否仍按同样的方式处理。"""
+        if self.args.on_timeout in ("strict", "default") and timeout_choices(pdir):
+            return False
+        if not relied:
+            return True
+        choices = timeout_choices(pdir)
+        modes = {one.source: one.on_timeout(choices.get(one.source)) for one in load_solutions(pdir, load_spec(pdir))}
+        return all(rule == [modes.get(source), benchmark.wide_factor() if rule[0] == "wide" else None] for source, rule in relied.items())
 
     def tried(self, pdir, step):
         """以前批量检查时做过这一步，不论结果。检查题目不保存结果，总是重做。"""
@@ -210,7 +226,8 @@ class Runner:
         """--events 时输出一行 JSON，供面板显示进度；result 为 None 表示开始做这一步。"""
         if self.args.events:
             done = {"status": result["status"], "message": result["message"], "warnings": len(result["warnings"]),
-                    "reused": bool(result.get("reused")), "unfinished": bool(result.get("unfinished"))} if result else {}
+                    "reused": bool(result.get("reused")), "unfinished": bool(result.get("unfinished")),
+                    "timeouts": sorted({mode for modes in (result.get("timeouts") or {}).values() for mode in modes})} if result else {}
             # 一次写出，前面也换行：主线程的 print 分两次写出文字与换行，可能正好写到一半。
             sys.stdout.write("\n[event] %s\n" % json.dumps({"dir": pdir, "step": step, **done}))
             sys.stdout.flush()
@@ -269,6 +286,7 @@ class Runner:
         log, report = os.path.join(folder, "output.log"), os.path.join(folder, "report.json")
         command = [sys.executable, os.path.join(HERE, STEPS[step][1]), pdir, *fixed, *other]
         if step == "verify":
+            command += ["--on-timeout", self.args.on_timeout] if self.args.on_timeout and not retest else []
             command += ["--json", report] + (["--rerun"] if self.args.rerun and not retest else [])
         began, started = time.monotonic(), now()
         try:
@@ -310,6 +328,8 @@ def conclude(step, code, output, report):
         result["overscored"] = [{"source": one["source"], "score": one["score"], "limit": one["limit"], "message": one["stress"]["message"]}
                                 for one in report.get("overscored") or []]
         result["unfinished"] = bool(report.get("unfinished"))
+        result["relied"] = {one["source"]: one["rule"] for one in solutions if one.get("relied")}
+        result["timeouts"] = {one["source"]: one["choices"] for one in solutions if one.get("choices")}
         if code == PENDING_CODE:
             result["status"] = PENDING
         result["message"] = "；".join(details) if code != 0 and details else report.get("message") or "".join(results[-1:])
@@ -513,6 +533,8 @@ def parse_args():
     again.add_argument("--rerun", action="store_true", help="全部重做，不沿用以前的结果")
     again.add_argument("--failed", action="store_true", help="只重跑上次没有通过或待复测的题目，其余沿用上次结果")
     parser.add_argument("--full", action="store_true", help="验题时，得分已有定论也运行剩下的测试点")
+    parser.add_argument("--on-timeout", choices=(*benchmark.ON_TIMEOUT, "default"), metavar="方式",
+                        help="验题时，对上次有测试点意外超时的解法选择 wide（放宽后重测）、accept（接受超时）、strict 或 default（按偏好设置）")
     parser.add_argument("--rounds", type=int, default=10000, help="每题对拍的轮数，缺省 10000")
     parser.add_argument("--seconds", type=float, default=120, help="每题对拍最长多少秒，按占满全部核心计算，缺省 120")
     parser.add_argument("--root", metavar="题库目录", help="在这个目录中查找重名的题目，并保存汇总表")
@@ -568,6 +590,10 @@ def main():
     lines, message = summarize(args.steps, names, results, {runner.name(pdir): older_problems(pdir, args.steps) for pdir in problems})
     if "verify" in args.steps:
         lines += ["", "超时的判断方式：%s。" % benchmark.rule_text()]
+        late = [(name, sorted(result["timeouts"])) for (name, step), result in results.items() if step == "verify" and result.get("timeouts")]
+        if late:
+            lines += ["", "不该超时却超时的解法，可能只是这台电脑较慢：", "", *("- %s：%s" % (name, "、".join(sources)) for name, sources in sorted(late)), "",
+                      "要放宽后重测时运行 algohone batch --steps verify --failed --on-timeout wide，接受超时改为 accept。只处理其中一份见 verify_solutions.py。"]
     print("\n" + "\n".join(lines))
     finished = now()
     try:

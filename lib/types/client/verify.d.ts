@@ -1,5 +1,9 @@
 import type { ReactElement } from 'react';
-import type { ProblemEntry, JudgingSettings, RetestSettings, SavedCheck } from '../api/contract.js';
+import type { ProblemEntry, JudgingSettings, RetestSettings, SavedCheck, WorkbenchAction } from '../api/contract.js';
+/** What the user chose for the unexpected timeouts of one solution. */
+export type TimeoutChoice = NonNullable<Extract<WorkbenchAction, {
+    kind: 'verify';
+}>['onTimeout']>;
 /** Button, progress and latest result. The result is saved with the problem, so it survives a restart. */
 export declare function VerifySection(props: {
     readonly problem: ProblemEntry;
@@ -8,6 +12,7 @@ export declare function VerifySection(props: {
     readonly active: boolean;
     readonly disabled: boolean;
     readonly onStart: () => void;
+    readonly onChoose: (choice: TimeoutChoice) => void;
     readonly retest: RetestSettings;
     readonly onRetest: (enabled: boolean) => void;
     readonly judging: JudgingSettings;

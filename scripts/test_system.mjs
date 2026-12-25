@@ -2221,7 +2221,7 @@ test('批量检查：汇总、续跑与中断', posix, async (t) => {
   assert.match(partial.message, /^共 4 题：[12] 题全部通过，0 题没有通过，[23] 题这次通过，但有以前的结果没有通过或已过期$/)
   assert.match(partial.out, /这次没有做，但以前的结果需要处理：\n\n[^]*- old\/apple：最近一次验题没有通过/)
 
-  // 机器正忙时留下的测试点：不算失败也不算通过，下次只复测它们。
+  // 机器正忙时留下的测试点：不算失败也不算通过，下次只重跑它们。
   const pear = join(library, 'set/pear/.aho/verify.json')
   batch('--steps', 'verify')
   const record = json(pear)
@@ -2233,7 +2233,7 @@ test('批量检查：汇总、续跑与中断', posix, async (t) => {
   assert.match(batch('--steps', 'check').out, /- set\/pear：最近一次验题待复测/)
   const resumedVerify = python('verify_solutions.py', [join(library, 'set/pear')], env)
   assert.equal(resumedVerify.code, 0, resumedVerify.out)
-  assert.match(resumedVerify.out, /只复测 1 份解法的 1 个测试点/)
+  assert.match(resumedVerify.out, /只重跑 1 份解法的 1 个测试点/)
   assert.doesNotMatch(python('verify_solutions.py', [join(library, 'set/pear')], env).out, /复测/)
 
   // 第一题做完后中断：不留下进程与临时文件，再次运行时沿用做完的。

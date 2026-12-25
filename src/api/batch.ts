@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { BATCH_STEPS } from './contract.js'
-import type { BatchItem, BatchJob, BatchPlan, BatchStep, BatchView } from './contract.js'
+import type { BatchItem, BatchJob, BatchPlan, BatchStep, BatchView, TimeoutRule } from './contract.js'
 
 /** Failures in a row after which the rest is left alone: the OJ is down or refuses the account. */
 const MAX_FAILURES_IN_A_ROW = 3
@@ -102,6 +102,7 @@ interface CheckEvent {
   readonly warnings?: number
   readonly reused?: boolean
   readonly unfinished?: boolean
+  readonly timeouts?: readonly TimeoutRule[]
 }
 
 /**
@@ -125,11 +126,13 @@ export function checkListener(batch: BatchRunner, names: ReadonlyMap<string, str
     const failed = found.some(({ status }) => status === '未通过' || status === '无法运行')
     const open = found.some(({ status, unfinished }) => status === '待复测' || status === '缺少' || unfinished)
     const running = event.status === undefined
+    const timeouts = own.get('verify')?.timeouts ?? []
     const message = found.map((one) => describe(one)).join('；')
     batch.update({ step: event.step })
     batch.item(name, {
       status: failed ? 'failed' : running ? 'running' : own.size < steps.length ? 'waiting' : open ? 'warn' : 'ok',
       message: running ? [message, `正在${BATCH_STEPS[event.step]}`].filter((text) => text !== '').join('；') : message,
+      ...(timeouts.length === 0 ? {} : { timeouts }),
     })
   }
   return (chunk) => {

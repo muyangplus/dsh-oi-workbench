@@ -30,6 +30,7 @@ import type { RunAction } from './shared.js'
 import { SimilarSection } from './similar.js'
 import { NO_CHOICE, TagFilter, TagLine, tagLineKey, useTopics } from './tags.js'
 import { VerifySection } from './verify.js'
+import type { TimeoutChoice } from './verify.js'
 
 /** Groups of tools in the detail of a problem, in the order a problem goes through them. */
 export type ProblemView = 'files' | 'write' | 'data' | 'verify' | 'publish' | 'git'
@@ -375,9 +376,9 @@ function ProblemDetail(props: {
   const check = (): void => {
     void props.run(`check:${problem.path}`, `检查 ${problem.name}`, { kind: 'check', dir: problem.path })
   }
-  const verify = (): void => {
+  const verify = (onTimeout?: TimeoutChoice): void => {
     props.onView('verify')
-    void props.run(`verify:${problem.path}`, `一键验题 ${problem.name}`, { kind: 'verify', dir: problem.path })
+    void props.run(`verify:${problem.path}`, `一键验题 ${problem.name}`, { kind: 'verify', dir: problem.path, ...(onTimeout === undefined ? {} : { onTimeout }) })
   }
 
   return (
@@ -405,7 +406,7 @@ function ProblemDetail(props: {
           </div>
           {step === 'write' || problem.verified === 'failed' && step === 'verify' ? <SendPrompt label={`继续制作 ${problem.name}`} about={problem.name} text={agentPrompt(problem)} primary /> : null}
           {step === 'verify' ? (
-            <button type="button" className={problem.verified === 'failed' ? 'aho-btn' : 'aho-btn primary'} disabled={disabled} onClick={verify}>
+            <button type="button" className={problem.verified === 'failed' ? 'aho-btn' : 'aho-btn primary'} disabled={disabled} onClick={() => verify()}>
               <PlayIcon size={13} />{verifying ? '正在验题' : problem.verified === 'none' ? '开始验题' : '重新验题'}
             </button>
           ) : null}
@@ -454,7 +455,8 @@ function ProblemDetail(props: {
             checks={checks}
             active={verifying}
             disabled={disabled}
-            onStart={verify}
+            onStart={() => verify()}
+            onChoose={verify}
             retest={props.state.retest}
             onRetest={(enabled) => void props.run('retest', '保存重测设置', { kind: 'retest-save', settings: { enabled } })}
             judging={props.state.judging}

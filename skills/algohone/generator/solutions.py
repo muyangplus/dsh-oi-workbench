@@ -39,6 +39,7 @@ spec.json 的 solutions 补充或覆盖上面的结果，每项只有 source 必
 import glob
 import os
 
+import benchmark
 from languages import NAMES, SUFFIXES
 
 ROLES = {"std": "标程", "brute": "暴力", "wrong": "错解"}
@@ -76,18 +77,31 @@ class Solution:
         limits = [99 if top is None else top] + ([self.score[1]] if self.score else [])
         return min(limits)
 
+    def on_timeout(self, choice=None):
+        """超时后怎么办：choice 是用户为这份解法做的选择，没有时按偏好设置。预期就会超时的解法总是 strict。
+
+        strict  按平常的界限判断，超时就不符合预期
+        wide    放宽界限，按真实的对错判断；仍然超时就不符合预期
+        accept  按平常的界限判断，错解与暴力超时只提醒；标程仍不符合预期
+        """
+        if "TLE" in self.expect:
+            return "strict"
+        mode = choice if choice in benchmark.ON_TIMEOUT else benchmark.on_timeout()
+        return "strict" if mode == "accept" and self.role == "std" else mode
+
     def path(self, pdir):
         return os.path.join(pdir, *self.source.split("/"))
 
-    def problems(self, verdicts, score):
-        """对照实际结果，返回不符合预期的地方，{哪一项: 说明}；全部符合时为空。"""
-        found = {}
-        unexpected = [v for v in VERDICTS if v != "AC" and v not in self.expect and v in verdicts]
+    def problems(self, verdicts, score, accept=False):
+        """对照实际结果，返回不符合预期的地方，{哪一项: 说明}；全部符合时为空。accept 表示超时也算符合预期。"""
+        found, expect = {}, self.expect + (("TLE",) if accept else ())
+        unexpected = [v for v in VERDICTS if v != "AC" and v not in expect and v in verdicts]
         if unexpected:
             found["verdict"] = "出现了预期之外的 %s" % "、".join(unexpected)
-        if "AC" not in self.expect and not any(v in self.expect for v in verdicts):
+        if "AC" not in self.expect and not any(v in expect for v in verdicts):
             found["missing"] = "没有在任何测试点上得到 %s" % " 或 ".join(self.expect)
-        if self.score is not None and not self.score[0] <= score <= self.score[1]:
+        lost = accept and "TLE" in verdicts and score < self.score[0] if self.score else False     # 少的分可能是超时丢的
+        if self.score is not None and not lost and not self.score[0] <= score <= self.score[1]:
             low, high = self.score
             found["low" if score < low else "high"] = "得分 %d，预期 %s" % (score, low if low == high else "%d 到 %d" % (low, high))
         name, top = KINDS.get(self.kind, (None, None))

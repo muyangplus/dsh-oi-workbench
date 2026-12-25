@@ -907,6 +907,86 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(verify("brute", [[1100, 990]] + rest, score=[90, 90])[0], ("ok", "90 分", 10, 0))
         self.assertEqual(verify("brute", [[1100, 990]] + rest, score=[100, 100])[0], ("ok", "100 分", 11, 0), "预期得分取决于它时重测")
 
+        # 不该超时的解法超时：可以放宽界限或接受，换处理方式时沿用已有的结果。时限 1000ms，测试点依次为 AC、慢的 WA、WA。
+        self.judging()
+        answer = {"kind": "idea", "expect": ["WA"]}
+
+        def choose(role, times, before, after, prefer="strict", **entry):
+            machine = Fake(times)
+            machine.speed, solution, seen = idle, solutions.Solution("a.cpp", role, **entry), None
+            for choice in (before, after):
+                self.judging(onTimeout=prefer)
+                run = verify_solutions.Verification(machine, solution, False, seen, choice)
+                machine.ran = []
+                if run.todo():
+                    run.run(None, idle)
+                seen = self.report = run.report
+                yield ("failed" if seen["problems"] else "ok", len(machine.ran), seen["timeouts"], seen["choices"])
+
+        class SlowWrong(list):
+            """2.in 要 2500ms 才答错；界限不够时表现为超时。"""
+
+        original = Fake.run
+        def run(machine, program, names, relax, wait=local_judge.STOP):
+            for case in original(machine, program, names, relax, wait):
+                if isinstance(machine.times, SlowWrong) and case.name == "2.in" and case.verdict == "AC":
+                    case.verdict = "WA"
+                yield case
+        Fake.run = run
+        slow_wrong = SlowWrong([10, 2500, "WA"])
+        late = ["2.in"]
+        both = ["wide", "accept"]
+        self.assertEqual(list(choose("wrong", slow_wrong, None, "wide", **answer)), [("failed", 13, late, both), ("ok", 1, [], [])], "只重跑超时的测试点")
+        self.assertIn("放宽后没有超时：2", str(self.report["warnings"]))
+        self.assertTrue(self.report["relied"])
+        self.assertEqual(list(choose("wrong", slow_wrong, None, "accept", **answer)), [("failed", 13, late, both), ("ok", 0, late, [])], "接受时不用重跑")
+        self.assertIn("只提醒：2", str(self.report["warnings"]))
+        self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "wide", None, **answer)], [("ok", 3), ("failed", 13)], "不再放宽时全部重跑")
+        self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "accept", None, **answer)], [("ok", 2), ("failed", 0)])
+        self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, None, None, prefer="wide", **answer)], [("ok", 3), ("ok", 0)], "偏好设置")
+        self.assertEqual([one[:2] for one in choose("wrong", slow_wrong, "strict", None, prefer="accept", **answer)], [("failed", 13), ("ok", 0)], "单独的选择优先")
+        every = SlowWrong([9000, 2500, 9000])
+        self.assertEqual([one[0] for one in choose("wrong", every, None, "wide", **answer)], ["failed", "failed"], "放宽后仍超时")
+        self.assertEqual(self.report["choices"], ["accept"])
+        self.assertEqual(list(choose("std", [10, 2500], None, "wide"))[1], ("ok", 1, [], []), "标程也可以放宽")
+        self.assertEqual(list(choose("std", [10, 2500], None, "accept"))[1], ("failed", 0, ["2.in"], ["wide"]), "标程不能接受超时")
+        self.assertEqual(list(choose("wrong", [10] * 2 + [2500] * 8, None, "wide", **wrong))[1][0], "ok", "预期超时的解法不受影响")
+        self.assertEqual(self.report["score"], 20)
+
+    def test_choose_what_an_unexpected_timeout_means(self):
+        """选择保存在题目中，验题、单独评测与批量检查都按它处理。"""
+        self.judging()
+        slow = "int main() { auto end = chrono::steady_clock::now() + chrono::milliseconds(500); while (chrono::steady_clock::now() < end); puts(\"x\"); }"
+        out, report = self.verify({"wrong.cpp": slow}, 1, count=2, solutions=[{"source": "wrong.cpp", "kind": "idea", "expect": "WA"}])
+        self.assertIn("[choose]", out)
+        self.assertEqual((report["solutions"][1]["timeouts"], report["solutions"][1]["choices"]), (["1.in", "2.in"], ["wide", "accept"]))
+        pdir, saved = self.root / "sum", self.root / "sum" / ".aho" / "timeouts.json"
+
+        def run(script, *options, code=0):
+            done = subprocess.run([sys.executable, str(GEN / script), *map(str, options)], capture_output=True, text=True, encoding="utf-8",
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+            return done.stdout + done.stderr
+
+        self.assertIn("只重跑 1 份解法的 2 个测试点", run("verify_solutions.py", pdir, "--on-timeout", "wrong.cpp=wide"))
+        self.assertEqual(json.loads(saved.read_text()), {"wrong.cpp": "wide"})
+        judged = run("local_judge.py", pdir, "--source", pdir / "wrong.cpp")
+        self.assertIn("按 900ms 判断", judged)
+        self.assertNotIn("TLE", judged)
+        run("verify_solutions.py", pdir, "--on-timeout", "default", code=1)
+        self.assertEqual(json.loads(saved.read_text()), {})
+        batch = ("batch_check.py", "--root", self.root, "--steps", "verify", "--failed", "--on-timeout")
+        self.assertIn("不该超时却超时的解法", run(*batch[:5], code=1))
+        self.assertNotIn("没有通过：", run(*batch, "accept"))
+        self.assertEqual(json.loads(saved.read_text()), {"wrong.cpp": "accept"})
+        run(*batch, "default", code=1)
+        for option, text in (("no.cpp=wide", "没有这份解法"), ("std/std.cpp=accept", "标程不能接受超时"), ("wrong.cpp=x", "方式应为")):
+            self.assertIn(text, run("verify_solutions.py", pdir, "--on-timeout", option, code=1))
+        self.judging(onTimeout="wide")
+        run("verify_solutions.py", pdir)
+        self.judging(onTimeout="wide", wideFactor=1.3)
+        run("verify_solutions.py", pdir, code=1)
+
     def test_retest_rule(self):
         with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict(os.environ, {"AHO_HOME": home}):
             path = os.path.join(home, "retest.json")

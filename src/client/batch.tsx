@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import { BATCH_STEPS, OJ_LABELS, PACKAGE_LABELS } from '../api/contract.js'
-import type { BatchItem, BatchJob, BatchStep, GitState, PackageKind, ProblemEdit, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import type { BatchItem, BatchJob, BatchStep, GitState, PackageKind, ProblemEdit, ProblemEntry, TimeoutRule, WorkbenchState } from '../api/contract.js'
 import { MAX_DIFFICULTY, nextContestId } from '../api/pick.js'
 import { fetchBatch } from './api.js'
 import { CredentialForm } from './credential.js'
@@ -438,6 +438,11 @@ export function BatchDetail(props: JobProps): ReactElement {
   const rest = job.items.filter((item) => item.status !== 'failed')
   const redo = job.items.filter((item) => item.status !== 'ok')
   const dirs = redo.map((item) => item.name)
+  const late = (rule: TimeoutRule): string[] => job.items.filter((item) => item.timeouts?.includes(rule)).map((item) => item.name)
+  const handle = (rule: TimeoutRule, label: string, title: string): ReactElement | null => late(rule).length === 0 ? null : (
+    <button type="button" className="aho-btn" title={title} disabled={disabled}
+      onClick={() => void run('batch', '批量检查', { kind: 'batch-check', dirs: late(rule), steps: ['verify'], onTimeout: rule })}>{label} {late(rule).length} 道</button>
+  )
   return (
     <>
       {running ? (
@@ -449,6 +454,13 @@ export function BatchDetail(props: JobProps): ReactElement {
         <>
           <Rows title={job.op === 'check' ? `没有通过 ${failed.length} 道` : `失败 ${failed.length} ${job.op === 'contest-build' ? '场' : '道'}`} items={failed} row={row} />
           <Rows title={failed.length === 0 ? '全部' : '其余'} items={rest} row={row} />
+          {running || job.items.every((item) => item.timeouts === undefined) ? null : (
+            <div className="aho-row">
+              <span className="aho-hint">有不该超时的解法超时，可能只是这台电脑较慢。可以一起处理，也可以到各题的「验题」中逐份选择。</span>
+              {handle('wide', '全部放宽后重测', '只重跑超时的测试点')}
+              {handle('accept', '全部接受超时', '错解与暴力超时只提醒，标程不变')}
+            </div>
+          )}
           {running || redo.length === 0 || job.op !== 'check' && job.op !== 'publish' ? null : (
             <div className="aho-row">
               {job.op === 'check'
