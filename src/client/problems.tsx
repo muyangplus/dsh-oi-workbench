@@ -3,11 +3,12 @@
  *
  * @module @muyangplus/algohone/client/problems
  */
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import { PACKAGE_LABELS } from '../api/contract.js'
-import type { BuildTarget, GitState, OjProfile, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import type { BatchJob, BuildTarget, GitState, OjProfile, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import { BatchBar, BatchJobPage, BatchPage } from './batch.js'
 import { useSavedChecks } from './checks.js'
 import { DataTools } from './data-tools.js'
 import { agentPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
@@ -15,7 +16,7 @@ import type { Step } from './flow.js'
 import { changedFiles, GitSection } from './git.js'
 import { BoxIcon, CheckIcon, EyeIcon, FolderIcon, ListIcon, PlayIcon, UploadIcon } from './icons.js'
 import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.js'
-import type { SplitItem } from './layout.js'
+import type { SplitItem, Ticks } from './layout.js'
 import { PublishForm } from './publish.js'
 import { CopyPrompt, ReviewSection } from './review.js'
 import { splitName, targetLabel } from './shared.js'
@@ -111,6 +112,11 @@ export function ProblemsTab(props: {
   readonly onView: (view: ProblemView) => void
   readonly startOpen: boolean
   readonly onSelect: (name: string) => void
+  readonly ticks: Ticks
+  /** The running or last operation on several problems. */
+  readonly job: BatchJob | null
+  readonly onDismiss: () => void
+  readonly onOpen: (name: string) => void
   readonly onImport: (file: File) => void
   readonly onConnect: () => void
   /** Output of the last command on this problem. */
@@ -120,7 +126,14 @@ export function ProblemsTab(props: {
   const { problem } = props
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ProblemFilter>('all')
+  // With the batch page on the right, a click on a problem leaves it and ticking comes back to it.
+  const [away, setAway] = useState(false)
+  // A narrow panel shows the list or the page, so there the page is opened with a button.
+  const [opened, setOpened] = useState(false)
   const [targets, setTargets] = useState<Record<string, BuildTarget>>({})
+
+  const toggle = props.ticks.toggle
+  const tick = useCallback((key: string, order?: readonly string[]): void => { setAway(false); toggle(key, order) }, [toggle])
 
   if (problem === undefined) {
     return (
@@ -144,6 +157,14 @@ export function ProblemsTab(props: {
   const words = query.trim().toLowerCase()
   const shown = problems.filter((entry) => entry.name.toLowerCase().includes(words)
     && (filter === 'all' || groupOf(entry) === filter))
+  const { ticks, job } = props
+  const picked = problems.filter((entry) => ticks.picked.has(entry.name))
+  const allShown = shown.length > 0 && shown.every((entry) => ticks.picked.has(entry.name))
+  const paged = props.state.batchView === 'page'
+  const batch = { state: props.state, git: props.git, selected: picked, disabled: props.busy !== null, run: props.run, onConnect: props.onConnect, onClear: () => ticks.set([]) }
+  const page = !paged || away ? null
+    : job !== null ? <BatchJobPage job={job} state={props.state} disabled={props.busy !== null} run={props.run} onDismiss={props.onDismiss} onOpenProblem={(name) => { setAway(true); props.onOpen(name) }} />
+      : picked.length > 0 ? <BatchPage {...batch} /> : null
   const filters: readonly { readonly key: ProblemFilter; readonly label: string }[] = [
     { key: 'all', label: `全部 ${problems.length}` },
     { key: 'wip', label: `制作中 ${groups.filter((group) => group === 'wip').length}` },
@@ -152,12 +173,16 @@ export function ProblemsTab(props: {
   ]
 
   return (
+    <>
     <SplitView
       label="题目列表"
       items={shown.map((entry) => problemRow(entry, changedFiles(props.git, entry.name), profiles))}
       selected={problem.name}
-      onSelect={props.onSelect}
+      onSelect={(name) => { setAway(true); props.onSelect(name) }}
+      ticks={{ ...ticks, toggle: tick }}
       startOpen={props.startOpen}
+      forceOpen={page !== null && opened}
+      onBack={() => setOpened(false)}
       top={(
         <div className="aho-list-top">
           <input
@@ -183,11 +208,15 @@ export function ProblemsTab(props: {
             <Highlight />
           </div>
           <ImportButton busy={props.busy} onImport={props.onImport} />
+          <div className="aho-list-count">
+            <span>{shown.length === problems.length ? `共 ${problems.length} 道` : `符合 ${shown.length} 道`}{picked.length === 0 ? '' : `，已选 ${picked.length} 道`}</span>
+            <button type="button" className="aho-link" disabled={shown.length === 0} onClick={() => { setAway(false); ticks.set(allShown ? picked.filter((entry) => !shown.includes(entry)).map((entry) => entry.name) : [...new Set([...picked, ...shown].map((entry) => entry.name))]) }}>{allShown ? '取消全选' : '全选'}</button>
+          </div>
         </div>
       )}
       empty={<p className="aho-list-empty">没有符合条件的题目</p>}
     >
-      <ProblemDetail
+      {page ?? <ProblemDetail
         key={problem.name}
         state={props.state}
         git={props.git}
@@ -200,8 +229,18 @@ export function ProblemsTab(props: {
         onTarget={(target) => setTargets((current) => ({ ...current, [problem.name]: target }))}
         onConnect={props.onConnect}
         output={props.output}
-      />
+      />}
     </SplitView>
+    {page !== null && opened || job !== null && !paged || picked.length === 0 && job === null ? null : !paged ? <BatchBar {...batch} /> : (
+      <div className={page === null ? 'aho-dock' : 'aho-dock is-narrow-only'} role="region" aria-label="批量操作">
+        <div className="aho-dock-bar">
+          <strong>{job !== null ? job.title : `已选 ${picked.length} 道题`}</strong>
+          <button type="button" className="aho-btn primary" onClick={() => { setAway(false); setOpened(true) }}>批量操作</button>
+          {job !== null ? null : <button type="button" className="aho-btn ghost" onClick={() => ticks.set([])}>清除</button>}
+        </div>
+      </div>
+    )}
+    </>
   )
 }
 

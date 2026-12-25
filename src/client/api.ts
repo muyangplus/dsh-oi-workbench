@@ -14,6 +14,7 @@
 import type {
   ActionOutcome,
   AnalysisJob,
+  BatchJob,
   ApiEnvelope,
   GitDiff,
   GitState,
@@ -52,6 +53,7 @@ const LONG_ACTION_TIMEOUTS_MS: Partial<Record<WorkbenchAction['kind'], number>> 
   generate: 31 * 60_000,
   doctor: 7 * 60_000,
   build: 11 * 60_000,
+  'blind-export': 11 * 60_000,
   'syncoj-publish': 16 * 60_000,
   'oj-compare': 16 * 60_000,
   verify: 31 * 60_000,
@@ -160,6 +162,11 @@ export function fetchSavedChecks(dir: string): Promise<ApiResult<readonly SavedC
 /** Read the running or most recent publication. */
 export function fetchPublishJob(): Promise<ApiResult<PublishJob | null>> {
   return request<PublishJob | null>('/publish', { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read the running or most recent operation on many problems. */
+export function fetchBatch(): Promise<ApiResult<BatchJob | null>> {
+  return request<BatchJob | null>('/batch', { method: 'GET' }, STATE_TIMEOUT_MS)
 }
 
 /** Read the running or most recent verification of each problem. */

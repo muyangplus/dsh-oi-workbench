@@ -22,15 +22,55 @@ export interface SplitItem {
   readonly extra?: ReactNode
 }
 
+/** Ticked entries of a list, for operations on several of them. */
+export interface Ticks {
+  readonly picked: ReadonlySet<string>
+  /** With `order`, everything listed between this entry and the last one ticked follows. */
+  readonly toggle: (key: string, order?: readonly string[]) => void
+  readonly set: (keys: readonly string[]) => void
+}
+
+export function useTicks(): Ticks {
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const last = useRef<string | null>(null)
+  // Both are stable, so that ticking one row does not render the others.
+  const set = useCallback((keys: readonly string[]): void => { last.current = null; setPicked(new Set(keys)) }, [])
+  const toggle = useCallback((key: string, order: readonly string[] = []): void => {
+    const ends = [order.indexOf(last.current ?? key), order.indexOf(key)]
+    const keys = ends.includes(-1) ? [key] : order.slice(Math.min(...ends), Math.max(...ends) + 1)
+    last.current = key
+    setPicked((before) => {
+      const next = new Set(before)
+      for (const entry of keys) {
+        if (before.has(key)) next.delete(entry)
+        else next.add(entry)
+      }
+      return next
+    })
+  }, [])
+  return { picked, toggle, set }
+}
+
 /** One row of the list. Memoized, so that a long list stays cheap while the detail next to it changes. */
 const SplitRow = memo(function SplitRow(props: {
   readonly item: SplitItem
   readonly active: boolean
   readonly onSelect: (key: string) => void
+  /** Absent when the list has no check boxes. */
+  readonly ticked?: boolean | undefined
+  readonly onTick?: ((key: string, range: boolean) => void) | undefined
 }): ReactElement {
-  const { item, active } = props
+  const { item, active, onTick } = props
   return (
-    <li>
+    <li className={props.ticked === undefined ? undefined : props.ticked ? 'has-tick is-ticked' : 'has-tick'}>
+      {props.ticked === undefined ? null : (
+        <input
+          type="checkbox"
+          aria-label={`选择 ${item.title}`}
+          checked={props.ticked}
+          onChange={(event) => onTick?.(item.key, (event.nativeEvent as MouseEvent).shiftKey)}
+        />
+      )}
       <button
         type="button"
         className={active ? 'aho-item is-active' : 'aho-item'}
@@ -56,6 +96,8 @@ export function SplitView(props: {
   readonly items: readonly SplitItem[]
   readonly selected: string | undefined
   readonly onSelect: (key: string) => void
+  /** Adds a check box to every row. */
+  readonly ticks?: Ticks
   /** Controls above the list. */
   readonly top?: ReactNode
   /** Shown in place of an empty list. */
@@ -72,6 +114,11 @@ export function SplitView(props: {
   const detail = useRef<HTMLDivElement>(null)
   const { onSelect, selected } = props
   const select = useCallback((key: string): void => { onSelect(key); setOpened(true) }, [onSelect])
+  const { ticks, items } = props
+  const order = useRef(items)
+  order.current = items
+  const toggle = ticks?.toggle
+  const tick = useCallback((key: string, range: boolean): void => toggle?.(key, range ? order.current.map((item) => item.key) : undefined), [toggle])
   // Another entry starts at its top, not where the previous one was scrolled to.
   useLayoutEffect(() => { detail.current?.scrollTo(0, 0) }, [selected])
   return (
@@ -80,7 +127,7 @@ export function SplitView(props: {
         {props.top}
         {props.items.length === 0 ? props.empty : (
           <ul className="aho-items">
-            {props.items.map((item) => <SplitRow key={item.key} item={item} active={item.key === selected} onSelect={select} />)}
+            {props.items.map((item) => <SplitRow key={item.key} item={item} active={item.key === selected} onSelect={select} ticked={props.ticks?.picked.has(item.key)} onTick={props.ticks === undefined ? undefined : tick} />)}
           </ul>
         )}
       </aside>

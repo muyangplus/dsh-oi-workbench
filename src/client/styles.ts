@@ -1959,6 +1959,140 @@ export const STYLES = `
   max-width: 150px;
 }
 
+/* --- operations on several entries ----------------------------------------- */
+.aho-list-count {
+  display: flex;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--aho-text-2);
+}
+.aho-items > li.has-tick {
+  position: relative;
+}
+.has-tick > input {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  left: 12px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  opacity: 0.45;
+  accent-color: var(--aho-brand-fill);
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.has-tick > .aho-item {
+  padding-left: 38px;
+}
+.has-tick:hover > input,
+.has-tick > input:is(:checked, :focus-visible) {
+  opacity: 1;
+}
+.has-tick.is-ticked > .aho-item:not(.is-active) {
+  background: color-mix(in srgb, var(--aho-blue) 8%, transparent);
+}
+.aho-dock {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--aho-border);
+  animation: aho-rise 0.2s var(--aho-ease);
+}
+.aho-dock.is-narrow-only {
+  display: none;
+}
+.aho-dock-bar,
+.aho-dock-window {
+  border: 1px solid var(--aho-border-strong);
+  border-radius: 14px;
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+}
+.aho-dock-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+}
+.aho-dock-bar > strong {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aho-dock-bar > .aho-btn.is-open:not(.primary) {
+  border-color: var(--aho-brand);
+  color: var(--aho-brand);
+}
+.aho-dock-window {
+  position: absolute;
+  right: 14px;
+  bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(760px, calc(100% - 28px));
+  max-height: min(60vh, 560px);
+  overflow: auto;
+  padding: 16px 18px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.18);
+  animation: aho-rise 0.18s var(--aho-ease);
+}
+.aho-dock-window > * {
+  flex: none;
+}
+.aho-dock-window > h3 {
+  padding-right: 34px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.aho-dock-window > .aho-btn.icon {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+}
+/* The window is a card already. */
+.aho-dock-window .aho-section {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+.aho-dock-window .aho-section > h3 {
+  font-size: 13px;
+}
+.aho-dock-bar > .aho-btn,
+.aho-dock .aho-btn.is-folded {
+  white-space: nowrap;
+}
+.aho-dock .aho-btn.is-folded {
+  display: none;
+}
+.aho-batch-list {
+  max-height: 240px;
+  overflow: auto;
+}
+.aho-batch-progress .aho-progress-bar {
+  display: block;
+  width: 100%;
+}
+.aho-topic-ticks > li > input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--aho-brand-fill);
+}
+
+@container (max-width: 900px) {
+  .aho-dock-bar > .aho-btn.is-foldable {
+    display: none;
+  }
+  .aho-dock .aho-btn.is-folded {
+    display: inline-flex;
+  }
+}
 @container (min-width: 701px) and (max-width: 1080px) {
   .aho-head {
     width: 57px;
@@ -1994,6 +2128,9 @@ export const STYLES = `
   }
 }
 @container (max-width: 700px) {
+  .aho-dock.is-narrow-only {
+    display: block;
+  }
   .aho-shell {
     flex-direction: column;
   }
