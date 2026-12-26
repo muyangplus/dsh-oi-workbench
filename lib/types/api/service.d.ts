@@ -159,7 +159,7 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} for an unknown action or a malformed field.
      */
     act(action: WorkbenchAction): Promise<ActionOutcome>;
-    /** Save, restore or push versions; a refusal of git is an answer, not a crash. */
+    /** Save, restore, push or move versions; a refusal of git is an answer, not a crash. */
     private gitAct;
     private gitAnswer;
     /** Run `tools/check_problem.py` against one problem directory. */

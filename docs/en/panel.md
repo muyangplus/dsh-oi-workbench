@@ -212,7 +212,7 @@ If the root is already in a git repository, that one is used.
 - **See changes**: "改 3" in the problem list means that 3 files have not been saved. See the changes under Versions (版本) in the problem details.
 - **Save**: save one problem in its details, or save all problems as one version in the Versions tab. Only files in problem directories are committed, and anything else you have staged is not affected.
 - **Restore**: click Restore (退回) on an earlier version in the problem details. The current content is saved first, so you can come back to it.
-- **Push**: pushes to the remote repository you have already configured, using your computer's git login. Check the address and content first, then confirm. Remote content is never overwritten by force.
+- **Push**: pushes to the remote repository set under Repository (仓库), using your computer's git login. Check the address and content first, then confirm. Remote content is never overwritten by force.
 
 Test data is not saved by default, and problems with a generator can [regenerate it](checking.md#regenerate-data). Handwritten inputs go in `generator/manual/` and are saved with the problem.
 For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Data files that have been saved before are saved with the problem whenever they change. Source files in `data/`, such as a checker or interactor, are saved like any other file.
@@ -223,6 +223,30 @@ Files over 100 MB cannot be saved because GitHub does not accept them. `data-bac
 
 Before pushing, the remote repository is accessed once without login information to see whether it is public. If it is public or this cannot be determined, you must tick a box before pushing.
 This only shows whether it is visible without logging in, not who its members are.
+
+### Change the remote repository
+
+In the Versions tab, click Set (设置) or Change (更换) next to Remote repository (远程仓库) and enter an address. The panel first checks whether it can be reached, whether it is public, and whether it holds other content, and then asks you to confirm.
+You can enter an HTTPS address, an SSH address, or the full path of a folder on this computer, which is created if it does not exist.
+
+- An address with a username or password in it is not saved. Signing in is left to your computer's git.
+- Only the setting on this computer changes, and the previous remote is not affected. Versions the new repository lacks count as not pushed again.
+- After Stop using the remote (停用远程仓库), versions are saved only on this computer.
+
+### Change where versions are kept
+
+Click Change (更改) next to Location (位置) and choose one of three ways:
+
+| Choice | Result | Note |
+|---|---|---|
+| Move only the version records (只搬版本记录) | Problems stay where they are and the history goes to another folder. Agents and git commands work as before | While that folder cannot be read, you cannot see the history or save. You can point to its new path, or move the records back |
+| Keep a second copy (原位不动，另存一份) | Every version saved in the panel is also synced to another folder | Test data that was never saved is not included. Get everything back with `git clone <folder>` |
+| Move the whole workbench (整个题库一起搬) | Problems and history are copied in full to a new directory | Reopen the panel and agents there. The old directory is kept for you to delete once you have checked the new one |
+
+Everything is copied and verified first, and nothing changes if the copy is incomplete. The target must be a new or empty folder outside the workbench.
+The location cannot be changed in the panel if the repository is in a parent directory of the workbench, or if it uses git worktrees or submodules.
+
+### Branches and conflicts
 
 The panel does not handle branches, merges, or conflicts. It stops and explains why, and you can ask the agent or use git directly.
 
