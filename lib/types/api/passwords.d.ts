@@ -1,0 +1,21 @@
+import type { CommandResult } from './contract.js';
+/** Runs `password_vault.py`. */
+type RunVault = (args: readonly string[], env: NodeJS.ProcessEnv) => Promise<CommandResult>;
+export declare class PasswordVault {
+    private readonly file;
+    private readonly run;
+    /**
+     * @param file - lists the remembered names, and on Windows holds the encrypted passwords.
+     * @param run - runs the script.
+     */
+    constructor(file: string, run: RunVault);
+    /** Whether this computer has somewhere to keep passwords. */
+    available(): boolean;
+    /** Whether a password is remembered under this name; does not ask the operating system. */
+    has(name: string): boolean;
+    get(name: string): Promise<string>;
+    set(name: string, password: string): Promise<void>;
+    delete(name: string): Promise<void>;
+    private act;
+}
+export {};

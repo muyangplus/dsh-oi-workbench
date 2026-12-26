@@ -145,7 +145,7 @@
 | `oj-set-active` | `id` | 设为默认档案 | 写入 OJ 配置 |
 | `oj-test` | `id` | 对档案 `base` 做 HTTP 可达性探测 | 不启动登录：用 `net_route.py` 走与登录相同的线路，只回显状态码、耗时与线路，不发送凭据 |
 | `oj-login` | `id` | 用凭据登录并确认权限，不改动 OJ | `publish_problem.py --check-login` |
-| `oj-sign-in` | `id`、`password` | 用档案的 `user` 与密码登录，只保留取得的登录状态，见 §4 | 设置同名环境变量 |
+| `oj-sign-in` | `id`、`password`、`remember` | 用档案的 `user` 与密码登录，只保留取得的登录状态；`remember` 为真时另由操作系统保管密码，见 §4 | 设置同名环境变量 |
 | `oj-credential-set` | `id`、`value`、`token` | 保存凭据；`token` 为真时 `value` 是从浏览器复制的内容，从中识别 Cookie 或 Token，见 §4 | 设置同名环境变量 |
 | `oj-credential-clear` | `id` | 清除登录状态与已保存的凭据 | 无 |
 | `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
@@ -246,6 +246,9 @@
   填了 `user` 时它是密码；没填时是 Cookie 或 Token。SyncOJ 的总是访问令牌。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
 - 在面板中登录后使用登录状态，忽略 `credentialEnv`。登录状态按档案的 `id`、`kind`、`base` 与 `user` 保存，改动其中一项或删除档案时清除。
   DOMjudge 的会话很快失效，所以改为把密码留在进程内存中。
+- 用户勾选「记住密码」时，密码经 `password_vault.py` 交给操作系统保管（DPAPI、钥匙串或密钥环），名称与登录状态相同，一起清除。
+  使用前确认登录仍有效，失效时用它重新登录；被 OJ 拒绝的密码只试一次，等用户重新登录。
+- 档案的 `route` 为 `direct` 或 `proxy` 时固定线路，`proxy` 是代理地址，省略时使用系统代理。没有 `route` 时按环境变量与系统代理选择。
 - 在 DSH 中，登录状态由它的凭据服务保存与读取。独立面板读取环境变量，在面板里填写的值只留在进程内存中。
   面板只能写入以 `HYDRO_`、`HOJ_`、`SYNCOJ_`、`DOMJUDGE_`、`QDUOJ_`、`UOJ_`、`AHO_` 开头的凭据名，避免覆盖模型密钥等无关凭据。
 - 连接测试只对档案的 `base` 做 HTTP 可达性探测并回显状态码与耗时，**不发送凭据**；登录检查才会使用凭据。

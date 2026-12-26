@@ -235,7 +235,7 @@ def format_problems(page, text):
 
 
 # 能直接运行，但只供其他脚本调用或自测，不写进参考文档。
-INTERNAL_SCRIPTS = {"run_limited.py", "python_host.py", "hoj_api.py"}
+INTERNAL_SCRIPTS = {"run_limited.py", "python_host.py", "password_vault.py", "hoj_api.py"}
 
 
 def reference_coverage_check():

@@ -3,7 +3,7 @@
  *
  * @module @muyangplus/algohone/client/credential
  */
-import { useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import { OJ_LABELS } from '../api/contract.js'
@@ -35,8 +35,24 @@ const PASSWORD_HINTS: Readonly<Record<OjKind, string>> = {
   uoj: ONCE,
 }
 
-export function signInHint(kind: OjKind, mode: SignInMode): string {
-  return mode === 'password' ? PASSWORD_HINTS[kind] : PASTE_HINTS[kind]
+const REMEMBER_HINT = '密码由操作系统加密保管，只有当前系统用户能取出。能操作这台已解锁电脑的人和程序也能用它登录。'
+
+export function signInHint(kind: OjKind, mode: SignInMode, remember: boolean): string {
+  return mode === 'token' ? PASTE_HINTS[kind] : remember ? REMEMBER_HINT : PASSWORD_HINTS[kind]
+}
+
+/** Whether the operating system can keep passwords. */
+export const CanRemember = createContext(false)
+
+/** Choice to have the operating system keep the password. */
+export function RememberCheck(props: { readonly checked: boolean; readonly onChange: (checked: boolean) => void }): ReactElement {
+  const able = useContext(CanRemember)
+  return (
+    <label className="aho-check">
+      <input type="checkbox" checked={able && props.checked} disabled={!able} onChange={(event) => props.onChange(event.target.checked)} />
+      {able ? '记住密码，登录失效后自动重新登录' : '记住密码（需要先安装 secret-tool 与桌面密钥环）'}
+    </label>
+  )
 }
 
 /** Usual environment variable for the credential of a connection. */
@@ -74,9 +90,9 @@ export function SecretField(props: { readonly mode: SignInMode; readonly value: 
 }
 
 /** Sign in to a saved connection. Resolves to whether it worked. */
-export async function signIn(run: RunAction, profile: OjProfile, mode: SignInMode, secret: string): Promise<boolean> {
+export async function signIn(run: RunAction, profile: OjProfile, mode: SignInMode, secret: string, remember: boolean): Promise<boolean> {
   const title = `登录 ${profile.name || OJ_LABELS[profile.kind]}`
-  if (mode === 'password') return run(`oj-login:${profile.id}`, title, { kind: 'oj-sign-in', id: profile.id, password: secret })
+  if (mode === 'password') return run(`oj-login:${profile.id}`, title, { kind: 'oj-sign-in', id: profile.id, password: secret, remember })
   return await run(`oj-credential:${profile.id}`, title, { kind: 'oj-credential-set', id: profile.id, value: secret, token: true })
     && await run(`oj-login:${profile.id}`, title, { kind: 'oj-login', id: profile.id })
 }
@@ -85,6 +101,8 @@ export function CredentialForm(props: {
   readonly profile: OjProfile
   readonly disabled: boolean
   readonly run: RunAction
+  /** The password is remembered now. */
+  readonly remembered?: boolean
   readonly onSaved?: () => void
   /** More buttons. */
   readonly children?: ReactNode
@@ -93,6 +111,7 @@ export function CredentialForm(props: {
   const [mode, setMode] = useState<SignInMode>(profile.user === '' ? 'token' : 'password')
   const [user, setUser] = useState(profile.user)
   const [secret, setSecret] = useState('')
+  const [remember, setRemember] = useState(props.remembered === true)
   const byPassword = mode === 'password'
 
   const submit = async (): Promise<void> => {
@@ -105,7 +124,7 @@ export function CredentialForm(props: {
     }
     setSecret('')
     if (next !== profile && !await run(`oj-save:${profile.id}`, `保存 OJ 连接 ${profile.name}`, { kind: 'oj-save', profile: next })) return
-    if (await signIn(run, next, mode, secret)) props.onSaved?.()
+    if (await signIn(run, next, mode, secret, remember)) props.onSaved?.()
   }
 
   return (
@@ -128,7 +147,8 @@ export function CredentialForm(props: {
         <button type="submit" className="aho-btn primary" disabled={props.disabled || secret.trim() === '' || (byPassword && user.trim() === '')}>登录</button>
         {props.children}
       </div>
-      <p className="aho-hint">{signInHint(profile.kind, mode)}</p>
+      {byPassword ? <RememberCheck checked={remember} onChange={setRemember} /> : null}
+      <p className="aho-hint">{signInHint(profile.kind, mode, remember)}</p>
     </form>
   )
 }

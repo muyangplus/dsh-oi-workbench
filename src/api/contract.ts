@@ -196,6 +196,10 @@ export interface OjProfile {
   readonly user: string
   /** Name of the environment variable to use when nothing was entered in the panel. It holds the password when there is a {@link user} (except for SyncOJ, which only takes access tokens), and otherwise a cookie or token. */
   readonly credentialEnv: string
+  /** How to reach the OJ. Left out, it follows the environment and the system proxy; `proxy` uses {@link proxy}, or the system proxy when that is left out. */
+  readonly route?: 'direct' | 'proxy'
+  /** HTTP proxy for the route `proxy`, such as `http://127.0.0.1:7890`. */
+  readonly proxy?: string
 }
 
 /** Persisted OJ configuration. */
@@ -210,6 +214,8 @@ export interface CredentialStatus {
   readonly configured: boolean
   /** Signed in from the panel, rather than with an environment variable or a password saved by an earlier version. */
   readonly signedIn?: true
+  /** The operating system keeps the password, and an expired login is renewed with it. */
+  readonly remembered?: true
   /** Layer supplying the value: `env`, `memory`, or one named by the DSH credential service. */
   readonly source?: string
 }
@@ -1047,6 +1053,8 @@ export interface WorkbenchState {
   readonly oj: OjConfig
   /** Credential availability by the id of the OJ profile. */
   readonly credentials: Readonly<Record<string, CredentialStatus>>
+  /** Whether the operating system can keep passwords. */
+  readonly canRemember: boolean
   readonly contests: readonly ContestEntry[]
   /** Ids of the contests with saved scores of every contestant. */
   readonly scored: readonly string[]
@@ -1332,8 +1340,8 @@ export type WorkbenchAction =
   | { readonly kind: 'oj-test'; readonly id: string }
   /** Sign in with the stored credential, without changing anything on the OJ. */
   | { readonly kind: 'oj-login'; readonly id: string }
-  /** Sign in as the profile's user. Only the cookie or token obtained is kept. DOMjudge sessions end after minutes, so its password stays in memory instead. */
-  | { readonly kind: 'oj-sign-in'; readonly id: string; readonly password: string }
+  /** Sign in as the profile's user. Only the cookie or token obtained is kept, unless `remember` asks the operating system to keep the password. DOMjudge sessions end after minutes, so its password stays in memory instead. */
+  | { readonly kind: 'oj-sign-in'; readonly id: string; readonly password: string; readonly remember?: boolean }
   /** Store a credential. With `token`, it is text copied from the browser, in which the cookie or token is found. */
   | { readonly kind: 'oj-credential-set'; readonly id: string; readonly value: string; readonly token?: boolean }
   | { readonly kind: 'oj-credential-clear'; readonly id: string }

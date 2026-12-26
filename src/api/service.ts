@@ -78,11 +78,12 @@ import { readGuide, readMachine, saveGuide } from './guide.js'
 import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
 import { compareWith, speedAdvice, speedText } from './speed.js'
 import { isRetestTimes, readRetest, saveRetest } from './retest.js'
-import { isUpdateSource, UPDATE_SOURCES } from './update-source.js'
+import { isUpdateSource, normalizeProxy, UPDATE_SOURCES } from './update-source.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
 import { listProblemFiles, readProblemFile } from './files.js'
+import { PasswordVault } from './passwords.js'
 import { readLogin } from './login-text.js'
 import { renderStatement } from './statement.js'
 
@@ -196,6 +197,9 @@ const RULE_NAMES: Readonly<Record<ContestRule, string>> = { oi: 'OI', ioi: 'IOI'
 
 /** Limit of one OJ reachability probe, in milliseconds. The script gives up on each address earlier. */
 const OJ_TEST_TIMEOUT_MS = 30_000
+
+/** How long a login that worked is used without checking it again, when an expired one can be renewed. */
+const LOGIN_TRUST_MS = 10 * 60_000
 
 /** Deepest directory level scanned for problem packages, relative to the root. */
 const MAX_SCAN_DEPTH = 4
@@ -376,6 +380,14 @@ export class WorkbenchService {
   private readonly credentials: CredentialStore
   /** DOMjudge passwords by {@link tokenName}, in memory only: its sessions end too soon to keep one instead. */
   private readonly passwords = new Map<string, string>()
+  /** Passwords the user asked to remember, by {@link tokenName}. */
+  private readonly vault: PasswordVault
+  /** When a login was last seen working, by {@link tokenName}. */
+  private readonly checkedAt = new Map<string, number>()
+  /** Why a remembered password no longer signs in, by {@link tokenName}; it is not tried again until the next sign-in. */
+  private readonly refused = new Map<string, string>()
+  /** Automatic sign-ins under way, by {@link tokenName}. */
+  private readonly renewals = new Map<string, Promise<Secret>>()
   private job: PublishJob | null = null
   /** Settles when the publication in {@link job} has ended. */
   private jobDone: Promise<void> = Promise.resolve()
@@ -398,6 +410,8 @@ export class WorkbenchService {
     this.credentials = options.credentials ?? new ProcessCredentials()
     this.environments = new EnvironmentManager({ projectDir: this.rootDir, homeDir: this.homeDir })
     this.history = new ProblemHistory(this.rootDir)
+    this.vault = new PasswordVault(join(this.homeDir, 'passwords.json'), (args, env) =>
+      this.runPython(this.requireScript(join(this.skillsDir, 'generator', 'password_vault.py')), args, { env, timeoutMs: 90_000 }))
     this.scoreStore = new ScoreStore(this.homeDir)
     this.updater = new Updater({ homeDir: this.homeDir })
     this.inbox = new Inbox(this.homeDir, this.rootDir)
@@ -419,6 +433,7 @@ export class WorkbenchService {
       problems,
       oj,
       credentials: await this.describeCredentials(oj),
+      canRemember: this.vault.available(),
       contests,
       scored: contests.filter(({ id }) => this.scoreStore.has(id)).map(({ id }) => id),
       presets: { current: this.presets.current(), list: this.presets.list() },
@@ -1443,7 +1458,7 @@ export class WorkbenchService {
     const profile = await this.requireOjProfile(action.id)
     const url = profileUrl(profile)
     // Node's fetch ignores proxies; the bridges do not, and the test has to take the route they take.
-    const command = await this.runPython(this.requireScript(join(this.skillsDir, 'generator', 'net_route.py')), [url.href], { timeoutMs: OJ_TEST_TIMEOUT_MS })
+    const command = await this.runPython(this.requireScript(join(this.skillsDir, 'generator', 'net_route.py')), [url.href], { timeoutMs: OJ_TEST_TIMEOUT_MS, env: await this.routeEnv(profile) })
     const name = profile.name || profile.id
     return command.ok
       ? { ok: true, message: `${name} 可达：${resultLine(command, '')}` }
@@ -1464,15 +1479,38 @@ export class WorkbenchService {
     profileUrl(profile)
     if (profile.user === '') throw new BadRequestError('请先填写用户名')
     const password = requireCredential(action.password, 'password')
-    const [login, command] = takeReport<{ readonly token: string }>(
+    const { ok, message, command, login } = await this.exchange(profile, password)
+    if (!ok) return { ok, message, command }
+    const name = tokenName(profile)
+    let note = ''
+    if (action.remember !== true) await this.forgetLogin(profile)
+    else {
+      try {
+        await this.vault.set(name, password)
+      } catch (error) {
+        note = `。没能记住密码：${(error as Error).message}`
+      }
+    }
+    await this.keepLogin(profile, login)
+    this.refused.delete(name)
+    return { ok, message: `${message}${note}`, command, state: await this.state() }
+  }
+
+  /** Sign in with a password. `login` is what to keep: the password for DOMjudge, a cookie or token for the others. */
+  private async exchange(profile: OjProfile, password: string): Promise<{ readonly ok: boolean; readonly message: string; readonly command: CommandResult; readonly login: Secret }> {
+    const [report, command] = takeReport<{ readonly token: string }>(
       await this.runPublisher(profile, ['--check-login', '--print-login'], { value: password, token: false }), 'login')
     const failed = `${profile.name || profile.id} 登录失败`
-    if (!command.ok) return { ok: false, message: resultLine(command, failed), command }
-    if (profile.kind !== 'domjudge' && !login?.token) return { ok: false, message: `${failed}：没有取得登录状态`, command }
-    await this.forgetLogin(profile)
-    if (profile.kind === 'domjudge') this.passwords.set(tokenName(profile), password)
-    else await this.credentials.set(tokenName(profile), login!.token)
-    return { ok: true, message: resultLine(command, failed), command, state: await this.state() }
+    const login: Secret = profile.kind === 'domjudge' ? { value: password, token: false } : { value: report?.token ?? '', token: true }
+    if (command.ok && login.value === '') return { ok: false, message: `${failed}：没有取得登录状态`, command, login }
+    return { ok: command.ok, message: resultLine(command, failed), command, login }
+  }
+
+  private async keepLogin(profile: OjProfile, login: Secret): Promise<void> {
+    const name = tokenName(profile)
+    if (login.token) await this.credentials.set(name, login.value)
+    else this.passwords.set(name, login.value)
+    this.checkedAt.set(name, Date.now())
   }
 
   /** Store or forget the credential of one OJ profile. */
@@ -1487,7 +1525,7 @@ export class WorkbenchService {
     } else {
       if (action.token === true) {
         const login = findLogin(profile.kind, requireString(action.value, 'value'))
-        this.passwords.delete(tokenName(profile))
+        await this.forgetLogin(profile)
         await this.credentials.set(tokenName(profile), login)
       } else {
         const value = requireCredential(action.value, 'value').trim()
@@ -1937,7 +1975,7 @@ export class WorkbenchService {
   ): Promise<CommandResult> {
     const bridge = BRIDGES[profile.kind]
     const script = this.requireScript(join(this.skillsDir, bridge.dir, name))
-    const env: NodeJS.ProcessEnv = Object.fromEntries(SCRIPT_CREDENTIALS.map((name) => [name, undefined]))
+    const env: NodeJS.ProcessEnv = { ...Object.fromEntries(SCRIPT_CREDENTIALS.map((name) => [name, undefined])), ...secret === undefined ? {} : await this.routeEnv(profile) }
     if (secret !== undefined) {
       env[secret.token ? bridge.token : bridge.password] = secret.value
     }
@@ -2349,6 +2387,9 @@ export class WorkbenchService {
     const password = this.passwords.get(tokenName(profile))
     if (password !== undefined) return { value: password, token: false }
     const entered = await this.credentials.resolve(tokenName(profile))
+    if (this.vault.has(tokenName(profile))) {
+      return entered !== undefined && await this.stillSignedIn(profile, { value: entered, token: true }) ? { value: entered, token: true } : this.renewLogin(profile)
+    }
     if (entered !== undefined) return { value: entered, token: true }
     const name = profile.credentialEnv
     const value = name === '' ? undefined : await this.credentials.resolve(name)
@@ -2356,16 +2397,68 @@ export class WorkbenchService {
     return { value, token: profile.user === '' || profile.kind === 'syncoj' }
   }
 
+  /** Whether a login still works. When the OJ cannot be reached the login is not to blame, and the operation itself will report that. */
+  private async stillSignedIn(profile: OjProfile, login: Secret): Promise<boolean> {
+    const name = tokenName(profile)
+    if (Date.now() - (this.checkedAt.get(name) ?? 0) < LOGIN_TRUST_MS) return true
+    const command = await this.runPublisher(profile, ['--check-login'], login)
+    if (command.ok) this.checkedAt.set(name, Date.now())
+    return command.ok || isUnreachable(resultLine(command, ''))
+  }
+
+  /** Sign in again with the remembered password. One that is refused is not sent again, since OJs lock accounts after repeated failures. */
+  private renewLogin(profile: OjProfile): Promise<Secret> {
+    const name = tokenName(profile)
+    const label = profile.name || profile.id
+    const running = this.renewals.get(name)
+    if (running !== undefined) return running
+    const renew = async (): Promise<Secret> => {
+      const refusal = this.refused.get(name)
+      if (refusal !== undefined) throw new BadRequestError(refusal)
+      const password = await this.vault.get(name).catch((error: Error) => { throw new BadRequestError(`取不出 ${label} 记住的密码（${error.message}），请在 OJ 页重新登录`) })
+      const { ok, message, login } = await this.exchange(profile, password)
+      if (!ok) {
+        const reason = `${label} 自动重新登录失败：${message}`
+        if (isUnreachable(message)) throw new BadRequestError(reason)
+        this.refused.set(name, `${reason}。请在 OJ 页重新登录`)
+        throw new BadRequestError(this.refused.get(name)!)
+      }
+      await this.keepLogin(profile, login)
+      return login
+    }
+    const renewal = renew().finally(() => this.renewals.delete(name))
+    this.renewals.set(name, renewal)
+    return renewal
+  }
+
+  /** Environment that makes the scripts take the route chosen for one OJ. */
+  private async routeEnv(profile: OjProfile): Promise<NodeJS.ProcessEnv> {
+    if (profile.route === undefined) return {}
+    const set = (names: readonly string[], value: string | undefined): NodeJS.ProcessEnv => Object.fromEntries(names.flatMap((name) => [[name, value], [name.toUpperCase(), value]]))
+    if (profile.route === 'direct') return { ...set(['http_proxy', 'https_proxy', 'all_proxy'], undefined), ...set(['no_proxy'], '*') }
+    let proxy = profile.proxy
+    if (proxy === undefined) {
+      const found = await this.runPython(this.requireScript(join(this.skillsDir, 'generator', 'net_route.py')), [profileUrl(profile).href, '--system-proxy'], { timeoutMs: OJ_TEST_TIMEOUT_MS })
+      if (!found.ok) throw new BadRequestError(`${profile.name || profile.id}：${resultLine(found, '没有找到系统代理')}`)
+      proxy = found.stdout.trim()
+    }
+    return { ...set(['http_proxy', 'https_proxy'], proxy), ...set(['no_proxy'], undefined) }
+  }
+
   /** Drop what signing in from the panel left behind. */
   private async forgetLogin(profile: OjProfile): Promise<void> {
     this.passwords.delete(tokenName(profile))
     await this.credentials.unset(tokenName(profile))
+    this.checkedAt.delete(tokenName(profile))
+    this.refused.delete(tokenName(profile))
+    await this.vault.delete(tokenName(profile)).catch((error: Error) => { throw new BadRequestError(`没能清除记住的密码：${error.message}`) })
   }
 
   /** Whether each OJ profile has a credential. */
   private async describeCredentials(oj: OjConfig): Promise<Record<string, CredentialStatus>> {
     return Object.fromEntries(await Promise.all(oj.profiles.map(async (profile) => {
       const entered = this.passwords.has(tokenName(profile)) ? { configured: true, source: 'memory' } : await this.credentials.describe(tokenName(profile))
+      if (this.vault.has(tokenName(profile))) return [profile.id, { configured: true, signedIn: true, remembered: true }] as const
       if (entered.configured) return [profile.id, { ...entered, signedIn: true }] as const
       return [profile.id, profile.credentialEnv === '' ? { configured: false } : await this.credentials.describe(profile.credentialEnv)] as const
     })))
@@ -2621,7 +2714,29 @@ function normalizeOjProfile(value: unknown): OjProfile {
     base,
     user: typeof value.user === 'string' ? value.user.trim() : '',
     credentialEnv,
+    ...normalizeRoute(value),
   }
+}
+
+/** Check the route of a profile sent by the panel. */
+function normalizeRoute({ route, proxy }: JsonRecord): Pick<OjProfile, 'route' | 'proxy'> {
+  if (route === undefined) return {}
+  if (route !== 'direct' && route !== 'proxy') throw new BadRequestError('profile.route 必须是 direct 或 proxy')
+  if (route === 'direct' || proxy === undefined || proxy === '') return { route }
+  if (typeof proxy !== 'string') throw new BadRequestError('profile.proxy 必须是字符串')
+  let address: string
+  try {
+    address = normalizeProxy(proxy)
+  } catch (error) {
+    throw new BadRequestError((error as Error).message)
+  }
+  if (!address.startsWith('http://')) throw new BadRequestError('连接 OJ 只支持 HTTP 代理，请填写代理软件的 HTTP 端口，例如 http://127.0.0.1:7890')
+  return { route, proxy: address }
+}
+
+/** Whether a script failed because the OJ could not be reached or was out of order, not because of the login. */
+function isUnreachable(message: string): boolean {
+  return /本次(?:直连|经过代理)|HTTP 5\d\d/.test(message)
 }
 
 /** Name a cookie or token entered in the panel is stored under. It changes with the server and the account, so it is never sent to another one. */
@@ -2671,6 +2786,8 @@ function coerceOjProfile(value: unknown): OjProfile | undefined {
     base: typeof value.base === 'string' ? value.base : '',
     user: typeof value.user === 'string' ? value.user : '',
     credentialEnv: typeof value.credentialEnv === 'string' ? value.credentialEnv : '',
+    ...(value.route === 'direct' || value.route === 'proxy' ? { route: value.route } : {}),
+    ...(value.route === 'proxy' && typeof value.proxy === 'string' ? { proxy: value.proxy } : {}),
   }
 }
 

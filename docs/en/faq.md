@@ -87,13 +87,13 @@ The target judge cannot judge this problem correctly. For example, QDUOJ does no
 The message says whether the connection went through a proxy (经过代理) or directly (直连). The connection test, login, and publishing use the same route:
 the environment variables `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` first, and otherwise the system proxy of Windows or macOS.
 
-- A direct connection times out, but your browser needs a proxy to open the judge: turn on the system proxy, or set `HTTPS_PROXY` and reopen the panel.
-- A connection through a proxy times out: check that the proxy is running. If a judge on your local network needs no proxy, add its host name to `NO_PROXY`.
+- A direct connection times out, but your browser needs a proxy to open the judge: turn on the system proxy, or change the [network route](panel.md#network-route) of the connection to a proxy.
+- A connection through a proxy times out: check that the proxy is running. If a judge on your local network needs no proxy, change the network route to a direct connection.
 - SOCKS proxies and automatic configuration scripts (PAC) are not supported. Use the HTTP port of your proxy instead.
 
 ### You need to log in again after reopening the standalone panel
 
-The standalone panel keeps logins only in memory. Set an environment variable with the same name before starting the panel, and it is read automatically every time.
+The standalone panel keeps logins only in memory. Select [Remember password](panel.md#remember-password) when you log in, and the panel logs in again by itself. You can also set an environment variable with the same name before starting the panel, and it is read automatically every time.
 
 ### HOJ says you have no permission to import problems
 
