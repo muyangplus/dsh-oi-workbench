@@ -18,10 +18,14 @@ import mimetypes
 import os
 import re
 import shutil
+import sys
 import tempfile
 import uuid
 from http.client import HTTPException
 from urllib import error, parse, request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator"))
+from net_route import failure  # noqa: E402
 
 DEFAULT_UA = "algohone-hydro-bridge/1.0"
 
@@ -86,11 +90,11 @@ class HydroClient:
                     pass
             raise HydroError(f"{path}: HTTP {e.code} {body[:300]}", e.code) from e
         except error.URLError as e:
-            raise HydroError(f"{path}: 网络错误 {e.reason}") from e
+            raise HydroError(f"{path}: 网络错误 {failure(e, url)}") from e
         except (HTTPException, OSError) as e:
             # 请求已经发出，只是没有收到完整的回应
             hint = "。请求可能已经生效，重试前请先到 Hydro 核对" if method != "GET" and path != "login" else ""
-            raise HydroError(f"{path}: 连接中断或等待超时（{e}）{hint}") from e
+            raise HydroError(f"{path}: 连接中断或等待超时（{failure(e, url)}）{hint}") from e
 
     def _json(self, method, path, data=None, headers=None):
         status, text, hdrs = self._request(method, path, data, headers)

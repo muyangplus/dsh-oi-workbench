@@ -14,9 +14,14 @@ syncoj_api.py —— SyncOJ 对外接口客户端（纯标准库）。
 """
 
 import json
+import os
+import sys
 import uuid
 from http.client import HTTPException
 from urllib import error, parse, request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator"))
+from net_route import failure  # noqa: E402
 
 USER_AGENT = "algohone-syncoj-bridge/0.1"
 API = "/api/v1/admin"
@@ -69,7 +74,7 @@ class SyncojClient:
             with err:
                 raise self._refusal(err.code, err.read(), err.headers) from None
         except (error.URLError, HTTPException, OSError) as err:
-            raise SyncojError("无法连接 SyncOJ: %s" % getattr(err, "reason", err)) from None
+            raise SyncojError("无法连接 SyncOJ: %s" % failure(err, url)) from None
         if not raw:
             return None
         try:

@@ -156,6 +156,7 @@ The scripts are in the [skill directory](installation.md#where-the-skill-directo
 | `generator/blind_batch.py` | Batch blind review: export the statements of many problems, save the reports, and summarize |
 | `generator/batch_check.py` | Validate, verify, stress test, and check a whole library, optionally regenerating data, and print a summary table |
 | `generator/benchmark.py` | Show and set [how timeouts are decided](checking.md#how-timeouts-are-decided), and measure the speed of your computer |
+| `generator/net_route.py` | Test whether an address can be reached and whether through a proxy, without sending credentials |
 | `generator/speed_check.py` | [Compare the speed of your computer](checking.md#comparing-the-speed-of-your-computer), without suggestions |
 | `generator/make_data.py` | Regenerate all test data, or only recompute the answers |
 | `generator/validate_data.py` | Validate the format and ranges of test data |

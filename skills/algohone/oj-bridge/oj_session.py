@@ -7,11 +7,16 @@ oj_session.py —— DOMjudge、QDUOJ 与 UOJ 客户端共用的 HTTP 会话（�
 """
 
 import json
+import os
 import re
+import sys
 import uuid
 from http.client import HTTPException
 from http.cookiejar import Cookie, CookieJar, eff_request_host
 from urllib import error, parse, request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator"))
+from net_route import failure  # noqa: E402
 
 USER_AGENT = "algohone-oj-bridge/0.1"
 UPLOAD_TIMEOUT = 600
@@ -89,9 +94,9 @@ class Session:
                 with err:
                     return Reply(err.code, err.headers, err.read())
             except (HTTPException, OSError) as broken:
-                raise self._broken(method, broken) from None
+                raise self._broken(method, failure(broken, url)) from None
         except (error.URLError, HTTPException, OSError) as err:
-            raise self._broken(method, getattr(err, "reason", err)) from None
+            raise self._broken(method, failure(err, url)) from None
 
     def _broken(self, method, reason):
         hint = "" if method == "GET" else "。请求可能已经生效，重试前请先到 %s 核对" % self.label
