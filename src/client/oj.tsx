@@ -166,7 +166,8 @@ export function OjTab(props: {
       ...(draft.route === 'proxy' && draft.proxy.trim() !== '' ? { proxy: draft.proxy.trim() } : {}),
       ...(idRule === '' ? {} : { idRule }),
     }
-    const { mode, secret, remember } = draft
+    const { mode, secret } = draft
+    const remember = draft.remember && props.state.rememberProblem === null
     setFormError(null)
     void props.run(`oj-save:${id}`, `保存 OJ 连接 ${name}`, { kind: 'oj-save', profile })
       .then(async (ok) => {
@@ -256,8 +257,8 @@ export function OjTab(props: {
             </div>
             {draft.mode === 'password' ? <RememberCheck checked={draft.remember} onChange={(remember) => setDraft({ ...draft, remember })} /> : null}
             <p className="aho-hint">
-              {signInHint(draft.kind, draft.mode, draft.remember)}
-              {draft.mode === 'password' && draft.remember ? null : props.state.host === 'dsh' && (draft.kind !== 'domjudge' || draft.mode === 'token') ? '登录状态由 DeepSeek Harness 的凭据服务保存。' : '登录状态只留在内存中，关闭面板后需要重新登录。'}
+              {signInHint(draft.kind, draft.mode, draft.remember && props.state.rememberProblem === null)}
+              {draft.mode === 'password' && draft.remember && props.state.rememberProblem === null ? null : props.state.host === 'dsh' && (draft.kind !== 'domjudge' || draft.mode === 'token') ? '登录状态由 DeepSeek Harness 的凭据服务保存。' : '登录状态只留在内存中，关闭面板后需要重新登录。'}
             </p>
           </div>
           <details className="aho-notes">

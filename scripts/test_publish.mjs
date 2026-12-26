@@ -1751,7 +1751,7 @@ test('记住密码：由系统保管，重开面板或登录失效后自动重�
   const logins = () => oj.requests.filter((line) => line === 'POST /api/admin/login').length
   const open = () => new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials: new ProcessCredentials() })
   await connect({ kind: 'hoj', base: oj.base })
-  assert.equal((await service.state()).canRemember, true)
+  assert.equal((await service.state()).rememberProblem, null)
 
   await service.act({ kind: 'oj-sign-in', id: 'oj', password: SECRET })
   assert.deepEqual(kept(), [], '没有勾选时不应保存')
@@ -1818,6 +1818,7 @@ test('记住密码：钥匙串没有加密时不保存，已经存进去的提�
   const refused = await signIn()
   assert.equal(refused.ok, true, '登录本身应当成功')
   assert.match(refused.message, /但没有记住密码：.*没有加密/)
+  assert.equal(refused.state.rememberProblem, 'unencrypted', '之后不用登录就应说明不可用')
   assert.equal(refused.state.exposedPasswords, 2)
   assert.equal(kept().length, 2, '试写的随机值应当删除')
 
@@ -1834,6 +1835,17 @@ test('记住密码：钥匙串没有加密时不保存，已经存进去的提�
   assert.ok(!kept().includes(name))
   assert.match((await signIn()).message, /没有记住密码/)
   assert.deepEqual(kept(), [])
+
+  // 只看默认钥匙串：另一个已加密，换成默认后可以使用；没有 secret-tool 时说明缺少它。
+  const keyrings = join(home, 'xdg', 'keyrings')
+  const problem = async () => (await service.state()).rememberProblem
+  writeFileSync(join(keyrings, 'other.keyring'), 'GnomeKeyring\n\r\0\n')
+  writeFileSync(join(keyrings, 'default'), 'test')
+  assert.equal(await problem(), 'unencrypted')
+  writeFileSync(join(keyrings, 'default'), 'other\n')
+  assert.equal(await problem(), null)
+  rmSync(join(home, 'bin', 'secret-tool'))
+  if (!process.env.PATH.split(':').some((dir) => existsSync(join(dir, 'secret-tool')))) assert.equal(await problem(), 'missing')
 })
 
 test('记住密码：钥匙串没有删除时如实报错，解锁后可以再删', { skip: process.platform !== 'linux' }, async (t) => {

@@ -1160,6 +1160,9 @@ export interface PresetDetail extends Preset {
   readonly groups: readonly TopicGroup[]
 }
 
+/** `missing`: `secret-tool` is not installed. `unencrypted`: the default keyring is a plain-text file. */
+export type RememberProblem = 'missing' | 'unencrypted'
+
 /** Full snapshot the panel renders. */
 export interface WorkbenchState {
   readonly root: string
@@ -1173,8 +1176,8 @@ export interface WorkbenchState {
   readonly oj: OjConfig
   /** Credential availability by the id of the OJ profile. */
   readonly credentials: Readonly<Record<string, CredentialStatus>>
-  /** Whether the operating system can keep passwords. */
-  readonly canRemember: boolean
+  /** Why the operating system cannot keep passwords, as far as is known without asking it. `null` when nothing is in the way. */
+  readonly rememberProblem: RememberProblem | null
   /** How many remembered passwords sit in a keyring that is not encrypted. */
   readonly exposedPasswords: number
   readonly contests: readonly ContestEntry[]

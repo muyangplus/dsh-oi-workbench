@@ -350,11 +350,12 @@ The operating system keeps the password:
 |---|---|
 | Windows | Encrypted with DPAPI in `passwords.json` in the data directory of the workbench. Windows manages the key |
 | macOS | The login keychain |
-| Linux | The GNOME keyring. It needs `secret-tool` (package `libsecret-tools` on Debian and Ubuntu), and cannot be selected without it. The keyring must be encrypted |
+| Linux | The GNOME keyring. It needs `secret-tool` (package `libsecret-tools` on Debian and Ubuntu). The keyring must be encrypted |
 
 - Someone who only has the files or a backup, or another user of the computer, cannot read the password directly. On Linux and macOS this is only as safe as the password of the keyring itself.
-- On Linux, a default keyring with an empty password is a plain-text file, which is common in WSL. The panel checks this before saving. If the keyring is not encrypted, or this cannot be confirmed, the password is not saved, and the login still works.
-  To fix it, install `seahorse`, open Passwords and Keys, right-click the default keyring, choose Change Password, set a password that is not empty, and log in again.
+- On Linux, a default keyring with an empty password is a plain-text file, which is common in WSL. If the panel finds that the keyring is not encrypted, or that `secret-tool` is not installed, 记住密码 cannot be selected and the reason is shown.
+  Otherwise this is checked when saving. If encryption cannot be confirmed, the password is not saved, and the login still works.
+  To fix it, install `seahorse`, open Passwords and Keys, right-click the default keyring, choose Change Password, set a password that is not empty, and refresh the panel.
 - Early betas of 0.9.0 did not check this. If the panel says that passwords are in an unencrypted keyring, click 清除这些密码 (clear these passwords). If the keyring file was ever backed up or synced, change the password on the judge as well.
 - Malicious programs running as you, or anyone who can use your unlocked computer, can still use it.
 - After the judge refuses the remembered password, it is not tried again until you log in.

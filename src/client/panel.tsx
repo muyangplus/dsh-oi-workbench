@@ -32,7 +32,7 @@ import { PresetsTab } from './presets.js'
 import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
 import { Proposals } from './proposals.js'
-import { CanRemember } from './credential.js'
+import { RememberBlocked } from './credential.js'
 import { SendProvider } from './send.js'
 import { CodeColors } from './code.js'
 import { toMessage } from './shared.js'
@@ -430,7 +430,7 @@ function Workbench(): ReactElement {
   return (
     <section className="aho" data-aho-view="" data-aho-code={colors.theme}>
       <style>{STYLES}</style>
-      <CanRemember.Provider value={state?.canRemember === true}><CodeColors.Provider value={colors}><SendProvider state={state} onFinished={refresh}>
+      <RememberBlocked.Provider value={state?.rememberProblem ?? null}><CodeColors.Provider value={colors}><SendProvider state={state} onFinished={refresh}>
         <div className="aho-shell">
           <header className="aho-head">
             <h1 className="aho-title">算砚 AlgoHone</h1>
@@ -495,7 +495,7 @@ function Workbench(): ReactElement {
             }}
           />
         )}
-      </SendProvider></CodeColors.Provider></CanRemember.Provider>
+      </SendProvider></CodeColors.Provider></RememberBlocked.Provider>
     </section>
   )
 }
