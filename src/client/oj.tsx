@@ -6,8 +6,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { OJ_LABELS } from '../api/contract.js'
+import { OJ_LABELS, choosesIds } from '../api/contract.js'
 import type { CredentialStatus, OjKind, OjProfile, WorkbenchState } from '../api/contract.js'
+import { DEFAULT_RULE, ID_VARIABLES, assignIds, ruleProblem } from '../api/numbering.js'
 import { CredentialForm, PASTE_LABEL, RememberCheck, SecretField, SignInModes, signIn, signInHint, usualCredentialName } from './credential.js'
 import type { SignInMode } from './credential.js'
 import { CheckIcon, PlugIcon, PlusIcon, TrashIcon } from './icons.js'
@@ -31,6 +32,7 @@ interface OjDraft {
   remember: boolean
   route: '' | 'direct' | 'proxy'
   proxy: string
+  idRule: string
 }
 
 /** First of `base-1`, `base-2`… that no connection uses. */
@@ -57,7 +59,16 @@ function credentialLabel(status: CredentialStatus | undefined, name: string): st
   return status.source === 'env' ? `使用环境变量 ${name}` : `已保存密码${kept}`
 }
 
-const EMPTY_DRAFT: OjDraft = { id: '', kind: 'hydro', name: '', base: '', mode: 'password', user: '', credentialEnv: '', secret: '', remember: false, route: '', proxy: '' }
+const EMPTY_DRAFT: OjDraft = { id: '', kind: 'hydro', name: '', base: '', mode: 'password', user: '', credentialEnv: '', secret: '', remember: false, route: '', proxy: '', idRule: '' }
+
+/** Two problems by the rule being typed, or how to write one. */
+function IdRuleHint({ kind, rule }: { readonly kind: OjKind; readonly rule: string }): ReactElement {
+  if (rule === '') return <span className="aho-hint">留空则接着 OJ 上已有的编号。可以填写起始编号，例如 {DEFAULT_RULE}，也可以使用 {[...ID_VARIABLES, '编号'].map((name) => `{{${name}}}`).join(' ')}</span>
+  const problem = ruleProblem(kind, rule)
+  if (problem !== undefined) return <span className="aho-hint aho-warn">{problem}</span>
+  const ids = assignIds(kind, rule, [{ path: 'week1/apple', difficulty: 2 }, { path: 'week1/pear', difficulty: 3 }], []).items.map(({ id }) => id)
+  return <span className="aho-hint">例如 week1/apple（难度 2）与 week1/pear（难度 3）的编号是 {ids.join('、')}</span>
+}
 
 /** Which way the panel reaches an OJ. */
 function routeLabel({ route, proxy }: OjProfile): string {
@@ -109,6 +120,7 @@ export function OjTab(props: {
       remember: props.state.credentials[profile.id]?.remembered === true,
       route: profile.route ?? '',
       proxy: profile.proxy ?? '',
+      idRule: profile.idRule ?? '',
     })
     setEditing(true)
     setFormError(null)
@@ -136,6 +148,12 @@ export function OjTab(props: {
       setFormError(`请填写用户名，或改用「${PASTE_LABEL}」`)
       return
     }
+    const idRule = choosesIds(draft.kind) ? draft.idRule.trim() : ''
+    const wrongRule = idRule === '' ? undefined : ruleProblem(draft.kind, idRule)
+    if (wrongRule !== undefined) {
+      setFormError(wrongRule)
+      return
+    }
     const profile: OjProfile = {
       id,
       kind: draft.kind,
@@ -145,6 +163,7 @@ export function OjTab(props: {
       credentialEnv: draft.credentialEnv.trim() || nextCredentialName(draft, profiles),
       ...(draft.route === '' ? {} : { route: draft.route }),
       ...(draft.route === 'proxy' && draft.proxy.trim() !== '' ? { proxy: draft.proxy.trim() } : {}),
+      ...(idRule === '' ? {} : { idRule }),
     }
     const { mode, secret, remember } = draft
     setFormError(null)
@@ -199,6 +218,18 @@ export function OjTab(props: {
                 placeholder="留空则使用网址"
               />
             </label>
+            {!choosesIds(draft.kind) ? null : (
+              <label className="aho-field">
+                <span>题目编号规则</span>
+                <input
+                  className="aho-input"
+                  value={draft.idRule}
+                  onChange={(event) => setDraft({ ...draft, idRule: event.target.value })}
+                  placeholder="自动"
+                />
+                <IdRuleHint kind={draft.kind} rule={draft.idRule.trim()} />
+              </label>
+            )}
           </div>
           <div className="aho-sign-in">
             <SignInModes value={draft.mode} onChange={(mode) => setDraft({ ...draft, mode, credentialEnv: '', secret: '' })} />
@@ -352,6 +383,12 @@ export function OjTab(props: {
             <dd>{profile.user === '' ? '不需要，使用粘贴的登录信息' : profile.user}</dd>
             <dt>登录</dt>
             <dd className={credential?.configured === true ? 'aho-ok' : 'aho-warn'}>{credentialLabel(credential, profile.credentialEnv)}</dd>
+            {!choosesIds(profile.kind) ? null : (
+              <>
+                <dt>题目编号</dt>
+                <dd>{profile.idRule === undefined ? '自动，接着 OJ 上已有的编号' : profile.idRule}</dd>
+              </>
+            )}
             <dt>网络线路</dt>
             <dd>{routeLabel(profile)}</dd>
             <dt>连接 id</dt>

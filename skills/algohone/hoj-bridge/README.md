@@ -15,6 +15,7 @@
 - `publish_problem.py` —— 发布题目包（HOJ 原生 zip / Hydro zip / admin API 直传）
 - `fetch_results.py` —— 取回比赛的每题得分与逐点结果，供 `generator/analyze_contest.py` 分析，输出不含选手信息。题目没有公开测试点结果时只有得分
 - `update_problem.py` —— 列出已发布题目与本地的差异，确认后更新
+- `list_ids.py` —— 列出已有的题目编号，用来给新题目排号
 - `remote_problem.py` —— 取回、比较与更新的实现，供发布与更新脚本使用
 - `manage_hoj.py` —— 命令行完整管理
 

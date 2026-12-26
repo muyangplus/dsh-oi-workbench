@@ -217,6 +217,33 @@ Publishing a problem (0.7.0) with an example connection.
 
 Write a Hydro domain other than the default in the address, for example `https://hydro.example.com/d/<domain>`.
 
+### Problem IDs
+
+The publish step fills in an ID for a new problem, and you can change it. Publishing a whole contest or a batch numbers the problems in order.
+
+- By default, IDs continue the ones on the judge. The panel finds the largest group of IDs, for example P1001 to P1050, and the new problem gets P1051. Without such a group, IDs start at P1001.
+- For a fixed rule, edit the connection and fill in 题目编号规则 (problem ID rule). `pid` in `spec.json` is then no longer used. Sample IDs are shown while you type.
+- When counting, IDs that are taken are skipped, and gaps are filled first.
+- Without a rule, a problem uses `pid` in `spec.json` if it has one. If that ID is already on the judge, the panel tells you, and you decide whether to compare that problem or use another ID.
+- If the connection is not logged in or the IDs cannot be read, only IDs published from here are avoided. Publishing still checks for duplicates.
+
+A rule is a first ID, such as `X1001`, or text with variables:
+
+| Variable | Content |
+|---|---|
+| `{{编号}}` | A number counting from 1001. `{{编号:01}}` counts from 01 and keeps two digits |
+| `{{英文名}}` | The directory name of the problem, such as `apple` |
+| `{{目录}}` | The parent directory, such as `week1` for `week1/apple` |
+| `{{难度}}` | `difficulty` in `spec.json`, rounded |
+
+For example, `D{{难度}}X{{编号:01}}` gives D2X01, D2X02, and D3X01.
+
+- Without `{{编号}}`, problems are not renamed automatically. If the ID already exists, the panel tells you and offers a free one, such as apple2.
+- IDs use only letters, digits, `_`, and `-`, up to 32 characters. Hydro IDs start with a letter, and `-` and `_` are removed from variables. HOJ IDs are always upper case.
+- A variable that is empty or contains other characters, such as Chinese, cannot be used. The panel names the problem before publishing.
+
+UOJ assigns its own IDs, and SyncOJ IDs belong to a session, so neither is numbered automatically.
+
 ### Login methods
 
 Every judge has two methods. Enter an account and password (账号密码), and the workbench logs in and keeps the login. Or choose 粘贴登录信息 (paste login) and paste what you copied from the browser, and the workbench finds the login in it.

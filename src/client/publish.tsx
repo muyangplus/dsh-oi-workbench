@@ -3,11 +3,12 @@
  *
  * @module @muyangplus/algohone/client/publish
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { OJ_LABELS } from '../api/contract.js'
-import type { OjProfile, ProblemEntry, WorkbenchAction, WorkbenchState } from '../api/contract.js'
+import { OJ_LABELS, choosesIds } from '../api/contract.js'
+import type { NextIds, OjProfile, ProblemEntry, WorkbenchAction, WorkbenchState } from '../api/contract.js'
+import { runAction } from './api.js'
 import { CredentialForm } from './credential.js'
 import { publicationsOn } from './flow.js'
 import { PlusIcon, UploadIcon } from './icons.js'
@@ -35,6 +36,26 @@ export function ProfilePicker(props: {
   )
 }
 
+/** Where the id that was filled in comes from, and what to watch out for. */
+function IdHint({ profile, plan, onUse }: { readonly profile: OjProfile; readonly plan: NextIds; readonly onUse: (id: string) => void }): ReactElement {
+  const item = plan.items[0]!
+  if (item.problem !== undefined) return <p className="aho-hint aho-warn">{item.problem}。请填写编号，或在「OJ」页修改规则。</p>
+  if (item.exists) {
+    return (
+      <div className="aho-row">
+        <span className="aho-hint aho-warn">{item.origin === 'spec' ? 'spec.json 中的' : ''}编号 {item.id} 在 {profile.name} 上已经存在。如果就是这道题，请核对线上题目；如果不是，请换一个编号。</span>
+        <button type="button" className="aho-btn small" onClick={() => onUse(plan.next)}>改用 {plan.next}</button>
+      </div>
+    )
+  }
+  const from = item.origin === 'spec' ? `编号取自 spec.json。`
+    : plan.source === 'rule' ? `编号按规则 ${plan.from} 编排，可以在「OJ」页修改。`
+      : plan.source === 'detected' ? `编号接着 ${profile.name} 上从 ${plan.from} 开始的题目，可以在「OJ」页改用固定的规则。`
+        : `编号从 ${plan.from} 开始，可以在「OJ」页修改。`
+  const read = plan.checked ? '' : plan.failure === undefined ? '登录后会避开 OJ 上已有的编号。' : `没有读到 OJ 上已有的编号，可能重复：${plan.failure}`
+  return <p className={plan.failure === undefined ? 'aho-hint' : 'aho-hint aho-warn'}>{from}{read}</p>
+}
+
 /** Publish form: the real run unlocks only after a dry run of the same settings. */
 export function PublishForm(props: {
   readonly state: WorkbenchState
@@ -48,10 +69,26 @@ export function PublishForm(props: {
   const [profileId, setProfileId] = useState(() => publicationsOn(problem, profiles).find((entry) => entry.stale)?.profileId ?? (activeProfileId || (profiles[0]?.id ?? '')))
   // Set to publish once more under another id.
   const [again, setAgain] = useState(false)
-  const [pid, setPid] = useState('')
+  // The id typed by the user; `null` follows the numbering.
+  const [pid, setPid] = useState<string | null>(null)
+  const [plan, setPlan] = useState<NextIds | null>(null)
   const [hidden, setHidden] = useState(true)
   const [previewed, setPreviewed] = useState(false)
   const profile = profiles.find((entry) => entry.id === profileId)
+  const signedIn = profile !== undefined && props.state.credentials[profile.id]?.configured === true
+  const wanted = profile !== undefined && choosesIds(profile.kind) && (again || publicationsOn(problem, [profile]).length === 0)
+
+  useEffect(() => {
+    setPlan(null)
+    setPid(null)
+    setPreviewed(false)
+    if (!wanted) return undefined
+    let current = true
+    void runAction({ kind: 'oj-next-ids', profileId, dirs: [problem.path] }).then((result) => {
+      if (current && result.ok) setPlan(result.value.nextIds ?? null)
+    })
+    return () => { current = false }
+  }, [wanted, signedIn, profileId, profile?.idRule, problem.path])
 
   if (profile === undefined) {
     return (
@@ -61,11 +98,14 @@ export function PublishForm(props: {
       </div>
     )
   }
-  const configured = props.state.credentials[profile.id]?.configured === true
+  const configured = signedIn
   // UOJ numbers new problems itself; a given id only names one to compare.
   const numbered = profile.kind === 'uoj'
+  const suggested = plan?.items[0]
+  const id = (pid ?? (suggested?.problem === undefined ? suggested?.id : undefined) ?? '').trim()
+  const typed = pid?.trim() ?? ''
   const action = (dryRun: boolean): WorkbenchAction => ({
-    kind: 'publish', dir: problem.path, profileId: profile.id, pid: numbered ? '' : pid.trim(), hidden, dryRun,
+    kind: 'publish', dir: problem.path, profileId: profile.id, pid: numbered ? '' : id, hidden, dryRun,
   })
 
   const picker = <ProfilePicker profiles={profiles} value={profile.id} disabled={disabled} onChange={(id) => { setProfileId(id); setPreviewed(false) }} />
@@ -105,10 +145,10 @@ export function PublishForm(props: {
           <span>{numbered ? '已有题目的编号' : '题目编号'}</span>
           <input
             className="aho-input"
-            value={pid}
+            value={pid ?? id}
             disabled={disabled}
             onChange={(event) => { setPid(event.target.value); setPreviewed(false) }}
-            placeholder={numbered ? '只在核对时填写' : '使用 spec.json 中的 pid'}
+            placeholder={numbered ? '只在核对时填写' : plan === null ? '正在编排' : ''}
           />
         </label>
         {profile.kind === 'domjudge' ? null : (
@@ -125,7 +165,7 @@ export function PublishForm(props: {
         <button
           type="button"
           className="aho-btn"
-          disabled={disabled}
+          disabled={disabled || (wanted && id === '')}
           onClick={() => void props.run(`publish-preview:${problem.path}`, `预演发布 ${problem.name}`, action(true)).then(setPreviewed)}
         >
           预演
@@ -142,12 +182,14 @@ export function PublishForm(props: {
           <UploadIcon size={13} />确认发布
         </button>
       </div>
+      {plan === null || pid !== null ? null : <IdHint profile={profile} plan={plan} onUse={(next) => { setPid(next); setPreviewed(false) }} />}
       <p className="aho-hint">
         {configured ? '先预演核对标题与编号，再确认发布。预演不会发送任何内容。' : '此连接还没有登录：可以先预演，在下面登录后再发布。'}
         {profile.kind === 'domjudge' ? '题目会进入题库，加入比赛之前参赛队看不到。' : numbered ? '新题目的编号由 UOJ 分配。' : ''}
       </p>
       {configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}
-      <PublishedProblem key={`${profile.id} ${problem.path} ${pid.trim()}`} profile={profile} problem={problem} pid={pid.trim()} disabled={disabled || !configured || (numbered && pid.trim() === '')} run={props.run} />
+      {/* An id that was only suggested names no problem on the OJ. */}
+      <PublishedProblem key={`${profile.id} ${problem.path} ${typed}`} profile={profile} problem={problem} pid={typed} disabled={disabled || !configured || (numbered && typed === '')} run={props.run} />
     </>
   )
 }

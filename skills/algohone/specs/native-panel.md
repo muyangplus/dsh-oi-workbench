@@ -149,6 +149,7 @@
 | `oj-credential-set` | `id`、`value`、`token` | 保存凭据；`token` 为真时 `value` 是从浏览器复制的内容，从中识别 Cookie 或 Token，见 §4 | 设置同名环境变量 |
 | `oj-credential-clear` | `id` | 清除登录状态与已保存的凭据 | 无 |
 | `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
+| `oj-next-ids` | `profileId`、`dirs` | 给新题目编排编号，结果在 `nextIds`。连接已登录时读取 OJ 上已有的编号（缓存一分钟），不改动线上。连接有 `idRule` 时按规则编排，否则先用 `spec.json` 的 `pid`，其余接着线上的编号。不用于 UOJ 与 SyncOJ | `list_ids.py` |
 | `oj-compare` | `dir`、`profileId`、`pid` | 检查题目后取回 OJ 上的同一道题（SyncOJ 除外）并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
 | `oj-update` | `dir`、`profileId`、`pid`、`expect`、`deleteExtra` | 用本地内容更新线上题目。`expect` 是 `comparison.fingerprint`，线上或本地有变化时拒绝更新；更新前备份到 `backups/`。在后台进行，用 §3.3 查询 | `update_problem.py --problem-dir <dir> --apply --expect <确认码> [--delete-extra]` |
 | `syncoj-contests` | `id` | 列出访问令牌可用的未归档场次，结果在 `contests` | `syncoj-bridge/publish_problem.py --list-contests` |
