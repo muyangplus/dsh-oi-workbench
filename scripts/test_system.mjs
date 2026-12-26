@@ -378,6 +378,41 @@ test('参考环境：估计值写明范围，实测结果可以由别人发来',
   assert.equal((await service.act({ kind: 'machine-use', id: 'luogu' })).state.machines.current, 'luogu')
 })
 
+test('改写 spec.json：只改对应的字段，其余的换行、缩进与空格不变', async () => {
+  const { replaceDifficulty, replaceStatement, replaceTags } = await import(pathToFileURL(join(ROOT, 'lib/api/spec-text.js')))
+  const doc = { title: '带 "引号]}" 的题名', tags: ['a', 'b'], difficulty: 3, statement: { hide: ['notes', '来源'], trap: 'w.cpp' }, cases: [{ tags: ['x'], difficulty: 1 }] }
+  const plain = JSON.stringify(doc, null, 2)
+  const layouts = {
+    两格缩进: plain, 四格: JSON.stringify(doc, null, 4), 制表符: JSON.stringify(doc, null, '\t'), CRLF: `${plain}\n`.replaceAll('\n', '\r\n'),
+    BOM: `\uFEFF${plain}\n`, 紧凑: JSON.stringify(doc),
+  }
+  for (const [name, text] of Object.entries(layouts)) {
+    const edit = (from, to) => { assert.ok(text.includes(from), `${name}：${from}`); return text.replace(from, to) }
+    assert.equal(replaceTags(text, ['a', 'c']), edit('"b"', '"c"'), name)
+    assert.equal(replaceDifficulty(text, 7), text.replace(/("difficulty":\s*)3/, '$17'), name)
+    assert.equal(replaceStatement(text, ['notes', '背景'], false), edit('来源', '背景'), name)
+    for (const same of [replaceTags(text, doc.tags), replaceDifficulty(text, 3), replaceStatement(text, doc.statement.hide, false)]) assert.equal(same, text, `${name}：没有变化时原样返回`)
+    // 加上再去掉后与原来相同。
+    assert.equal(replaceStatement(replaceStatement(text, doc.statement.hide, true), doc.statement.hide, false), text, name)
+    assert.equal(replaceTags(replaceTags(text, ['a', 'b', 'c']), ['a', 'b']), text, name)
+  }
+  // 与整份按同样缩进写出的结果相同。
+  const written = (next) => JSON.stringify({ ...doc, ...next }, null, 2)
+  assert.equal(replaceTags(plain, ['a', 'b', 'c']), written({ tags: ['a', 'b', 'c'] }))
+  assert.equal(replaceStatement(plain, ['notes', '来源'], true), written({ statement: { ...doc.statement, misleading: true } }))
+  assert.equal(replaceStatement(plain, [], false), written({ statement: { trap: 'w.cpp' } }))
+
+  // 原来没有这个字段时加在末尾，换行方式跟随文件；字段在开头时也能去掉。
+  assert.equal(replaceTags('{\r\n\t"title": "t"\r\n}\r\n', ['a', 'b']), '{\r\n\t"title": "t",\r\n\t"tags": ["a", "b"]\r\n}\r\n')
+  assert.equal(replaceDifficulty('{"title": "t"}', 4), '{"title": "t", "difficulty": 4}')
+  assert.equal(replaceDifficulty('{"title":"t","pid":"1"}', 4), '{"title":"t","pid":"1","difficulty":4}')
+  assert.equal(replaceStatement('{ "statement": { "hide": ["notes"] }, "title": "t" }', [], false), '{ "title": "t" }')
+  assert.equal(replaceTags('{ "tags": [ "a" , "b" ] }', ['a', 'b', 'c']), '{ "tags": [ "a" , "b" , "c" ] }')
+  assert.equal(replaceTags('{ "tags": [] }', ['a', 'b']), '{ "tags": ["a", "b"] }')
+  assert.deepEqual(JSON.parse(replaceTags('{}', ['a'])), { tags: ['a'] })
+  assert.throws(() => replaceTags('{ "tags": [', ['a']))
+})
+
 test('题面包含的部分：预设决定新题，单题可以单独选择，不改 problem.md', posix, async (t) => {
   const { home, env } = sandbox(t)
   const root = join(home, 'bank')
@@ -506,7 +541,7 @@ test('知识点：改名与合并后组卷两种写法都认得，题目标签�
   const change = { kind: 'topic-save', preset: 'mine', topic: fenwick.id, name: 'Fenwick 树', aliases: fenwick.aliases, difficulty: 7 }
   const renamed = await act({ ...change, retag: ['b'] })
   assert.match(renamed.message, /改了 1 道题的标签/)
-  assert.equal(readFileSync(join(root, 'b/spec.json'), 'utf8'), compact.replace('["BIT","贪心","树状数组"]', '["Fenwick 树", "贪心"]'), '只改标签，其余原样')
+  assert.equal(readFileSync(join(root, 'b/spec.json'), 'utf8'), compact.replace('["BIT","贪心","树状数组"]', '["Fenwick 树","贪心"]'), '只改标签，其余原样')
   assert.deepEqual(json(join(root, 'a/spec.json')).tags, ['BIT', '贪心'])
   for (const name of ['fenwick树', 'bit', '树状数组']) assert.deepEqual(await pick(name), ['a', 'b'], name)
   assert.deepEqual([(await topic('Fenwick 树')).difficulty, (await topic('Fenwick 树', 'xcpc')).difficulty], [7, 6], '难度只属于一套预设')
