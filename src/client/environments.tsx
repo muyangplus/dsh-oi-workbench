@@ -1,9 +1,9 @@
 /**
- * Environments page: connect the skill and the MCP server to each agent.
+ * Environments page: connect the skill and the MCP server to each agent, or install the DeepSeek Harness plugin.
  *
  * @module @muyangplus/algohone/client/environments
  */
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
 import type { EnvironmentEntry, EnvironmentPart, EnvironmentScope, WorkbenchState } from '../api/contract.js'
@@ -12,15 +12,29 @@ import { DetailHead, Dot, SplitView } from './layout.js'
 import type { Tone } from './layout.js'
 import type { RunAction } from './shared.js'
 
-/** Every part of the system the agent can have. */
+/** Every part of the system the agent can have, with its name. */
+function rowsOf(entry: EnvironmentEntry): readonly { readonly name: string; readonly part: EnvironmentPart }[] {
+  if (entry.agent === 'dsh') return [{ name: '插件', part: entry.plugin }]
+  return [
+    { name: '技能', part: entry.skill },
+    { name: 'MCP 服务', part: entry.mcp },
+    ...(entry.panel === undefined ? [] : [{ name: '内置面板', part: entry.panel }]),
+  ]
+}
+
 function partsOf(entry: EnvironmentEntry): readonly EnvironmentPart[] {
-  return [entry.skill, entry.mcp, ...(entry.panel === undefined ? [] : [entry.panel])]
+  return rowsOf(entry).map(({ part }) => part)
+}
+
+/** Version installed through the agent's own plugin or extension mechanism, which this page does not manage. */
+function nativeOf(entry: EnvironmentEntry): string | undefined {
+  return entry.agent === 'dsh' ? undefined : entry.native
 }
 
 /** Whether this system is already available to the agent through any route. */
 export function isConnected(entry: EnvironmentEntry): boolean {
   const installed = (part: EnvironmentPart): boolean => part.state === 'current' || part.state === 'outdated'
-  return entry.native !== undefined || partsOf(entry).some(installed)
+  return nativeOf(entry) !== undefined || partsOf(entry).some(installed)
 }
 
 /** Readable status of one installed half. */
@@ -34,7 +48,7 @@ function partLabel(part: EnvironmentPart): string {
 
 /** Whether every half, some, or none of the system is installed for the agent. */
 export function environmentTone(entry: EnvironmentEntry): Tone {
-  if (entry.native !== undefined || partsOf(entry).every((part) => part.state === 'current')) return 'ok'
+  if (nativeOf(entry) !== undefined || partsOf(entry).every((part) => part.state === 'current')) return 'ok'
   return partsOf(entry).every((part) => part.state === 'absent') ? 'off' : 'warn'
 }
 
@@ -79,6 +93,7 @@ export function EnvironmentsTab(props: {
   }
 
   const entry = agent === LOCAL_TOOLS ? undefined : entries.find((candidate) => candidate.agent === agent) ?? entries[0]
+  const native = entry === undefined ? undefined : nativeOf(entry)
   const parts = entry === undefined ? [] : partsOf(entry)
   const installed = parts.some((part) => part.state === 'current' || part.state === 'outdated')
   const blocked = parts.filter((part) => part.state === 'foreign' || part.state === 'unreadable')
@@ -124,7 +139,7 @@ export function EnvironmentsTab(props: {
       ) : (
         <>
           <DetailHead title={entry.label} note={environmentStatus(entry)}>
-            {entry.native !== undefined || complete ? null : (
+            {native !== undefined || complete ? null : (
               <button
                 type="button"
                 className="aho-btn primary"
@@ -145,25 +160,27 @@ export function EnvironmentsTab(props: {
               </button>
             ) : null}
           </DetailHead>
-          {entry.native === undefined ? null : <p className="aho-text">已通过插件或扩展安装 v{entry.native}</p>}
+          {native === undefined ? null : <p className="aho-text">已通过插件或扩展安装 v{native}</p>}
           <dl className="aho-kv is-roomy">
-            <dt>技能</dt>
-            <dd>{partLabel(entry.skill)}<code className="aho-path">{entry.skill.path}</code></dd>
-            <dt>MCP 服务</dt>
-            <dd>{partLabel(entry.mcp)}<code className="aho-path">{entry.mcp.path}</code></dd>
-            {entry.panel === undefined ? null : (
-              <>
-                <dt>内置面板</dt>
-                <dd>{partLabel(entry.panel)}<code className="aho-path">{entry.panel.path}</code></dd>
-              </>
-            )}
+            {rowsOf(entry).map(({ name, part }) => (
+              <Fragment key={name}>
+                <dt>{name}</dt>
+                <dd>{partLabel(part)}<code className="aho-path">{part.path}</code></dd>
+              </Fragment>
+            ))}
           </dl>
           {blocked.length === 0 ? null : (
             <div className="aho-banner is-warn">
               <span>{blocked.map((part) => part.path).join('、')} 不是由本系统写入或无法解析，请手工处理后刷新。</span>
             </div>
           )}
-          <p className="aho-hint">技能提供出题流程，MCP 提供可直接调用的工具。安装后需要重新打开 agent 会话。</p>
+          {entry.agent === 'dsh' ? (
+            <>
+              <p className="aho-hint">插件包含技能、会话工具与侧边栏面板，由 dsh 命令安装，需要联网。接入、更新或卸载后，重启 DeepSeek Harness 生效。</p>
+              {pendingRemove === entry.agent && props.state.host === 'dsh' ? <p className="aho-hint">你正在它里面使用面板。卸载并重启后，侧边栏中不再有「算砚」，题目与设置不会删除。</p> : null}
+              {complete ? null : <p className="aho-hint">也可以在终端里运行：<code className="aho-code">{entry.command}</code></p>}
+            </>
+          ) : <p className="aho-hint">技能提供出题流程，MCP 提供可直接调用的工具。安装后需要重新打开 agent 会话。</p>}
         </>
       )}
     </SplitView>

@@ -71,7 +71,7 @@
 | `contests` | ContestEntry[] | 比赛计划：`id`、`title`、`problems`、`updatedAt`，可选 `preset`、`subtitle`、`level`、`time` |
 | `presets` | 对象 | `current` 是正在使用的预设，`list` 是全部预设：`id`、`name`、`builtin`、`base`、`changed`（修改过的项目）、`rules`、`cover`、`levels`。完整内容用 §3.11 读取 |
 | `host` | `dsh` / `standalone` | 面板由谁提供 |
-| `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本 |
+| `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本。`agent` 为 `dsh` 的一项是 DeepSeek Harness，只有插件状态 `plugin`、所在的 `profile` 与手动安装的命令 `command` |
 | `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
 | `retest` | 对象 | 超时后的重测设置：`enabled`、`times` |
 | `judging` | 对象 | 判断超时的设置：`limitFactor`，`onTimeout`（不该超时的解法超时后怎么办，`strict`、`wide` 或 `accept`），`wideFactor`（`wide` 时放宽到的倍数），`standardMs`（没有标准环境时为 `null`），`standardOutdated`（以前填写的用时来自旧版基准程序，需要重新填写时为 `true`） |

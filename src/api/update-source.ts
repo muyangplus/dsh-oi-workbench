@@ -182,7 +182,7 @@ export interface RunResult {
 
 /** 运行一个命令并收集输出。Windows 上 npm 是 .cmd 脚本，只能经 shell 启动，参数需要自行加引号。 */
 export function run(command: string, args: readonly string[], options: { readonly cwd: string; readonly timeout: number; readonly env?: NodeJS.ProcessEnv }): Promise<RunResult> {
-  const shell = process.platform === 'win32' && command === 'npm'
+  const shell = process.platform === 'win32' && (command === 'npm' || command === 'dsh')
   return new Promise((done) => {
     const child = spawn(command, shell ? args.map((arg) => `"${arg}"`) : [...args], {
       cwd: options.cwd, env: options.env ?? process.env, timeout: options.timeout, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -205,6 +205,7 @@ const REASONS: readonly (readonly [RegExp, string])[] = [
   [/ECONNRESET|EPIPE|socket hang up|ERR_STREAM_PREMATURE_CLOSE/i, '连接中断'],
   [/CERT_|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)|certificate/i, '证书校验失败'],
   [/\bE40[13]\b|\b40[13] [A-Z]/, '服务器拒绝访问（401/403）'],
+  [/ERR_PNPM_NO_MATCHING_VERSION|\bETARGET\b/, '源里没有这个版本，镜像可能还没有同步'],
   [/\bE404\b|\b404 Not Found/, '没有找到所需的文件（404）'],
   [/\bE429\b|\b429 [A-Z]/, '请求过于频繁，被服务器限制（429）'],
   [/\bE(5\d\d)\b/, '服务器出错（$1）'],

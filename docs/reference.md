@@ -35,7 +35,8 @@
 | `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`misleading`、`contest` |
 | `algohone --help`、`algohone --version` | 查看用法与版本 |
 
-agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`，多个用逗号分隔，`all` 表示全部。
+agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode`、`dsh`，多个用逗号分隔。`all` 表示除 `dsh` 以外的全部。
+`dsh` 是 DeepSeek Harness，通过它自己的命令安装插件，不支持 `--project`、`--skill-only` 与 `--link`，见[安装与更新](installation.md#deepseek-harness)。
 
 | 选项 | 适用命令 | 作用 |
 |---|---|---|

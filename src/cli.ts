@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { PACKAGE_LABELS, SERIES, TEMPLATE_LABELS, TIMEOUT_RULES, type AgentId, type BuildTarget, type EnvironmentPart, type PickGroup, type ReleaseNote, type SeriesId, type TemplateKind, type WorkbenchAction } from './api/contract.js'
 import { AGENT_IDS, compareVersions, EnvironmentError, EnvironmentManager, agentLabel, defaultHomeDir, packageVersion } from './api/environments.js'
+import { HARNESS_ID, HARNESS_LABEL, HarnessPlugin } from './api/harness.js'
 import { findPython } from './api/command.js'
 import { nextContestId } from './api/pick.js'
 import { isJudgingNumber, isTimeoutRule, JUDGING_RANGES, readJudging, saveJudging } from './api/judging.js'
@@ -63,6 +64,7 @@ const HELP = `用法：
 
 agent 名称：
 ${AGENT_IDS.map((id) => `  ${id.padEnd(10)}${agentLabel(id)}`).join('\n')}
+  ${HARNESS_ID.padEnd(10)}${HARNESS_LABEL}，用 dsh 命令安装插件，需要联网；all 不包含它
 
 接入选项：
   --project <目录>  只对该项目生效；缺省对当前用户的所有项目生效
@@ -96,20 +98,25 @@ ${AGENT_IDS.map((id) => `  ${id.padEnd(10)}${agentLabel(id)}`).join('\n')}
   AHO_PYTHON  Python 解释器
   AHO_SOLUTION_PYTHON  运行 Python 解法的解释器，默认优先使用 pypy3
   AHO_HOME    系统数据目录，默认 ~/.algohone；已有旧版本的数据目录时沿用它
-  AHO_NO_UPDATE  设为 1 时关闭后台的检查与自动更新
-
-DeepSeek Harness 请使用：dsh plugin --profile web add @muyangplus/algohone`
+  AHO_NO_UPDATE  设为 1 时关闭后台的检查与自动更新`
 
 /** 用户输入有误；只打印消息，不打印调用栈。 */
 class UsageError extends Error {}
 
-function parseAgents(values: readonly string[] | undefined): readonly AgentId[] {
+/** `--agent` 选中的环境；DeepSeek Harness 的接入方式不同，单独列出。 */
+interface Selected {
+  readonly agents: readonly AgentId[]
+  readonly harness: boolean
+}
+
+function parseAgents(values: readonly string[] | undefined): Selected {
   const ids = (values ?? []).flatMap((value) => value.split(',')).map((id) => id.trim().toLowerCase()).filter((id) => id !== '')
   if (ids.length === 0) throw new UsageError('缺少 --agent，可用 algohone --help 查看名称')
-  if (ids.includes('all')) return AGENT_IDS
-  const unknown = ids.find((id) => !(AGENT_IDS as readonly string[]).includes(id))
-  if (unknown !== undefined) throw new UsageError(`未知的 agent：${unknown}，可选 ${AGENT_IDS.join(' / ')} / all`)
-  return [...new Set(ids)] as AgentId[]
+  const harness = ids.includes(HARNESS_ID)
+  if (ids.includes('all')) return { agents: AGENT_IDS, harness }
+  const unknown = ids.find((id) => id !== HARNESS_ID && !(AGENT_IDS as readonly string[]).includes(id))
+  if (unknown !== undefined) throw new UsageError(`未知的 agent：${unknown}，可选 ${[...AGENT_IDS, HARNESS_ID].join(' / ')} / all`)
+  return { agents: [...new Set(ids.filter((id) => id !== HARNESS_ID))] as AgentId[], harness }
 }
 
 function describe(part: EnvironmentPart): string {
@@ -526,16 +533,28 @@ async function main(argv: string[]): Promise<void> {
     case 'preset': return preset(service(), positionals.slice(1), asJson)
     case 'template': return template(service(), positionals[1], positionals[2], asJson)
     case 'install': {
-      print(manager.install(parseAgents(values.agent), scope, {
-        skillOnly: values['skill-only'] === true,
-        force: values.force === true,
-        link: values.link === true,
-        dryRun: values['dry-run'] === true,
-      }))
-      if (!values['dry-run']) console.log('完成。重新打开 agent 会话后，直接描述出题需求即可。')
+      const { agents, harness } = parseAgents(values.agent)
+      if (harness && (scope === 'project' || values['skill-only'] || values.link)) throw new UsageError(`${HARNESS_LABEL} 只能为当前用户安装完整的插件，不支持 --project、--skill-only 与 --link`)
+      if (agents.length > 0) {
+        print(manager.install(agents, scope, {
+          skillOnly: values['skill-only'] === true,
+          force: values.force === true,
+          link: values.link === true,
+          dryRun: values['dry-run'] === true,
+        }))
+      }
+      if (harness) print(await new HarnessPlugin().install(new Updater().harnessFlags(), { dryRun: values['dry-run'] === true }))
+      if (!values['dry-run']) console.log(`完成。${agents.length > 0 ? '重新打开 agent 会话' : `重启 ${HARNESS_LABEL} `}后，直接描述出题需求即可。`)
       return
     }
-    case 'uninstall': return print(manager.uninstall(parseAgents(values.agent), scope, { dryRun: values['dry-run'] === true }))
+    case 'uninstall': {
+      const { agents, harness } = parseAgents(values.agent)
+      if (harness && scope === 'project') throw new UsageError(`${HARNESS_LABEL} 的插件只有用户级安装，不支持 --project`)
+      const options = { dryRun: values['dry-run'] === true }
+      if (agents.length > 0) print(manager.uninstall(agents, scope, options))
+      if (harness) print(await new HarnessPlugin().uninstall(options))
+      return
+    }
     case 'update': {
       const local = (): void => {
         const lines = manager.update(scope)
@@ -551,6 +570,10 @@ async function main(argv: string[]): Promise<void> {
         console.log(`  技能  ${describe(skill)}  ${skill.path}`)
         console.log(`  MCP   ${describe(mcp)}  ${mcp.path}`)
         if (panel !== undefined) console.log(`  面板  ${describe(panel)}  ${panel.path}`)
+      }
+      if (scope === 'user') {
+        const { label, plugin } = new HarnessPlugin().entry()
+        console.log(`${label}\n  插件  ${describe(plugin)}  ${plugin.path}`)
       }
       return
     }

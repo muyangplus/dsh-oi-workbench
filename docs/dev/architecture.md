@@ -44,6 +44,7 @@ flowchart LR
 | `src/api/desktop.ts` | 打开浏览器与目录，处理 WSL |
 | `src/api/git.ts` | 用 git 保存、退回与推送题目的版本，检查远程仓库是否公开 |
 | `src/api/environments.ts` | 把技能与 MCP 接入各 agent |
+| `src/api/harness.ts` | 用 `dsh plugin` 命令为 DeepSeek Harness 安装、更新与移除插件 |
 | `src/api/update.ts` | 检查与安装新版本，更新设置 |
 | `src/api/update-source.ts` | 更新来源：npm、GitHub 与它们的镜像，下载安装包并校验 npm 签名 |
 | `src/api/lines.ts` | 镜像清单的读取与选用，测速，经代理访问网络 |

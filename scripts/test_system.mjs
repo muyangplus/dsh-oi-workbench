@@ -34,6 +34,7 @@ function sandbox(t) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: `${bin}${delimiter}${process.env.PATH}` }
   for (const name of ['HOME', 'ROOT', 'PYTHON']) for (const prefix of ['AHO_', 'OIWB_']) delete env[prefix + name] // 含旧名称
   delete env.CLAUDE_PROJECT_DIR
+  delete env.DSH_HOME
   // 假的 claude 命令只记录参数，避免测试改动真实的 Claude Code 配置。
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "$@" >> "$HOME/claude.log"\n')
   chmodSync(join(bin, 'claude'), 0o755)
@@ -1224,6 +1225,86 @@ test('OpenCode 内置面板随接入安装、更新与卸载', (t) => {
   assert.ok(!shared.includes(home), '项目级面板会随仓库共享，不能含本机路径')
 })
 
+/** 假的 dsh 命令：像真实的那样改写 profile 的 package.json，并记录收到的参数。 */
+const FAKE_DSH = `#!/usr/bin/env node
+const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const [, , , profile, verb, ...rest] = process.argv.slice(1)
+appendFileSync(join(process.env.HOME, 'dsh.log'), process.argv.slice(2).join(' ') + '\\n')
+if (existsSync(join(process.env.HOME, 'offline'))) { console.error('request failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org'); process.exit(1) }
+const dir = join(process.env.HOME, '.dsh/profiles', profile)
+const file = join(dir, 'package.json')
+const manifest = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { dsh: {} }
+manifest.dependencies ??= {}
+for (const arg of rest.filter((item) => !item.startsWith('--'))) {
+  const at = arg.lastIndexOf('@')
+  const [name, version] = verb === 'add' ? [arg.slice(0, at), arg.slice(at + 1)] : [arg]
+  const target = join(dir, 'node_modules', name)
+  if (verb === 'remove') { delete manifest.dependencies[name]; rmSync(target, { recursive: true, force: true }); continue }
+  manifest.dependencies[name] = '^' + version
+  mkdirSync(target, { recursive: true })
+  writeFileSync(join(target, 'package.json'), JSON.stringify({ name, version }))
+}
+mkdirSync(dir, { recursive: true })
+writeFileSync(file, JSON.stringify(manifest))
+`
+
+test('DeepSeek Harness 用 dsh 命令安装、更新与移除插件', posix, (t) => {
+  const { home, env, run } = sandbox(t)
+  const name = '@muyangplus/algohone'
+  const web = join(home, '.dsh/profiles/web')
+  const log = () => readFileSync(join(home, 'dsh.log'), 'utf8').trim().split('\n')
+  const install = (dir, dependency, installed, spec = `^${installed}`) => {
+    const manifest = existsSync(join(dir, 'package.json')) ? json(join(dir, 'package.json')) : { dsh: {}, dependencies: {} }
+    manifest.dependencies[dependency] = spec
+    put(join(dir, 'package.json'), JSON.stringify(manifest))
+    put(join(dir, 'node_modules', dependency, 'package.json'), JSON.stringify({ name: dependency, version: installed }))
+  }
+
+  // 找不到命令时给出可以照抄的命令。只保留 node 所在的目录，避免用到这台电脑上真实的 dsh。
+  const bare = spawnSync(process.execPath, [CLI, 'install', '-a', 'dsh'], { cwd: home, encoding: 'utf8', env: { ...env, PATH: join(home, 'bin') } })
+  assert.equal(bare.status, 2)
+  assert.ok(bare.stderr.includes(`没有找到 dsh 命令`) && bare.stderr.includes(`dsh plugin --profile web add ${name}@${version}`), bare.stderr)
+
+  put(join(home, 'bin/dsh'), FAKE_DSH)
+  chmodSync(join(home, 'bin/dsh'), 0o755)
+  assert.match(run('list').out, /DeepSeek Harness\n {2}插件 {2}未安装/)
+  assert.equal(run('install', '-a', 'dsh', '--dry-run').code, 0)
+  assert.equal(run('install', '-a', 'all').code, 0)
+  assert.ok(!existsSync(join(home, 'dsh.log')), '--dry-run 与 all 都不调用 dsh')
+  for (const extra of [['--link'], ['--skill-only'], ['-p', '.']]) assert.equal(run('install', '-a', 'dsh', ...extra).code, 2)
+
+  const added = run('install', '-a', 'dsh')
+  assert.equal(added.code, 0, added.err)
+  assert.deepEqual(log(), [`plugin --profile web add ${name}@${version}`])
+  assert.ok(run('list').out.includes(`插件  已安装 v${version}`))
+
+  // 旧版本可以更新；失败时说明原因。
+  install(web, name, '0.0.1')
+  assert.match(run('list').out, /插件 {2}可更新 v0\.0\.1/)
+  put(join(home, 'offline'), '')
+  assert.match(run('install', '-a', 'dsh').err, /域名解析失败/)
+  rmSync(join(home, 'offline'))
+  // 改名前的插件不能与新的同时存在：装好新的以后移除。
+  install(web, '@muyangplus/oi-workbench', '0.5.0') // 旧名称
+  assert.equal(run('install', '-a', 'dsh').code, 0)
+  assert.deepEqual(log().slice(-2), [`plugin --profile web add ${name}@${version}`, 'plugin --profile web remove @muyangplus/oi-workbench']) // 旧名称
+  assert.deepEqual(Object.keys(json(join(web, 'package.json')).dependencies), [name])
+
+  assert.equal(run('uninstall', '-a', 'dsh').code, 0)
+  assert.match(run('list').out, /插件 {2}未安装/)
+  assert.match(run('uninstall', '-a', 'dsh').out, /没有需要卸载/)
+
+  // 装在其他 profile 时沿用它；从 GitHub 安装的更新时不换来源。
+  const custom = join(home, '.dsh/profiles/custom')
+  install(custom, name, '0.0.1', 'github:muyangplus/algohone')
+  run('install', '-a', 'dsh')
+  assert.equal(log().at(-1), 'plugin --profile custom add github:muyangplus/algohone')
+  // 链接到本机目录的不提示更新。
+  install(custom, name, '0.0.1', 'link:../algohone')
+  assert.match(run('list').out, /插件 {2}已安装 v0\.0\.1/)
+})
+
 test('--link 与 --dry-run', (t) => {
   const { home, run, shared, app } = sandbox(t)
   assert.equal(run('install', '-a', 'cursor', '--dry-run').code, 0)
@@ -1676,7 +1757,7 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   assert.equal((await hit('/', { headers: { cookie, host: `evil.example:${url.port}` } })).status, 403)
   const state = JSON.parse((await hit('/algohone/api/state', { headers: { cookie } })).text).value
   assert.equal(state.host, 'standalone')
-  assert.equal(state.environments.length, 12)
+  assert.equal(state.environments.length, 13)
   const problem = state.problems.find((entry) => entry.badges.hasProblemMd)
   const statement = (headers) => hit(`/algohone/api/statement?dir=${encodeURIComponent(problem.path)}`, { headers })
   assert.equal((await statement({})).status, 403)
