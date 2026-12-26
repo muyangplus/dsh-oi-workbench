@@ -18,6 +18,7 @@ update_problem.py —— 核对或更新 HOJ 上已发布的题目。
     - 更新前把线上原内容存到 ~/.algohone/backups。
     - HOJ 更新数据时会整套替换，线上多出的测试数据文件一定会被删除。
     - 需要超级管理员或题目管理员权限，或者是题目的作者。
+    - 题目在团队中时加 --gid <团队 ID>，需要是题目的作者或团队的超级管理员。
     - HOJ 不会自动重测已有的提交，需要时请到后台重测。
 """
 
@@ -30,6 +31,7 @@ import tempfile
 from hoj_api import HojError
 from publish_problem import add_account_arguments, connect
 from remote_problem import back_up, examine, load_local, problem_diff, update
+from team import add_team_argument
 
 STEPS = 5
 
@@ -44,7 +46,7 @@ def run(args, tmp):
     serial = itertools.count()
 
     def look():
-        return examine(oj, args.problem_dir, args.problem_id, os.path.join(tmp, "look-%d" % next(serial)))
+        return examine(oj, args.problem_dir, args.problem_id, os.path.join(tmp, "look-%d" % next(serial)), args.gid)
 
     def first_look():
         print(f"[step 3/{STEPS}] 取回线上题目并比较")
@@ -71,6 +73,7 @@ def main():
     add_account_arguments(ap)
     ap.add_argument("--problem-dir", required=True, help="题目目录")
     ap.add_argument("--problem-id", default=None, help="线上的题目 ID，缺省用 spec.json 的 pid")
+    add_team_argument(ap)
     problem_diff.add_update_arguments(ap)
     args = ap.parse_args()
     try:

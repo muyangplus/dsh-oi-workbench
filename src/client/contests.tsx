@@ -6,8 +6,8 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { CONTEST_RULES } from '../api/contract.js'
-import type { ContestEntry, ContestRule, OjKind, ProblemEntry, WorkbenchAction, WorkbenchState } from '../api/contract.js'
+import { CONTEST_RULES, isPublishedAt } from '../api/contract.js'
+import type { ContestEntry, ContestRule, OjKind, ProblemEntry, TeamRef, WorkbenchAction, WorkbenchState } from '../api/contract.js'
 import { contestsByProblem, nextContestId } from '../api/pick.js'
 import { AnalysisSection } from './analysis.js'
 import { PublishMissing } from './contest-problems.js'
@@ -25,6 +25,7 @@ import { contestStatus, formatTime, splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SyncojForm } from './syncoj.js'
 import { useTopics } from './tags.js'
+import { TeamPicker, usedTeams } from './team.js'
 
 /** Contest draft kept while the new-contest form is open. */
 interface ContestDraft {
@@ -100,6 +101,8 @@ function ContestPublishForm(props: {
   const { contest, disabled } = props
   const { profiles, activeProfileId } = props.state.oj
   const [profileId, setProfileId] = useState(activeProfileId || (profiles[0]?.id ?? ''))
+  // Null until the user picks one: then it is the team that holds the problems, if any.
+  const [chosen, setChosen] = useState<{ readonly team: TeamRef | undefined } | null>(null)
   const [start, setStart] = useState('')
   const preset = presetOf(props.state, contest.preset)
   const [hours, setHours] = useState(String(preset.rules.hours))
@@ -118,6 +121,9 @@ function ContestPublishForm(props: {
       </div>
     )
   }
+  const members = props.state.problems.filter((entry) => contest.problems.includes(entry.name))
+    .sort((a, b) => contest.problems.indexOf(a.name) - contest.problems.indexOf(b.name))
+  const team = chosen === null ? usedTeams(members, profile).find(({ id }) => members.every((problem) => problem.publications.some((entry) => isPublishedAt(entry, profile, { id, name: '' })))) : chosen.team
   const rule = defaultRule(profile.kind, picked ?? preset.rules.contest)
   const configured = props.state.credentials[profile.id]?.configured === true
   const ready = previewed === contest.updatedAt
@@ -126,6 +132,7 @@ function ContestPublishForm(props: {
     kind: 'contest-publish',
     id: contest.id,
     profileId: profile.id,
+    ...(team === undefined ? {} : { team }),
     start,
     durationHours: Number(hours),
     rule,
@@ -138,9 +145,15 @@ function ContestPublishForm(props: {
   }
   const selectProfile = (id: string): void => {
     setProfileId(id)
+    setChosen(null)
     setPreviewed(null)
   }
-  const picker = <ProfilePicker profiles={profiles} value={profile.id} disabled={disabled} onChange={selectProfile} />
+  const picker = (
+    <>
+      <ProfilePicker profiles={profiles} value={profile.id} disabled={disabled} onChange={selectProfile} />
+      <TeamPicker profile={profile} problems={props.state.problems} value={team} configured={configured} disabled={disabled} run={props.run} onChange={(next) => { setChosen({ team: next }); setPreviewed(null) }} />
+    </>
+  )
 
   if (profile.kind === 'syncoj') {
     return (
@@ -157,12 +170,9 @@ function ContestPublishForm(props: {
     )
   }
 
-  const members = props.state.problems.filter((entry) => contest.problems.includes(entry.name))
-    .sort((a, b) => contest.problems.indexOf(a.name) - contest.problems.indexOf(b.name))
-
   return (
     <>
-      <PublishMissing key={`${profile.id} ${contest.id} ${contest.updatedAt}`} profile={profile} problems={members} configured={configured} disabled={disabled} run={props.run} />
+      <PublishMissing key={`${profile.id} ${team?.id ?? ''} ${contest.id} ${contest.updatedAt}`} profile={profile} team={team} problems={members} configured={configured} disabled={disabled} run={props.run} />
       <div className="aho-fields">
         {picker}
         <label className="aho-field">
@@ -208,6 +218,7 @@ function ContestPublishForm(props: {
         {configured ? '题目要先发布到这个 OJ。先预演核对，再确认创建，预演不会发送任何内容。' : '此连接还没有登录：可以先预演，在下面登录后再创建。'}
         {`赛制默认取自模板预设「${preset.name}」。`}
         {CONTEST_HINTS[profile.kind]}
+        {team === undefined ? '' : `只有「${team.name}」的成员能参加，题目从这个团队和全站公开的题目中查找。`}
       </p>
       {rule === 'acm' ? <PartialScoreWarning names={contest.problems} problems={props.state.problems} reason=" ACM 赛制" /> : null}
       {configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}

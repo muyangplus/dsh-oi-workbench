@@ -6,8 +6,8 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 
-import { OJ_LABELS } from '../api/contract.js'
-import type { OjProfile, ProblemEntry, WorkbenchAction, WorkbenchState } from '../api/contract.js'
+import { hasTeams, isPublishedAt, OJ_LABELS } from '../api/contract.js'
+import type { OjProfile, ProblemEntry, TeamRef, WorkbenchAction, WorkbenchState } from '../api/contract.js'
 import { CredentialForm } from './credential.js'
 import { publicationsOn } from './flow.js'
 import { PlusIcon, UploadIcon } from './icons.js'
@@ -15,6 +15,7 @@ import { PublishedProblem } from './published.js'
 import { formatTime } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SyncojForm } from './syncoj.js'
+import { TeamPicker } from './team.js'
 
 /** Connection picker shared by the publish forms. */
 export function ProfilePicker(props: {
@@ -45,7 +46,14 @@ export function PublishForm(props: {
 }): ReactElement {
   const { problem, disabled } = props
   const { profiles, activeProfileId } = props.state.oj
-  const [profileId, setProfileId] = useState(() => publicationsOn(problem, profiles).find((entry) => entry.stale)?.profileId ?? (activeProfileId || (profiles[0]?.id ?? '')))
+  // Where an update is due, else where the problem already is on the default connection.
+  const [initial] = useState(() => {
+    const fallback = activeProfileId || (profiles[0]?.id ?? '')
+    const published = publicationsOn(problem, profiles)
+    return published.find((entry) => entry.stale) ?? published.find((entry) => entry.profileId === fallback) ?? { profileId: fallback, team: undefined }
+  })
+  const [profileId, setProfileId] = useState(initial.profileId)
+  const [team, setTeam] = useState<TeamRef | undefined>(initial.team)
   // Set to publish once more under another id.
   const [again, setAgain] = useState(false)
   const [pid, setPid] = useState('')
@@ -65,10 +73,21 @@ export function PublishForm(props: {
   // UOJ numbers new problems itself; a given id only names one to compare.
   const numbered = profile.kind === 'uoj'
   const action = (dryRun: boolean): WorkbenchAction => ({
-    kind: 'publish', dir: problem.path, profileId: profile.id, pid: numbered ? '' : pid.trim(), hidden, dryRun,
+    kind: 'publish', dir: problem.path, profileId: profile.id, ...(team === undefined ? {} : { team }), pid: numbered ? '' : pid.trim(), hidden, dryRun,
   })
 
-  const picker = <ProfilePicker profiles={profiles} value={profile.id} disabled={disabled} onChange={(id) => { setProfileId(id); setPreviewed(false) }} />
+  const moveTo = (id: string, next: TeamRef | undefined): void => {
+    setProfileId(id)
+    setTeam(next)
+    setPreviewed(false)
+    setAgain(false)
+  }
+  const picker = (
+    <>
+      <ProfilePicker profiles={profiles} value={profile.id} disabled={disabled} onChange={(id) => moveTo(id, publicationsOn(problem, profiles).find((entry) => entry.profileId === id)?.team)} />
+      <TeamPicker profile={profile} problems={props.state.problems} value={team} configured={configured} disabled={disabled} run={props.run} onChange={(next) => moveTo(profile.id, next)} />
+    </>
+  )
 
   if (profile.kind === 'syncoj') {
     return (
@@ -78,7 +97,7 @@ export function PublishForm(props: {
     )
   }
 
-  const published = publicationsOn(problem, [profile])[0]
+  const published = problem.publications.find((entry) => isPublishedAt(entry, profile, team))
   if (published !== undefined && !again) {
     return (
       <>
@@ -92,7 +111,7 @@ export function PublishForm(props: {
           {!published.stale ? '。本地没有新的改动。' : published.at === undefined ? '。上次核对时本地与线上不同，请核对后更新。' : '。之后本地有改动，请核对后更新。'}
         </p>
         {configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}
-        <PublishedProblem key={`${profile.id} ${problem.path}`} profile={profile} problem={problem} pid={published.pid} disabled={disabled || !configured} run={props.run} />
+        <PublishedProblem key={`${profile.id} ${team?.id ?? ''} ${problem.path}`} profile={profile} team={team} problem={problem} pid={published.pid} disabled={disabled || !configured} run={props.run} />
       </>
     )
   }
@@ -145,9 +164,10 @@ export function PublishForm(props: {
       <p className="aho-hint">
         {configured ? '先预演核对标题与编号，再确认发布。预演不会发送任何内容。' : '此连接还没有登录：可以先预演，在下面登录后再发布。'}
         {profile.kind === 'domjudge' ? '题目会进入题库，加入比赛之前参赛队看不到。' : numbered ? '新题目的编号由 UOJ 分配。' : ''}
+        {team !== undefined ? `只有「${team.name}」的成员能看到，HOJ 会在题目编号前面加上团队简称。` : hasTeams(profile.kind) ? '要放进团队，先读取团队再选择。' : ''}
       </p>
       {configured ? null : <CredentialForm profile={profile} disabled={disabled} run={props.run} />}
-      <PublishedProblem key={`${profile.id} ${problem.path} ${pid.trim()}`} profile={profile} problem={problem} pid={pid.trim()} disabled={disabled || !configured || (numbered && pid.trim() === '')} run={props.run} />
+      <PublishedProblem key={`${profile.id} ${team?.id ?? ''} ${problem.path} ${pid.trim()}`} profile={profile} team={team} problem={problem} pid={pid.trim()} disabled={disabled || !configured || (numbered && pid.trim() === '')} run={props.run} />
     </>
   )
 }

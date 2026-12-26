@@ -21,6 +21,7 @@ see the [comparison table in the generator notes](../../skills/algohone/generato
 | Judge | Where it was verified |
 |---|---|
 | Hydro 5.1.5 and 4.19.1, HOJ | Publishing, comparing, updating, and creating contests on locally hosted instances, not on production sites |
+| HOJ teams | Publishing, comparing, updating, and creating contests in a team on a locally hosted instance (April 2024 version). No submissions were judged |
 | SyncOJ | Packages on a 0.6.0 test instance |
 | DOMjudge 9.0.3, QDUOJ, UOJ Community Edition | Publishing, comparing, updating, and creating contests on locally hosted instances. QDUOJ and UOJ were images from 2021 and 2019. Not verified on production sites |
 | DMOJ judge 4.1.0 | Packages judged on a locally hosted instance |
@@ -114,6 +115,28 @@ python <skill-dir>/hoj-bridge/publish_problem.py --problem-dir apple \
 - Without root, add `--direct`, which requires problem administrator or administrator permission. `--hidden` only works this way. The panel uses this method.
 - If you already have a token from the website, set `HOJ_TOKEN`. You then need no account or password.
 
+### Publish to a team
+
+Problems in a team (团队) are visible only to its members, which suits a class or a school team. The account only needs to be a team administrator, without access to the admin site.
+
+In the panel, click Load teams (读取团队) and choose the team under Place in (放在). You can also use a script. The team ID is the number after `/group/` in the team's address:
+
+```bash
+# List the teams you can manage
+python <skill-dir>/hoj-bridge/publish_problem.py --list-teams \
+    --base https://hoj.example.com --user <account>
+
+# Publish to a team. Do a dry run first, then remove --dry-run
+python <skill-dir>/hoj-bridge/publish_problem.py --problem-dir apple --direct --gid 1000 \
+    --base https://hoj.example.com --user <account> --dry-run
+```
+
+- HOJ puts the team's short name in front of the ID. With the short name `CLASS1`, `T1` appears as `CLASS1T1` on the website. You can use either form when you compare, update, or create a contest later.
+- If you tick the option to hide the problem, ordinary team members cannot see it either.
+- The same problem can be published both to the whole site and to a team. The workbench records them separately.
+- Updating a team problem created by someone else requires the team's owner or an HOJ administrator.
+- For team contests, see [Contests](contests.md#hoj-team-contests).
+
 ## Publish to SyncOJ
 
 First prepare the SyncOJ admin site:
@@ -193,8 +216,9 @@ The automatic comparison does not replace checking by hand. On the judge's websi
 After changing the statement, settings, or data, you can update the original problem directly on any judge except SyncOJ. In the panel, under Publish to OJ (发布到 OJ):
 
 1. Problems published from here use the ID they were given. For others, enter the problem ID, or leave it empty to use `pid` from `spec.json`. UOJ always needs an ID;
-2. Click Compare online problem (核对线上题目). The workbench fetches the online content and lists the differences without changing anything online;
-3. Review the differences and click Confirm update (确认更新). The problem is compared once more afterwards.
+2. For a problem in an HOJ team, choose the team under Place in (放在) first, or use `--gid` in the script;
+3. Click Compare online problem (核对线上题目). The workbench fetches the online content and lists the differences without changing anything online;
+4. Review the differences and click Confirm update (确认更新). The problem is compared once more afterwards.
 
 You can also run a script. The scripts have the same name for every judge, and the ID option is `--pid` for Hydro and `--problem-id` for the others.
 The scripts for DOMjudge, QDUOJ, and UOJ are in `oj-bridge/` and also need `--oj`:

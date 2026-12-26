@@ -268,8 +268,9 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
    或 `--zip <HOJ包.zip>`；`--direct` 走 admin API 直传（需 problem_admin/admin）。
 2. 建比赛：`python hoj-bridge/publish_contest.py`，参数与 Hydro 相同，创建后默认对选手隐藏；同样先 `--dry-run`，用户确认后再执行。
 3. 更新已发布的题目：`python hoj-bridge/update_problem.py`，用法与确认要求同 Hydro，编号参数为 `--problem-id`。HOJ 会删除线上多出的数据文件。
-4. 完整管理：`python hoj-bridge/manage_hoj.py --help`，子命令覆盖题目、比赛、训练、用户、团队、公告、标签、重判、系统信息。
-5. 发布后告知用户到网页核对题面渲染、特殊/交互程序与隐藏状态，并用标程提交一次。
+4. 用户要放进团队（班级、校队）时：先用 `publish_problem.py --list-teams` 列出可以管理的团队并与用户确认，再给上面三个脚本加 `--gid <团队 ID>`，发布题目还要加 `--direct`。
+5. 完整管理：`python hoj-bridge/manage_hoj.py --help`，子命令覆盖题目、比赛、训练、用户、团队、公告、标签、重判、系统信息。
+6. 发布后告知用户到网页核对题面渲染、特殊/交互程序与隐藏状态，并用标程提交一次。
 
 ## SyncOJ
 

@@ -171,7 +171,8 @@ function hydro(t, home, { importFails = false } = {}) {
 }
 
 async function hoj(t) {
-  const state = { problems: [], listed: [], contests: [], entries: [], refuse: new Set() }
+  const state = { problems: [], listed: [], contests: [], entries: [], refuse: new Set(), account: { siteAdmin: true, auth: 5 } }
+  const TEAM = { id: 7, name: '高一信息班', shortName: 'CLASS1', memberCount: 30 }
   let uploaded = {}
   /** 保存题目。带数据目录时整套替换测试数据，只留下测试点用到的文件。 */
   const save = (entry, input) => {
@@ -185,12 +186,13 @@ async function hoj(t) {
   const ok = (res, data, headers) => reply(res, 200, { status: 200, msg: 'success', data }, headers)
   const server = await serve(t, (req, res, body) => {
     const path = req.url.split('?')[0]
-    if (path === '/api/admin/login') {
+    if (path === '/api/admin/login' || path === '/api/login') {
+      if (path === '/api/admin/login' && !state.account.siteAdmin) return reply(res, 200, { status: 401, msg: '该账号并非管理员账号，无权登录！', data: null })
       if (JSON.parse(body).password !== SECRET) return reply(res, 200, { status: 400, msg: '用户名或密码错误', data: null })
       return ok(res, { uid: 'u1', username: 'root' }, { Authorization: HOJ_TOKEN })
     }
     if (req.headers.authorization !== HOJ_TOKEN) return reply(res, 401, { status: 401, msg: '请您先登录！' })
-    if (path === '/api/get-user-auth-info') return ok(res, { roles: ['root'], permissions: null })
+    if (path === '/api/get-user-auth-info') return ok(res, { roles: [state.account.siteAdmin ? 'root' : 'default_user'], permissions: null })
     if (path === '/api/get-user-home-info') return ok(res, { uid: 'u1', username: 'root' })
     if (path === '/api/file/upload-testcase-zip') {
       uploaded = unzip(multipart(req, body).file.content)
@@ -227,6 +229,40 @@ async function hoj(t) {
       const found = [...state.listed, ...state.problems.map((candidate) => candidate.problem)].filter((entry) => entry.problemId.includes(query.get('keyword')))
       const from = (query.get('currentPage') - 1) * query.get('limit')
       return ok(res, { records: found.slice(from, from + Number(query.get('limit'))), total: found.length })
+    }
+    // 团队：新建与更新都会在编号前加简称，权限按团队判断，与网站的管理员无关。
+    if (path === '/api/get-group-list') return ok(res, { records: [TEAM, { ...TEAM, id: 8, name: '只是成员' }] })
+    if (path === '/api/get-group-auth') return ok(res, query.get('gid') === '7' ? state.account.auth : 3)
+    if (path === '/api/get-group-detail') return ok(res, TEAM)
+    if (path.startsWith('/api/group/') && state.account.auth < 4) return reply(res, 200, { status: 403, msg: '对不起，您无权限操作！', data: null })
+    if (path === '/api/group/get-admin-problem-list') return ok(res, { records: state.problems.map((candidate) => candidate.problem).filter((problem) => problem.gid === 7) })
+    if (path === '/api/group/get-all-problem-tags') return ok(res, [])
+    if (path === '/api/group/problem' && req.method !== 'GET') {
+      const input = JSON.parse(body)
+      input.problem.problemId = `${TEAM.shortName}${input.problem.problemId}`.toUpperCase()
+      if (req.method === 'PUT') save(state.problems.find((candidate) => candidate.id === input.problem.id), input)
+      else {
+        const created = { id: 1000 + state.problems.length }
+        save(created, input)
+        state.problems.push(created)
+      }
+      return ok(res, null)
+    }
+    if (entry !== undefined && path === '/api/group/problem') return ok(res, entry.problem)
+    if (entry !== undefined && path === '/api/group/get-problem-cases') return ok(res, entry.cases)
+    if (path === '/api/get-problem-list') return ok(res, { records: state.listed.filter(({ problemId }) => problemId.includes(query.get('keyword'))).map(({ id, problemId }) => ({ pid: id, problemId })) })
+    if (path === '/api/group/get-admin-contest-list') return ok(res, { records: state.contests.filter((contest) => contest.gid === 7) })
+    if (path === '/api/group/contest') {
+      state.contests.push({ ...JSON.parse(body), id: 100 + state.contests.length })
+      return ok(res, null)
+    }
+    if (path === '/api/group/add-contest-problem-from-group') {
+      state.entries.push({ from: 'team', ...Object.fromEntries(query) })
+      return ok(res, null)
+    }
+    if (path === '/api/group/add-contest-problem-from-public') {
+      state.entries.push({ from: 'public', ...JSON.parse(body) })
+      return ok(res, null)
     }
     if (path === '/api/admin/contest/get-contest-list') return ok(res, { records: state.contests.filter((entry) => entry.title.includes(query.get('keyword'))) })
     if (path === '/api/admin/contest' && req.method === 'POST') {
@@ -1306,6 +1342,79 @@ test('HOJ：创建隐藏的比赛并加题，中途失败时给出比赛 id', as
   assert.equal(partial.job.status, 'failed')
   assert.match(partial.job.message, /比赛已创建（id=102），但加入题目 T1 失败/)
   await assert.rejects(service.act({ ...plan, profileId: 'oj', rule: 'ioi' }), /不支持这种赛制/)
+})
+
+test('HOJ：团队管理员在团队内建题、更新与建比赛', async (t) => {
+  const { home, service, connect, publish } = workbench(t)
+  const oj = await hoj(t)
+  // 团队管理员不是网站的管理员，后台不让登录。
+  Object.assign(oj.account, { siteAdmin: false, auth: 4 })
+  await connect({ kind: 'hoj', base: oj.base })
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+  const listed = await service.act({ kind: 'oj-teams', id: 'oj' })
+  assert.deepEqual(listed.teams, [{ id: 7, name: '高一信息班', short: 'CLASS1', members: 30 }], listed.message)
+  const team = { id: 7, name: '高一信息班' }
+  const plan = await contestPlan(home, service)
+
+  assert.match((await service.act({ kind: 'publish', dir: 'pear', profileId: 'oj', team })).command.stdout, /团队 7/)
+  assert.equal(oj.problems.length, 0)
+  const { job } = await publish({ kind: 'publish', dir: 'pear', team })
+  assert.equal(job.status, 'ok', JSON.stringify(job))
+  assert.equal(job.target, '测试站「高一信息班」')
+  assert.match(job.message, /\/group\/7\/problem\/CLASS1T2。核对通过/)
+  const [{ problem }] = oj.problems
+  assert.deepEqual([problem.problemId, problem.gid, problem.auth, problem.author], ['CLASS1T2', 7, 2, 'root'])
+  const places = async () => (await service.state()).problems.find((entry) => entry.name === 'pear').publications.map(({ profileId, team: at, pid, stale }) => [profileId, at?.id, pid, stale])
+  assert.deepEqual(await places(), [['oj', 7, 'CLASS1T2', false]])
+  assert.match((await publish({ kind: 'publish', dir: 'pear', team })).job.message, /已有题目 CLASS1T2/)
+
+  // 更新时不会重复加上简称；不写简称也能找到，确认码相同。
+  const file = join(home, 'ws/pear/spec.json')
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), time: '3000ms' }))
+  const compare = { kind: 'oj-compare', dir: 'pear', profileId: 'oj', team }
+  const { comparison } = await service.act({ ...compare, pid: 'CLASS1T2' })
+  assert.equal(comparison.same, false)
+  assert.equal((await service.act(compare)).comparison.fingerprint, comparison.fingerprint)
+  const updated = await publish({ kind: 'oj-update', dir: 'pear', team, expect: comparison.fingerprint })
+  assert.equal(updated.job.status, 'ok', JSON.stringify(updated.job))
+  assert.deepEqual([oj.problems[0].problem.problemId, oj.problems[0].problem.timeLimit], ['CLASS1T2', 3000])
+  assert.deepEqual(await places(), [['oj', 7, 'CLASS1T2', false]])
+
+  // 比赛的题目来自团队与公开题库。
+  assert.match((await publish({ ...plan, team })).job.message, /团队「高一信息班」与公开题库中没有这些题目，未创建比赛: T1/)
+  oj.listed.push({ id: 501, problemId: 'T1' })
+  const created = await publish({ ...plan, team })
+  assert.equal(created.job.status, 'ok', JSON.stringify(created.job))
+  assert.deepEqual([oj.contests[0].gid, oj.contests[0].visible, oj.contests[0].uid], [7, false, 'u1'])
+  assert.deepEqual(oj.entries, [{ from: 'team', problemId: 'CLASS1T2', cid: '100', displayId: 'A' }, { from: 'public', pid: 501, cid: 100, displayId: 'B' }])
+
+  // 批量发布到团队：已在团队中的核对，其余新建。
+  const batch = async (action) => {
+    await service.act({ profileId: 'oj', team, ...action })
+    while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+    return service.batch.job
+  }
+  const checked = await batch({ kind: 'batch-publish-plan', dirs: ['pear', 'fig'] })
+  assert.deepEqual([checked.team, ...checked.items.map((item) => item.plan?.change)], [team, 'same', 'create'], JSON.stringify(checked))
+  assert.equal((await batch({ kind: 'batch-publish', items: [{ dir: 'fig' }] })).items[0].status, 'ok')
+  assert.deepEqual(oj.problems.map((entry) => entry.problem.problemId), ['CLASS1T2', 'CLASS1T1'])
+
+  oj.account.auth = 3
+  assert.match((await publish({ kind: 'publish', dir: 'apple', team })).job.message, /需要是团队「高一信息班」的管理员/)
+  await assert.rejects(service.act({ kind: 'publish', dir: 'apple', profileId: 'oj', team: { id: '7' } }), /请选择团队/)
+  await connect({ kind: 'hydro', base: oj.base })
+  await assert.rejects(service.act({ kind: 'publish', dir: 'apple', profileId: 'oj', team }), /不支持团队/)
+})
+
+test('HOJ：同一道题在全站与团队中分开记录', async (t) => {
+  const { service, connect, publish } = workbench(t)
+  const oj = await hoj(t)
+  await connect({ kind: 'hoj', base: oj.base })
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+  await publish({})
+  await publish({ team: { id: 7, name: '高一信息班' } })
+  const [problem] = (await service.state()).problems
+  assert.deepEqual(problem.publications.map(({ profileId, team, pid }) => [profileId, team?.name, pid]), [['oj', undefined, 'P1001'], ['oj', '高一信息班', 'CLASS1P1001']])
 })
 
 test('创建比赛前核对填写的内容', async (t) => {
