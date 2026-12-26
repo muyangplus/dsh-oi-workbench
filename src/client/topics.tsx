@@ -14,6 +14,7 @@ import { GroupsSection } from './groups.js'
 import { BackIcon, PlusIcon } from './icons.js'
 import { DetailHead, useTicks } from './layout.js'
 import { PAGE_SIZES, Pager } from './pager.js'
+import { splitNames } from './shared.js'
 import type { RunAction } from './shared.js'
 import { Choice, groupColor, levelClass, LevelChoices, toggled } from './tags.js'
 import { UnlistedTags } from './unlisted-tags.js'
@@ -27,8 +28,6 @@ interface ViewProps {
   readonly disabled: boolean
   readonly run: RunAction
 }
-
-const splitNames = (text: string): string[] => text.split(/[,，、\n]/).map((name) => name.trim()).filter((name) => name !== '')
 
 const STATUS_LABELS: Readonly<Record<TopicStatus, string>> = { all: '全部状态', included: '新题可用', excluded: '已停用', custom: '自己添加的' }
 /** Value for several groups in the field that offers one; no group can have a blank name. */

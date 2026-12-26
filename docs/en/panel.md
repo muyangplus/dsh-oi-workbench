@@ -120,19 +120,21 @@ The panel can put instructions, such as completing files or reviewing a problem,
 | Command output | Checking, judging, regenerating data, packaging, or building a contest failed, a check of a problem or the environment has warnings, or an imported problem needs a closer look | Works through the output |
 | Result of a batch operation | Some problems did not pass | Finds the cause of each |
 | Edit difficulty and topics (改难度与知识点) in batch operations | Always | Judges the difficulty and topics of the selected problems and [hands in suggestions](#confirm-suggestions-from-an-agent) |
-| Multi-contest analysis | Some problems have no topics | Same as above |
+| Topics and difficulty (知识点与难度) | Problems have [tags that are not in the list](presets.md#topics-and-difficulty) | Judge whether to merge, add, or only change the problems, and [hand in suggestions](#confirm-suggestions-from-an-agent) |
+| Multi-contest analysis | Some problems have no topics | Judge the difficulty and topics and hand in suggestions |
 | Post-contest analysis | It found something | Suggests changes to the problems. Only the findings are sent, without names or scores of contestants |
 
 Except for completing missing files and drafting the search text, every instruction asks the agent to list the planned changes first and to wait for your approval in the conversation.
 
 ### Confirm suggestions from an agent
 
-For difficulty and topics, the agent hands in suggestions instead of changing the problems. While some are waiting, the top of the panel shows how many. Click Review suggestions (核对建议) to see them.
+For difficulty, topics, and tags that are not in the list, the agent hands in suggestions instead of changing the problems. While some are waiting, the top of the panel shows how many. Click Review suggestions (核对建议) to see them.
 
 - Each suggestion lists the values before and after, and the reason. All are ticked at first. Click Edit (修改) to change one before you confirm it.
-- They are written to `spec.json` only after you click Confirm (确认写入). This step cannot be turned off. If a problem changed while you were looking, its suggestion is not written and you need to check it again.
+- They are written to `spec.json` and the topic list only after you click Confirm (确认写入). This step cannot be turned off. If a problem changed while you were looking, its suggestion is not written and you need to check it again.
 - Suggestions you leave unticked stay, and you can close the window and come back. Click Reject all (全部不采纳) to drop the whole list.
-- A new suggestion for the same problem replaces the old one.
+- When a suggestion changes several problems, open Also changes (一起改动) to see how the tags of each one change.
+- A new suggestion for the same problem or tag replaces the old one.
 - Suggestions are kept on this computer in `~/.algohone/proposals/`, not in the problem directory.
 
 ## Problem details
@@ -348,12 +350,16 @@ The operating system keeps the password:
 |---|---|
 | Windows | Encrypted with DPAPI in `passwords.json` in the data directory of the workbench. Windows manages the key |
 | macOS | The login keychain |
-| Linux | The desktop keyring. It needs `secret-tool` (package `libsecret-tools` on Debian and Ubuntu), and cannot be selected without it |
+| Linux | The GNOME keyring. It needs `secret-tool` (package `libsecret-tools` on Debian and Ubuntu), and cannot be selected without it. The keyring must be encrypted |
 
-- Only the current system user can read the password. Someone who copies the files or a backup, or another user of the computer, cannot.
+- Someone who only has the files or a backup, or another user of the computer, cannot read the password directly. On Linux and macOS this is only as safe as the password of the keyring itself.
+- On Linux, a default keyring with an empty password is a plain-text file, which is common in WSL. The panel checks this before saving. If the keyring is not encrypted, or this cannot be confirmed, the password is not saved, and the login still works.
+  To fix it, install `seahorse`, open Passwords and Keys, right-click the default keyring, choose Change Password, set a password that is not empty, and log in again.
+- Early betas of 0.9.0 did not check this. If the panel says that passwords are in an unencrypted keyring, click 清除这些密码 (clear these passwords). If the keyring file was ever backed up or synced, change the password on the judge as well.
 - Malicious programs running as you, or anyone who can use your unlocked computer, can still use it.
 - After the judge refuses the remembered password, it is not tried again until you log in.
 - To delete it, click 重新登录 (log in again), then 清除登录状态与密码 (clear login and password). It is also deleted when you change the address or user name, paste a login instead, or delete the connection.
+  If it cannot be deleted, for example because the keyring is locked, you get an error and can try again after unlocking it.
 
 ### Network route
 

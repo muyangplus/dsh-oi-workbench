@@ -4,6 +4,7 @@
  * @module @muyangplus/algohone/client/flow
  */
 import type { BatchItem, CommandResult, ContestAnalysis, ContestEntry, OjProfile, ProblemEntry, ProblemPublication, ProblemStage, ReviewItem, WorkbenchAction } from '../api/contract.js';
+import type { UnlistedTag } from '../api/tag-change.js';
 import type { Instruction } from './send.js';
 /** What to do next with a problem. */
 export type Step = 'write' | 'verify' | 'publish' | 'update' | 'done';
@@ -33,6 +34,8 @@ export declare function reviewPrompt(problem: ProblemEntry, items: readonly Revi
 export declare function adoptPrompt(problem: ProblemEntry, items: readonly ReviewItem[]): string;
 /** Request for an agent to judge difficulty and tags. It hands in suggestions, which the panel shows for confirmation. */
 export declare function factsPrompt(problems: readonly ProblemEntry[]): Instruction;
+/** Request for an agent to say what to do with tags outside the list of topics. It hands in suggestions, like {@link factsPrompt}. */
+export declare function tagsPrompt(tags: readonly UnlistedTag[]): Instruction;
 /** Request for an agent to deal with what a command reported; undefined when there is nothing to do. */
 export declare function outputPrompt(entry: {
     readonly kind: WorkbenchAction['kind'];

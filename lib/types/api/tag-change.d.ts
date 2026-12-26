@@ -25,12 +25,14 @@ export interface TagPlan {
     readonly summary: string;
     /** Names that stand in for the tag in the problems; none removes it. */
     readonly names: readonly string[];
+    /** The tags that are replaced: the one in question, and others that go along with a new topic. */
+    readonly tags: readonly string[];
     /** The topic that gets the tag as an alias. */
     readonly target?: Topic;
     readonly edits: readonly TagEdit[];
 }
-/** Write names over a tag. A name the problem has already, in any spelling, is not added again. */
-export declare function replaceTag(tags: readonly string[], tag: string, names: readonly string[], resolve: (tag: string) => string): string[];
+/** Write names over some tags of a problem. A name it has already, in any spelling, is not added again. */
+export declare function replaceListed(tags: readonly string[], gone: readonly string[], names: readonly string[], resolve: (tag: string) => string): string[];
 /** Check a change against the current list and problems. @returns what it would do, or why it cannot be done. */
 export declare function planTagChange(tag: string, change: TagChange, preset: Pick<PresetDetail, 'topics' | 'groups'>, problems: readonly ProblemEntry[]): TagPlan | {
     readonly error: string;

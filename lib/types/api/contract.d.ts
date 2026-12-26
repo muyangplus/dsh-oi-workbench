@@ -323,12 +323,13 @@ export type TagChange =
     readonly how: 'alias';
     readonly into: string;
 }
-/** Add a topic. The tag becomes an alias when the name differs. */
+/** Add a topic. The tag becomes an alias when the name differs, and so do `aliases`, which may be other tags outside the list. */
  | {
     readonly how: 'add';
     readonly name: string;
     readonly group: string;
     readonly difficulty: number;
+    readonly aliases: readonly string[];
 }
 /** Only change the problems: write these topics in its place, or remove it when there are none. */
  | {
@@ -1200,6 +1201,8 @@ export interface WorkbenchState {
     readonly credentials: Readonly<Record<string, CredentialStatus>>;
     /** Whether the operating system can keep passwords. */
     readonly canRemember: boolean;
+    /** How many remembered passwords sit in a keyring that is not encrypted. */
+    readonly exposedPasswords: number;
     readonly contests: readonly ContestEntry[];
     /** Ids of the contests with saved scores of every contestant. */
     readonly scored: readonly string[];
@@ -1249,8 +1252,8 @@ export interface InboxItem {
     /** Result in the words of the agent. */
     readonly summary?: string;
 }
-/** Changes an agent can suggest: `problem-facts` is the difficulty and the tags of a problem. */
-export type ProposalKind = 'problem-facts';
+/** Changes an agent can suggest: `problem-facts` is the difficulty and the tags of a problem, `unlisted-tag` a {@link TagChange} with its `tag`. */
+export type ProposalKind = 'problem-facts' | 'unlisted-tag';
 /** One suggested change. The texts say all there is to confirm. */
 export interface ProposalItem {
     /** What it changes, unique within the hand-in. */
@@ -1714,6 +1717,10 @@ export type WorkbenchAction =
 } | {
     readonly kind: 'oj-credential-clear';
     readonly id: string;
+}
+/** Delete the remembered passwords that sit in a keyring that is not encrypted. */
+ | {
+    readonly kind: 'oj-exposed-clear';
 } | {
     readonly kind: 'publish';
     readonly dir: string;

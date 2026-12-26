@@ -4,6 +4,7 @@
  * @module @muyangplus/algohone/client/flow
  */
 import type { BatchItem, CommandResult, ContestAnalysis, ContestEntry, OjProfile, ProblemEntry, ProblemPublication, ProblemStage, ReviewItem, WorkbenchAction } from '../api/contract.js'
+import type { UnlistedTag } from '../api/tag-change.js'
 import type { Instruction } from './send.js'
 
 /** What to do next with a problem. */
@@ -122,6 +123,17 @@ export function factsPrompt(problems: readonly ProblemEntry[]): Instruction {
     text: '使用 algohone 技能，判断下面这些题目的难度与知识点是否填写、是否准确。先用 algohone_preset 查看可以使用的知识点与难度等级，再逐题阅读题面、标程与题解。'
       + '需要补全或纠正的，用 algohone_propose 提交建议，kind 为 problem-facts，每条写明理由；没有把握的不提交，在 note 中说明。'
       + `不要自己改 spec.json，我会在算砚面板中确认后再写入。\n\n${listed(problems.map((problem) => problem.path))}`,
+  }
+}
+
+/** Request for an agent to say what to do with tags outside the list of topics. It hands in suggestions, like {@link factsPrompt}. */
+export function tagsPrompt(tags: readonly UnlistedTag[]): Instruction {
+  return {
+    label: `整理 ${tags.length} 个列表里没有的标签`,
+    text: '使用 algohone 技能，判断下面这些题目标签应该怎样处理，它们不在知识点列表里。先用 algohone_preset 查看已有的知识点、别名与大类，标签的意思不明确时阅读用到它的题目。'
+      + '用 algohone_propose 提交建议，kind 为 unlisted-tag，每条写明理由：与已有知识点同义的并入它，列表确实缺少的添加为新知识点，包含几个知识点或不是知识点的只改题目。'
+      + '几个标签是同一个新知识点时，只提交一条，其余写进 aliases。没有把握的不提交，在 note 中说明。'
+      + `不要自己改题目或知识点列表，我会在算砚面板中确认后再写入。\n\n${listed(tags.map(({ tag, problems }) => `${tag}：${problems.slice(0, 5).map((problem) => problem.path).join('、')}${problems.length > 5 ? ` 等 ${problems.length} 道题` : ''}`))}`,
   }
 }
 

@@ -8,8 +8,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import type { ActionOutcome, Proposal, ProposalItem, ProposalKind, WorkbenchAction, WorkbenchState } from '../api/contract.js'
+import type { ActionOutcome, Proposal, ProposalItem, ProposalKind, TagChange, WorkbenchAction, WorkbenchState } from '../api/contract.js'
 import { MAX_DIFFICULTY } from '../api/pick.js'
+import { planTagChange } from '../api/tag-change.js'
 import { publicationsOn } from './flow.js'
 import { CheckIcon } from './icons.js'
 import { Pager, PAGE_SIZES } from './pager.js'
@@ -17,6 +18,7 @@ import { formatTime, splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { useTopics } from './tags.js'
 import { TopicPicker } from './topic-picker.js'
+import { TagChangeForm } from './unlisted-tags.js'
 
 interface EditorProps {
   readonly item: ProposalItem
@@ -47,6 +49,11 @@ const KINDS: Readonly<Record<ProposalKind, KindView>> = {
       return online === 0 ? undefined : `其中 ${online} 道已发布，写入后会提示更新 OJ。`
     },
   },
+  'unlisted-tag': {
+    title: '列表里没有的标签',
+    Editor: TagEditor,
+    note: () => '并入与添加对所有预设生效。',
+  },
 }
 
 function FactsEditor({ item, state, disabled, onSave, onCancel }: EditorProps): ReactElement {
@@ -69,6 +76,23 @@ function FactsEditor({ item, state, disabled, onSave, onCancel }: EditorProps): 
       {valid ? null : <p className="aho-form-error">难度应大于 0，不超过 {MAX_DIFFICULTY}</p>}
       <div className="aho-row">
         <button type="button" className="aho-btn small" disabled={disabled || !valid || difficulty.trim() === '' && tags.length === 0} onClick={save}>改好了</button>
+        <button type="button" className="aho-btn small ghost" onClick={onCancel}>取消</button>
+      </div>
+    </div>
+  )
+}
+
+function TagEditor({ item, state, disabled, onSave, onCancel }: EditorProps): ReactElement {
+  const preset = useTopics(state)
+  const { tag, ...given } = item.data as { readonly tag: string } & TagChange
+  const [change, setChange] = useState<TagChange>(given)
+  const plan = preset === null ? { error: '正在读取知识点…' } : planTagChange(tag, change, preset, state.problems)
+  return (
+    <div className="aho-proposal-editor">
+      {preset === null ? null : <TagChangeForm tag={tag} preset={preset} change={change} disabled={disabled} onChange={setChange} />}
+      {'error' in plan ? <p className="aho-hint">{plan.error}</p> : null}
+      <div className="aho-row">
+        <button type="button" className="aho-btn small" disabled={disabled || 'error' in plan} onClick={() => onSave({ tag, ...change })}>改好了</button>
         <button type="button" className="aho-btn small ghost" onClick={onCancel}>取消</button>
       </div>
     </div>

@@ -1,10 +1,11 @@
 /**
  * OJ passwords the user asked to remember. The operating system keeps them, through `password_vault.py`: DPAPI on
- * Windows, the login keychain on macOS, the desktop keyring on Linux.
+ * Windows, the login keychain on macOS, the GNOME keyring on Linux, only when it is encrypted.
  *
  * @module @muyangplus/algohone/api/passwords
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { CommandResult } from './contract.js'
 
@@ -33,6 +34,21 @@ export class PasswordVault {
     }
   }
 
+  /**
+   * Names of the passwords that sit readable in an unencrypted keyring file. Versions before the encryption check put
+   * them there, and could also lose track of them when deleting failed.
+   */
+  exposed(): string[] {
+    if (process.platform !== 'linux') return []
+    const folder = join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'keyrings')
+    try {
+      const texts = readdirSync(folder).filter((file) => file.endsWith('.keyring')).map((file) => readFileSync(join(folder, file), 'latin1'))
+      return [...new Set(texts.filter((text) => text.startsWith('[')).flatMap((text) => text.match(/\bAHO_LOGIN_[0-9A-F]{24}\b/g) ?? []))]
+    } catch {
+      return []
+    }
+  }
+
   async get(name: string): Promise<string> {
     const { stdout } = await this.act('get', name)
     return JSON.parse(stdout.slice(stdout.indexOf('[password] ') + '[password] '.length)) as string
@@ -43,7 +59,7 @@ export class PasswordVault {
   }
 
   async delete(name: string): Promise<void> {
-    if (this.has(name)) await this.act('delete', name)
+    if (this.has(name) || this.exposed().includes(name)) await this.act('delete', name)
   }
 
   private async act(action: 'get' | 'set' | 'delete', name: string, env: NodeJS.ProcessEnv = {}): Promise<CommandResult> {

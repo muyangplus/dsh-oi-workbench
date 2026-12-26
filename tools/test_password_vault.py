@@ -3,6 +3,7 @@
 """用真实的系统密码保管服务测试 password_vault.py：保存、取出、覆盖、删除，并确认记录文件不含密码。
 
 会在当前用户的钥匙串或密钥环中临时写入两个测试密码，结束时删除。CI 在 Windows、macOS 与 Linux 上运行。
+加 --plain 时，要求默认钥匙串是没有加密的，确认拒绝保存并且不留下内容。
 """
 
 import base64
@@ -33,6 +34,16 @@ def main():
             done = act("get", name)
             assert done.returncode == 0, done.stderr
             return json.loads(done.stdout.split("[password] ", 1)[1])
+
+        if "--plain" in sys.argv:
+            done = act("set", names[0], PASSWORDS[0])
+            assert done.returncode != 0 and "没有加密" in done.stderr, done.stderr
+            assert not record.exists() and act("get", names[0]).returncode != 0
+            keyrings = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "keyrings"
+            for path in keyrings.glob("*.keyring"):
+                assert b"AHO_" not in path.read_bytes(), path
+            print("[ok] 没有加密的钥匙串：拒绝保存，没有留下内容")
+            return
 
         try:
             for name, value in zip(names, PASSWORDS):
