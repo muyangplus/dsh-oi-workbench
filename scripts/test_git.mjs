@@ -384,6 +384,8 @@ test('更换远程仓库：先检查，换过后重新计算要推送的版本',
   assert.equal((await state()).outgoing, 1)
 
   const other = workbench()
+  // 内容相同又在同一秒保存时，两个题库的提交编号会一样
+  other.write('pear/problem.md', '另一个题库')
   await other.act('git-init')
   await other.act('git-save')
   other.git('push', '-q', '--force', second, 'main')
