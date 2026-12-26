@@ -94,7 +94,8 @@ function run(name) {
     child.on('error', (error) => { output += error.message })
     child.on('close', (code) => {
       console.log(`${code === 0 ? '通过' : '失败'}  ${name.padEnd(10)}${((Date.now() - started) / 1000).toFixed(1)} s`)
-      if (code !== 0) console.log(output.split('\n').slice(-60).join('\n'))
+      // Failed tests may be far from the end of the output.
+      if (code !== 0) console.log([...(output.match(/^not ok [^]*?^ {2}\.\.\.$/gm) ?? []), output.split('\n').slice(-60).join('\n')].join('\n'))
       done(code === 0)
     })
   })
