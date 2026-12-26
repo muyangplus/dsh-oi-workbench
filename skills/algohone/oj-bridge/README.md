@@ -4,6 +4,7 @@
 
 - `publish_problem.py`：登录检查、预演与发布
 - `update_problem.py`：核对线上题目，确认后更新
+- `list_ids.py`：列出已有的题目编号，用来给新题目排号
 - `publish_contest.py`：用已经发布的题目创建比赛
 - `remote_problem.py`：取回线上题目并与本地比较，供前两个脚本使用
 - `domjudge_api.py`、`qduoj_api.py`、`uoj_api.py`：各 OJ 的客户端

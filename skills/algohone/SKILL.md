@@ -290,6 +290,8 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 4. 创建比赛：`python oj-bridge/publish_contest.py --oj … --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号>... --dry-run`，确认后去掉 `--dry-run`。
    DOMjudge 只有 `acm`，QDUOJ 有 `oi` 与 `acm`，UOJ 有 `oi` 与 `ioi`。
 
+题目没有 `pid`、需要排号时，先用对应目录的 `list_ids.py`（登录参数与发布脚本相同）列出 OJ 上已有的编号，接着往后排，没有成组的编号时从 `P1001` 开始；把编号告诉用户，用户确认后再发布。UOJ 与 SyncOJ 不需要。
+
 用户也可以在管理面板中自行发布：「OJ」页用账号密码或 Cookie/Token 登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
 
 # 9. 管理面板与工具

@@ -92,6 +92,10 @@ class Site:
     def update_problem(self, dto):
         self.oj.update_problem(dto)
 
+    def problem_ids(self):
+        """新题目编号要避开的编号，写法与新建时填写的相同。"""
+        return self.oj.list_problem_ids()
+
     def contest_ids(self, title):
         records = (self.oj.list_contests(limit=PAGE, keyword=title) or {}).get("records") or []
         return {record["id"] for record in records if record.get("title") == title}
@@ -154,6 +158,9 @@ class Team(Site):
 
     def update_problem(self, dto):
         self.oj.update_group_problem(self._own(dto))
+
+    def problem_ids(self):
+        return [self.own_id(record["problemId"]) for record in self.problems() if record.get("problemId")]
 
     def contest_ids(self, title):
         records = pages(lambda page: self.oj.list_group_contests(self.gid, limit=PAGE, current_page=page))

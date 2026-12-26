@@ -510,7 +510,7 @@ function PublishPlan({ job, state, disabled, run }: JobProps): ReactElement {
   const publish = (): void => {
     void run('batch', '批量发布', {
       kind: 'batch-publish', profileId: job.profileId ?? '', ...(job.team === undefined ? {} : { team: job.team }),
-      items: chosen.map(({ name, plan }) => ({ dir: name, ...(plan?.change === 'update' ? { pid: plan.pid, ...(plan.expect === undefined ? {} : { expect: plan.expect }) } : {}) })),
+      items: chosen.map(({ name, plan }) => ({ dir: name, ...(plan === undefined ? {} : { pid: plan.pid, ...(plan.expect === undefined ? {} : { expect: plan.expect }) }) })),
     })
   }
   const configured = profile !== undefined && state.credentials[profile.id]?.configured === true
