@@ -7,7 +7,7 @@
 
 | 环境 | 安装方式 | 技能 | MCP 工具 | 管理面板 |
 |---|---|---|---|---|
-| DeepSeek Harness | `dsh plugin add` | 有 | 只有 `algohone_status` 与 `algohone_inbox_done` 会话工具 | 侧边栏 |
+| DeepSeek Harness | `dsh plugin add` | 有 | 只有 `algohone_status`、`algohone_inbox_done` 与 `algohone_propose` 会话工具 | 侧边栏 |
 | Claude Code | 插件市场，或 `algohone install` | 有 | 有 | `algohone panel`；用 `algohone install` 接入时另有[内置面板](panel.md#claude-code-内置面板) |
 | Gemini CLI | 扩展，或 `algohone install` | 有 | 有 | `algohone panel` |
 | Codex、Cursor、GitHub Copilot、OpenCode | `algohone install` | 有 | 有 | `algohone panel` |

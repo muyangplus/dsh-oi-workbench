@@ -9,7 +9,9 @@ import type { ReactElement } from 'react'
 
 import type { AnalysisJob, ContestAnalysis, ContestEntry, ScoreStats, WorkbenchAction, WorkbenchState } from '../api/contract.ts'
 import { fetchAnalysis } from './api.js'
+import { analysisPrompt } from './flow.js'
 import { PlayIcon } from './icons.js'
+import { SendPrompt } from './send.js'
 import type { RunAction } from './shared.js'
 
 /** Pause between two reads of a running analysis. */
@@ -159,7 +161,7 @@ export function AnalysisSection(props: {
             : profile === undefined ? '每行一名选手，每题一列得分。Hydro、HOJ、SyncOJ 导出的 OI 成绩表可以直接使用。'
               : '读取每题得分与逐点结果，不修改 OJ 上的内容。每人每题一次请求，人多时需要几分钟。'}
       </p>
-      {active || last === undefined ? null : <Report report={last.report} source={last.source} at={last.at} />}
+      {active || last === undefined ? null : <Report contest={contest} report={last.report} source={last.source} at={last.at} />}
     </section>
   )
 }
@@ -224,8 +226,9 @@ function statsLine(stats: ScoreStats): string {
   return `平均 ${stats.mean} / ${stats.full}，中位数 ${stats.median}，标准差 ${stats.stdev}，最高 ${stats.max}`
 }
 
-function Report(props: { readonly report: ContestAnalysis; readonly source: string; readonly at: string }): ReactElement {
+function Report(props: { readonly contest: ContestEntry; readonly report: ContestAnalysis; readonly source: string; readonly at: string }): ReactElement {
   const { report } = props
+  const prompt = analysisPrompt(props.contest, report)
   return (
     <>
       <p className="aho-hint">
@@ -280,6 +283,12 @@ function Report(props: { readonly report: ContestAnalysis; readonly source: stri
           </li>
         ))}
       </ul>
+      {prompt === undefined ? null : (
+        <div className="aho-row">
+          <span className="aho-hint">只发送上面标出的问题，不含选手的姓名与成绩。</span>
+          <SendPrompt {...prompt} action="让 agent 给出改题建议" />
+        </div>
+      )}
     </>
   )
 }

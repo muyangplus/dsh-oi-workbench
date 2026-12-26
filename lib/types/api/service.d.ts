@@ -2,6 +2,7 @@ import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHo
 import { type CredentialStore } from './credentials.js';
 import { BatchRunner } from './batch.js';
 import { Inbox } from './inbox.js';
+import { ProposalStore } from './proposals.js';
 import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
 export declare class BadRequestError extends Error {
@@ -64,6 +65,8 @@ export declare class WorkbenchService {
     readonly updater: Updater;
     /** Instructions from the panel to an agent. */
     readonly inbox: Inbox;
+    /** Changes that agents suggest and the user confirms. */
+    readonly proposals: ProposalStore;
     private readonly environments;
     private readonly history;
     private readonly scoreStore;
@@ -189,6 +192,17 @@ export declare class WorkbenchService {
     private editProblems;
     /** Run `generator/blind_batch.py export` for some problems. */
     private exportBlind;
+    /**
+     * Change difficulty and tags in the `spec.json` of one problem, leaving the rest as the user formatted it.
+     * @param change - the new values; an omitted difficulty stays.
+     * @param write - false only works out the change.
+     * @returns undefined when nothing changes.
+     */
+    private rewriteFacts;
+    /** Difficulty and tags of one problem, suggested by an agent. */
+    private factProposals;
+    /** Write or drop what an agent suggested. */
+    private decide;
     /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
     private similar;
     /** Run `generator/review_problem.py`. An agent does the review; the script gives the instructions and keeps the result. */

@@ -1157,6 +1157,8 @@ export interface WorkbenchState {
     /** Processor cores of this computer. */
     readonly cores: number;
     readonly inbox: InboxState;
+    /** Suggested changes that wait for the user, newest first. */
+    readonly proposals: readonly Proposal[];
 }
 /** One instruction sent from the panel to an agent. */
 export interface InboxItem {
@@ -1175,6 +1177,32 @@ export interface InboxItem {
     readonly finishedAt?: string;
     /** Result in the words of the agent. */
     readonly summary?: string;
+}
+/** Changes an agent can suggest: `problem-facts` is the difficulty and the tags of a problem. */
+export type ProposalKind = 'problem-facts';
+/** One suggested change. The texts say all there is to confirm. */
+export interface ProposalItem {
+    /** What it changes, unique within the hand-in. */
+    readonly key: string;
+    readonly title: string;
+    readonly before: string;
+    readonly after: string;
+    /** Everything else that changes with it, one line each, such as the problems that get other tags. */
+    readonly details?: readonly string[];
+    readonly reason?: string;
+    /** The change as the agent wrote it, for `proposal-edit`. */
+    readonly data: Readonly<Record<string, unknown>>;
+}
+/** Changes handed in by an agent; nothing is written until the user confirms them. */
+export interface Proposal {
+    readonly id: string;
+    readonly kind: ProposalKind;
+    readonly agent?: string;
+    /** What the agent says about all of them. */
+    readonly note?: string;
+    /** ISO timestamp. */
+    readonly at: string;
+    readonly items: readonly ProposalItem[];
 }
 /** Instructions of this workbench and the agents that wait for one. */
 export interface InboxState {
@@ -1783,6 +1811,25 @@ export type WorkbenchAction =
 } | {
     readonly kind: 'inbox-confirm';
     readonly confirm: boolean;
+}
+/** Write suggested changes. Each comes with the texts the user saw, so that nothing else is written. */
+ | {
+    readonly kind: 'proposal-apply';
+    readonly id: string;
+    readonly items: readonly Pick<ProposalItem, 'key' | 'before' | 'after' | 'details'>[];
+}
+/** Correct one suggestion before confirming it; `data` has the form of {@link ProposalItem.data}. */
+ | {
+    readonly kind: 'proposal-edit';
+    readonly id: string;
+    readonly key: string;
+    readonly data: Readonly<Record<string, unknown>>;
+}
+/** Drop suggested changes; without `keys` the whole hand-in. */
+ | {
+    readonly kind: 'proposal-dismiss';
+    readonly id: string;
+    readonly keys?: readonly string[];
 } | {
     readonly kind: 'update-check';
 } | {

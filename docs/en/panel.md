@@ -109,6 +109,32 @@ The panel can put instructions, such as completing files or reviewing a problem,
 - Instructions are kept on this computer in `~/.algohone/inbox/`, not in the problem directory, and are removed seven days after they are done.
 - If you cannot send, use Copy prompt (复制提示词) next to it and paste the text into the conversation.
 
+### What you can hand to an agent
+
+| Where | When the button appears | What the agent does |
+|---|---|---|
+| Next step (下一步) of a problem | Files are missing, or verification did not pass | Completes the files, or finds out why it did not pass |
+| Problem files in Write (编写) | Only the editorial is missing | Writes the editorial |
+| Duplicate search in Write (编写) | The abstract statement is still empty | Drafts and checks the text. Whether to submit it stays your decision |
+| Data (数据) | The last validation or stress test did not pass | Finds the cause and fixes it |
+| Command output | Checking, judging, regenerating data, packaging, or building a contest failed, a check of a problem or the environment has warnings, or an imported problem needs a closer look | Works through the output |
+| Result of a batch operation | Some problems did not pass | Finds the cause of each |
+| Edit difficulty and topics (改难度与知识点) in batch operations | Always | Judges the difficulty and topics of the selected problems and [hands in suggestions](#confirm-suggestions-from-an-agent) |
+| Multi-contest analysis | Some problems have no topics | Same as above |
+| Post-contest analysis | It found something | Suggests changes to the problems. Only the findings are sent, without names or scores of contestants |
+
+Except for completing missing files and drafting the search text, every instruction asks the agent to list the planned changes first and to wait for your approval in the conversation.
+
+### Confirm suggestions from an agent
+
+For difficulty and topics, the agent hands in suggestions instead of changing the problems. While some are waiting, the top of the panel shows how many. Click Review suggestions (核对建议) to see them.
+
+- Each suggestion lists the values before and after, and the reason. All are ticked at first. Click Edit (修改) to change one before you confirm it.
+- They are written to `spec.json` only after you click Confirm (确认写入). This step cannot be turned off. If a problem changed while you were looking, its suggestion is not written and you need to check it again.
+- Suggestions you leave unticked stay, and you can close the window and come back. Click Reject all (全部不采纳) to drop the whole list.
+- A new suggestion for the same problem replaces the old one.
+- Suggestions are kept on this computer in `~/.algohone/proposals/`, not in the problem directory.
+
 ## Problem details
 
 Opening a problem shows [its files](#view-problem-files) first. The five steps after that follow the order of setting a problem. Each step shows its status. Click it to show its tools. What you have entered is kept when you switch:
@@ -147,7 +173,7 @@ Tick the boxes in front of the titles in the Problems (题目) list, and a bar w
 | Operation | Description |
 |---|---|
 | Check (检查) | Validate data, verify solutions, stress test, and check problems. You can choose only some of these. It is the same as [batch checking](checking.md#batch-checking) on the command line |
-| Edit difficulty and topics (改难度与知识点) | Search for topics to add or remove. Lists each problem before and after the change, then asks you to confirm |
+| Edit difficulty and topics (改难度与知识点) | Search for topics to add or remove, or [let an agent judge](#confirm-suggestions-from-an-agent). Lists each problem before and after the change, then asks you to confirm |
 | Add to contest (加入比赛) | Add to an existing contest plan or create a new one |
 | Export (导出) | Generate packages for the chosen judge, or export statements for a [blind review](checking.md#blind-review) |
 | Publish (发布到 OJ) | Compares each problem first, lists those to create and to update, then asks you to confirm |

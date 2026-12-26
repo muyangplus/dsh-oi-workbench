@@ -10,10 +10,11 @@ import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { PACKAGE_LABELS, PLUGIN_NAME, type ActionOutcome, type PackageKind, type PickGroup, type WorkbenchAction } from './api/contract.js'
+import { PACKAGE_LABELS, PLUGIN_NAME, type ActionOutcome, type PackageKind, type PickGroup, type ProposalKind, type WorkbenchAction } from './api/contract.js'
 import { defaultHomeDir, packageVersion } from './api/environments.js'
 import { clientLabel } from './api/inbox.js'
 import { progressLine } from './api/progress.js'
+import { PROPOSAL_FORMATS, ProposalError, proposalText } from './api/proposals.js'
 import { BadRequestError, presetSummary, similarText, topicLines, WorkbenchService } from './api/service.js'
 import { Updater, updateSummary } from './api/update.js'
 import { McpServer, StdioServerTransport, z } from './vendor/mcp-sdk.js'
@@ -103,7 +104,7 @@ export async function runMcpServer(options: McpOptions): Promise<void> {
     try {
       return await run()
     } catch (error) {
-      if (!(error instanceof BadRequestError)) console.error('[algohone]', error)
+      if (!(error instanceof BadRequestError || error instanceof ProposalError)) console.error('[algohone]', error)
       return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true }
     }
   }
@@ -290,6 +291,19 @@ export async function runMcpServer(options: McpOptions): Promise<void> {
     inputSchema: { id: z.string().min(1).describe('连接档案 id，见 algohone_status') },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, (input) => act({ kind: 'oj-test', id: input.id }))
+
+  server.registerTool('algohone_propose', {
+    description: '提交修改建议。只保存建议，不改动任何文件，用户在算砚面板中逐条确认后才写入。用户要求判断或整理某类内容、并在面板中确认时使用；有一条不正确时全部不保存，修正后重新提交。'
+      + `kind 与 items 的写法：\n${Object.entries(PROPOSAL_FORMATS).map(([kind, format]) => `${kind}：${format}`).join('\n')}`,
+    inputSchema: {
+      kind: z.enum(Object.keys(PROPOSAL_FORMATS) as [ProposalKind, ...ProposalKind[]]).describe('建议的类型'),
+      items: z.array(z.record(z.string(), z.unknown())).min(1).describe('全部建议，写法见工具说明'),
+      note: z.string().optional().describe('对这批建议的说明，例如没有处理哪些、为什么'),
+    },
+  }, (input) => guard(async () => {
+    const result = await (await service()).proposals.add({ ...input, agent: clientLabel(server.server.getClientVersion()?.name) })
+    return { content: [{ type: 'text', text: proposalText(result) }] }
+  }))
 
   // 收到上一条指令、或第一次开始等待的时间。
   let idleSince: number | undefined

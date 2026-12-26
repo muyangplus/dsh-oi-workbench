@@ -112,6 +112,9 @@
 返回发送给 agent 的指令：`confirm`（发送前是否确认）、`listeners`（正在等待的 agent）、`items`（最近的在前，状态为 `waiting`、`running`、`done` 或 `failed`）。
 数据在系统数据目录的 `inbox/` 中，面板、MCP 服务与 `algohone inbox` 命令通过它交接。状态快照中的 `inbox` 内容相同。
 
+状态快照中的 `proposals` 是 agent 提交、等待确认的修改建议：`id`、`kind`、`agent`、`note`、`at` 与 `items`，每条有 `key`、`title`、`before`、`after`、`details`（一起改动的其他内容）、`reason` 与 `data`。
+数据在系统数据目录的 `proposals/` 中，目录权限为 0700，文件为 0600。确认前不改动任何题目。
+
 ### 3.7 POST /algohone/api/action
 
 请求体是一个动作对象，用 `kind` 判别：
@@ -133,6 +136,8 @@
 | `preset-use`、`preset-delete` | `id` | 切换正在使用的预设；删除自建的预设，用过它的比赛改为跟随正在使用的预设 | `algohone preset use/delete <预设>` |
 | `inbox-send` | `label`、`text`，可选 `about`、`to`、`direct` | 把指令放进队列等 agent 取走；`direct` 表示面板自己送进宿主的对话 | 无 |
 | `inbox-remove`、`inbox-confirm` | `id`；`confirm` | 撤回指令或移除记录；发送前是否确认 | 无 |
+| `proposal-apply` | `id`、`items`（每条的 `key`、`before`、`after`、`details`，取自用户看到的内容） | 写入确认过的建议；内容与用户看到的不同时，那一条不写入 | 无 |
+| `proposal-edit`、`proposal-dismiss` | `id`；`key` 与 `data`；`keys`（省略时为全部） | 修改一条建议，不写入；不采纳 | 无 |
 | `preset-copy`、`preset-rename` | `id`、`name` | 复制或改名。内置预设只能复制 | `algohone preset copy/rename <预设> <名称>` |
 | `preset-save` | `id`、`item`、`value` | 修改一项，`value` 为 `null` 或空白时恢复默认。`item` 是 `rules`、`parts`、`cover`、`levels` 或文字模板 `code`、`editorial`、`statement`、`requirements`、`misleading`、`contest`。`rules` 中没有给出的字段保持不变。代码模板按预设的 C++ 标准检查能否编译，不通过也会保存。各项的用法见 `specs/user-content.md` §5 | `algohone template <模板> <文件 或 none>` |
 | `topic-save` | `preset`、`topic`（省略时新增）、`name`、`aliases`、`difficulty`、`included`、`retag` | 修改知识点。名称与别名对所有预设生效，难度与是否收录只对 `preset` 生效；改名后旧名成为别名。`retag` 是要一起改标签的题目目录 | 无 |

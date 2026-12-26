@@ -28,6 +28,7 @@
 | `algohone review <题目目录> [--json]` | 查看上次的审查结果，见[题目审查](checking.md#题目审查) |
 | `algohone inbox wait [--agent <名称>] [--timeout <秒>] [--json]` | 等待[面板发送的指令](panel.md#把指令发送给-agent)，收到后输出并结束，默认最多等 110 分钟 |
 | `algohone inbox done <编号> [--summary <结果>] [--failed]` | 报告一条指令的结果 |
+| `algohone propose <JSON 文件> [--root <目录>] [--json]` | 提交修改建议，内容与 `algohone_propose` 的参数相同，在面板中[确认](panel.md#确认-agent-的建议)后才写入 |
 | `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib、其他解法语言与 XeLaTeX，并给出修复方法 |
 | `algohone speed [--share] [--json]` | [比对这台电脑与参考环境的速度](checking.md#比对这台电脑的速度)，给出判断超时的倍数的建议；`--share` 只输出一行结果，[发给别人用来比对](checking.md#让别人代测) |
 | `algohone series [<系列>] [--dry-run] [--json]` | 查看或选择[赛事系列](presets.md#赛事系列)：`noi`、`xcpc`、`ioi`、`custom`；`--dry-run` 只列出会改变的默认值 |
@@ -89,10 +90,11 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `algohone_contest_solutions` | 把整场各题的题解合并成一份 |
 | `algohone_inbox` | 接收[面板发送的指令](panel.md#把指令发送给-agent)，没有时等待 |
 | `algohone_inbox_done` | 报告一条指令的结果，显示在面板中 |
+| `algohone_propose` | 提交修改建议，目前用于题目的难度与知识点；只保存建议，在面板中[确认](panel.md#确认-agent-的建议)后才写入 |
 | `algohone_oj_test` | 测试 OJ 地址是否可达，不发送凭据 |
 
 - `algohone_status`、`algohone_check`、`algohone_judge` 与 `algohone_build` 可以在对话中显示[交互卡片](panel.md#对话内卡片)，不支持卡片的客户端只收到文本结果。
-- DeepSeek Harness 中只有 `algohone_status` 与 `algohone_inbox_done`，其余操作使用面板或脚本。
+- DeepSeek Harness 中只有 `algohone_status`、`algohone_inbox_done` 与 `algohone_propose`，其余操作使用面板或脚本。
 - 没有发布与更新线上题目的工具，这些操作需要在面板中确认，或由你明确要求 agent 执行脚本。
 - 根目录依次取自 `--root` 或 `AHO_ROOT`、agent 声明的项目目录、当前目录。
 
@@ -124,6 +126,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/scores/` | [多场分析](contests.md#多场分析)用的每个人的成绩与用户名对照表，主动开启后才有，只有当前用户能读取 |
 | `~/.algohone/backups/` | 更新已发布的题目之前，备份的线上内容，不会自动清理 |
 | `~/.algohone/inbox/`、`inbox.json` | 从面板[发送给 agent 的指令](panel.md#把指令发送给-agent)与结果，只有当前用户能读取，完成七天后清理；发送前是否确认 |
+| `~/.algohone/proposals/` | agent 提交、还没有[确认](panel.md#确认-agent-的建议)的修改建议，只有当前用户能读取 |
 | `~/.algohone/update.json` | 更新设置 |
 | `~/.algohone/retest.json`、`benchmark.json` | [重测](checking.md#超时后重测)与[判断超时](checking.md#怎样判断超时)的设置，包括标准环境 |
 | `~/.algohone/panel.json`、`guide.json` | 批量操作的显示位置与同时处理的题数；是否看过[引导](panel.md#引导)，最近一次测速的结果 |
