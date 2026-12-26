@@ -27,7 +27,7 @@ import sys
 import tempfile
 
 from hydro_api import HydroError
-from publish_problem import add_account_arguments, client, package_problem
+from publish_problem import add_account_arguments, client, oj_languages, package_problem
 from remote_problem import back_up, examine, problem_diff, update
 
 STEPS = 5
@@ -70,10 +70,13 @@ def main():
     ap.add_argument("--problem-dir", default=None, help="题目目录（自动打包）")
     add_account_arguments(ap)
     ap.add_argument("--pid", default=None, help="线上的题目编号，缺省用 spec.json 的 pid")
+    oj_languages.add_argument(ap)
     problem_diff.add_update_arguments(ap)
     args = ap.parse_args()
     if bool(args.zip_path) == bool(args.problem_dir):
         ap.error("需要题目包路径或 --problem-dir，二选一")
+    if args.languages and not args.problem_dir:
+        ap.error("--languages 需要与 --problem-dir 一起使用")
     try:
         with tempfile.TemporaryDirectory(prefix="hydro-update-") as tmp:
             run(args, tmp)

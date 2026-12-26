@@ -218,6 +218,23 @@ Publishing a problem (0.7.0) with an example connection.
 
 Write a Hydro domain other than the default in the address, for example `https://hydro.example.com/d/<domain>`.
 
+### Language mapping
+
+A judge may split one language into several versions, for example `C++` and `C++ With O2` on HOJ. Select a Hydro, HOJ, or QDUOJ connection in the OJ tab to set which of its languages stand for each local one:
+
+1. After logging in, click Read languages (读取 OJ 上的语言). The first time, languages are matched by name and compile command. For C++, the version with C++14 and O2 is preferred.
+2. Click a chosen language to remove it, and use Add (添加) to choose others. One local language can have several. Point at a language to see its compile command.
+3. Check Allow submission (允许提交) for the languages contestants may use. Changes are saved immediately.
+
+- The mapping is used when a new problem is published, also in contest and batch publishing. The dry run shows which languages will be allowed.
+- The language of the model solution is always allowed. The dry run warns you if it has no counterpart, or if none matches the C++ standard of the problem.
+- On Hydro, the time limit factors of Java, Kotlin, and Python are also written for the mapped languages.
+- If an HOJ problem has [`languages`](spec.md#limits-and-io) in `spec.json`, the problem decides. Names of local languages in it, such as `C++`, are replaced using the mapping.
+- Problems that are already published are not affected. Updates keep the languages set on the website.
+- If the judge adds or removes languages, click Read again (重新读取). Languages that are gone are removed from the mapping. Publishing stops while the mapping still uses one.
+- Without a mapping nothing changes: HOJ allows C++ and the language of the model solution, Hydro and QDUOJ allow everything.
+- DOMjudge and UOJ do not take allowed languages with a problem, and SyncOJ only has C and C++, so they do not have this setting. Packages you export by hand do not use the mapping either.
+
 ### Problem IDs
 
 The publish step fills in an ID for a new problem, and you can change it. Publishing a whole contest or a batch numbers the problems in order.
