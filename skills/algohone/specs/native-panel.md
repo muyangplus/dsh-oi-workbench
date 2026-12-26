@@ -172,6 +172,10 @@
 | `git-save` | `dir`，或 `dirs`（多道题），都省略时为全部题目、`message`、`data`（缺省为假）、`ignored` | 保存版本：已保存过的文件与没有被忽略的新文件。新的测试数据只在 `data` 为真，或以前保存过且没有被忽略时包含。`data` 为真而数据被 `.gitignore` 忽略时，要用 `ignored` 给出用户确认过的数量，实际更多时拒绝；拒绝超过 100 MB 的文件 | `git add`、`git commit --only` |
 | `git-restore` | `dir`、`version` | 自动保存当前内容，再把题目退回到该版本并保存 | `git checkout <version> -- <dir>` |
 | `git-push` | `accept`、`ignored` | 省略 `accept` 时不推送，返回 `push`；`accept` 是用户确认过的 `push.visibility`，重新检查后仓库公开或无法确认且与它不同时拒绝；被忽略的文件多于 `ignored`（缺省 0）时也拒绝 | `git push` |
+| `git-remote` | `url`、`confirm` | 省略 `confirm` 时只检查，返回 `remote`；`confirm` 为真时更换推送到的远程仓库，`url` 为空时停用。拒绝带账号或密码的地址 | `git remote set-url`、`git remote remove` |
+| `git-move` | `path` | 只把版本记录搬到题库以外的 `path`，为空时搬回 `.git`；记录读不到时改为重新指定位置 | `git init --separate-git-dir <path>` |
+| `git-copy` | `path` | 设置每次保存后另存的一份并立即同步，为空时停止 | `git push <path>` |
+| `git-relocate` | `path` | 把题目与版本复制到新的根目录，原目录保留 | 复制整个目录 |
 | `update-check` | 无 | 检查更新并取得更新日志 | `algohone update --check` |
 | `update-install` | 无 | 安装检查到的新版本 | `algohone update` |
 | `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `algohone config` |
@@ -209,6 +213,7 @@
 | `comparison` | `oj-compare` 的结果：`same`、`fingerprint`、`changes`（差异）、`extras`（线上多出的测试数据）、`facts`、`warnings` |
 | `preview` | `syncoj-publish` 预演得到的导入计划，`reminders` 是检查题目时的提醒 |
 | `push` | 推送前的核对结果：`remote`、`urls`、`branch`、`target`、`visibility`（`public` / `unknown` / `private` / `local`）、`versions`、`files`，以及其中被 `.gitignore` 忽略的文件数 `ignored` 与前几个 `ignoredFiles` |
+| `remote` | 远程地址的检查结果：`url`、`visibility`、`content`（`new` 将创建 / `empty` / `related` 已有本机的版本 / `other` 别的内容 / `unreachable`）、`reason` |
 | `similar` | 查重文字 `text`、是否通过 `ok`、`errors`、`warnings` 与查重网站 `sites` |
 | `review` | 全部审查项 `items`：`key`、`label`、`hint`、是否默认选中 `default`，审查过的另有 `finishedAt`、`changed` 与 `result` |
 
@@ -226,7 +231,8 @@
 ### 3.10 GET /algohone/api/git
 
 返回 root 所在 git 仓库的状态：`status`（`ready` / `none` / `unavailable`）、`top`、`branch`、`remote`、`outgoing`（未推送的版本数）、
-`blocked`（不能保存的原因），以及每道题的 `changed`、`files`、`saved`、`data`、`generator`，以及 `data/` 中被忽略而没有保存的文件数 `ignored` 与前几个 `ignoredFiles`。它不包含在 §3.1 中，以免拖慢状态读取。
+`blocked`（不能保存的原因）、版本记录的目录 `records` 与是否搬动过 `moved`、另存的一份 `copy`（`path` 与 `status`）、读不到的记录目录 `lost`、
+题库搬到的新目录 `successor`，以及每道题的 `changed`、`files`、`saved`、`data`、`generator`，以及 `data/` 中被忽略而没有保存的文件数 `ignored` 与前几个 `ignoredFiles`。它不包含在 §3.1 中，以免拖慢状态读取。
 
 - `GET /algohone/api/git-versions?dir=<题目目录>`：这道题的历史版本，从新到旧，最多 100 个。
 - `GET /algohone/api/git-diff?dir=<题目目录>&version=<版本>`：该版本的改动；省略 `version` 时为未保存的改动。

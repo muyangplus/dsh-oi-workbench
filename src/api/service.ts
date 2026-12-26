@@ -747,6 +747,10 @@ export class WorkbenchService {
       case 'git-init':
       case 'git-save':
       case 'git-restore':
+      case 'git-remote':
+      case 'git-move':
+      case 'git-copy':
+      case 'git-relocate':
       case 'git-push': return this.gitAct(action)
       case 'update-check':
       case 'update-install':
@@ -758,14 +762,24 @@ export class WorkbenchService {
 
   // ── actions ───────────────────────────────────────────────────────────────
 
-  /** Save, restore or push versions; a refusal of git is an answer, not a crash. */
-  private async gitAct(action: Extract<WorkbenchAction, { kind: 'git-init' | 'git-save' | 'git-restore' | 'git-push' }>): Promise<ActionOutcome> {
+  /** Save, restore, push or move versions; a refusal of git is an answer, not a crash. */
+  private async gitAct(action: Extract<WorkbenchAction, { kind: 'git-init' | 'git-save' | 'git-restore' | 'git-push' | 'git-remote' | 'git-move' | 'git-copy' | 'git-relocate' }>): Promise<ActionOutcome> {
     try {
       if ('ignored' in action && action.ignored !== undefined && !Number.isSafeInteger(action.ignored)) throw new BadRequestError('ignored 无效')
       if (action.kind === 'git-push') {
         if (action.accept === undefined) return { ok: true, message: '核对完成，还没有推送', push: await this.history.pushPlan() }
         if (!(['public', 'unknown', 'private', 'local'] as readonly GitVisibility[]).includes(action.accept)) throw new BadRequestError('accept 无效')
         return { ok: true, message: await this.history.push(action.accept, action.ignored) }
+      }
+      if (action.kind === 'git-remote') {
+        if (typeof action.url !== 'string' || action.url.length > 1000) throw new BadRequestError('url 无效')
+        if (action.confirm !== true && action.url.trim() !== '') return { ok: true, message: '检查完成，还没有更换', remote: await this.history.checkRemote(action.url) }
+        return { ok: true, message: await this.history.setRemote(action.url) }
+      }
+      if (action.kind === 'git-move' || action.kind === 'git-copy' || action.kind === 'git-relocate') {
+        if (typeof action.path !== 'string' || action.path.length > 1000) throw new BadRequestError('path 无效')
+        const { path } = action
+        return { ok: true, message: await (action.kind === 'git-move' ? this.history.move(path) : action.kind === 'git-copy' ? this.history.setCopy(path) : this.history.relocate(path)) }
       }
       if (action.kind === 'git-init') return { ok: true, message: await this.history.init() }
       if (action.kind === 'git-restore') {

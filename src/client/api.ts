@@ -65,6 +65,9 @@ const LONG_ACTION_TIMEOUTS_MS: Partial<Record<WorkbenchAction['kind'], number>> 
   'contest-analyze': 33 * 60_000,
   'update-install': 15 * 60_000,
   'git-push': 12 * 60_000,
+  'git-move': 31 * 60_000,
+  'git-copy': 31 * 60_000,
+  'git-relocate': 61 * 60_000,
 }
 
 /** Uploading and unpacking a package with large data. */

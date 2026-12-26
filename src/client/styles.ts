@@ -1801,27 +1801,48 @@ export const STYLES = `
 .aho-guide-checks .aho-hint {
   overflow-wrap: anywhere;
 }
-.aho-guide-series {
+.aho-guide-series,
+.aho-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 10px;
 }
-.aho-guide-series > label {
+.aho-guide-series > label,
+.aho-choices > label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 2px 10px;
   align-items: center;
+  align-content: start;
   padding: 12px 14px;
   border: 1px solid var(--aho-track);
   border-radius: 11px;
   cursor: pointer;
 }
-.aho-guide-series > .is-chosen {
+.aho-guide-series > .is-chosen,
+.aho-choices > .is-chosen {
   border-color: var(--aho-brand-fill);
   background: var(--aho-subtle);
 }
-.aho-guide-series .aho-hint {
+.aho-guide-series .aho-hint,
+.aho-choices .aho-hint {
   grid-column: 2;
+}
+.aho-kv dd.is-editable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.aho-inline-form {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--aho-track);
+  border-radius: 11px;
+}
+.aho-inline-form p {
+  margin: 0;
 }
 .aho-guide-changes {
   display: grid;

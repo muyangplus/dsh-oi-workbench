@@ -1192,6 +1192,19 @@ export interface GitState {
     readonly reason?: string;
     /** Top directory of the repository, which may lie above the workbench root. */
     readonly top?: string;
+    /** Directory that holds the versions; absent when `.git` belongs to a worktree or a submodule and cannot be moved. */
+    readonly records?: string;
+    /** `records` is not `.git` in `top`. */
+    readonly moved?: boolean;
+    /** With `unavailable`: the versions were moved to this directory, which cannot be read now. */
+    readonly lost?: string;
+    /** A second copy updated after every save; `behind`: it lacks the latest version, `missing`: it cannot be read now. */
+    readonly copy?: {
+        readonly path: string;
+        readonly status: 'current' | 'behind' | 'missing';
+    };
+    /** The whole workbench was copied to this directory; this is the old one. */
+    readonly successor?: string;
     readonly branch?: string;
     /** Why nothing can be saved right now, for example an unfinished merge. */
     readonly blocked?: string;
@@ -1220,6 +1233,18 @@ export interface GitDiff {
 }
 /** Who can read a remote repository; `local` is a directory on this machine. */
 export type GitVisibility = 'public' | 'unknown' | 'private' | 'local';
+/** What is known about a new remote address before it is used. */
+export interface GitRemoteCheck {
+    readonly url: string;
+    readonly visibility: GitVisibility;
+    /**
+     * `new`: a local directory that will be created; `related`: it has versions of this repository;
+     * `other`: it has content this repository does not know, so pushing will be refused.
+     */
+    readonly content: 'new' | 'empty' | 'related' | 'other' | 'unreachable';
+    /** Why it could not be read, for `unreachable`. */
+    readonly reason?: string;
+}
 /** What a push would do, shown before it is confirmed. */
 export interface GitPushPlan {
     readonly remote: string;
@@ -1734,6 +1759,27 @@ export type WorkbenchAction =
     /** {@link GitPushPlan.ignored} the user confirmed; refused when there are more. */
     readonly ignored?: number;
 }
+/** Use another remote address, or none when `url` is empty. Without `confirm` nothing changes and the check is returned. */
+ | {
+    readonly kind: 'git-remote';
+    readonly url: string;
+    readonly confirm?: boolean;
+}
+/** Keep the versions in another directory, or in `.git` again when `path` is empty; problems stay where they are. */
+ | {
+    readonly kind: 'git-move';
+    readonly path: string;
+}
+/** Keep a second copy of the versions in this directory and bring it up to date; an empty `path` stops doing so. */
+ | {
+    readonly kind: 'git-copy';
+    readonly path: string;
+}
+/** Copy problems and versions to a new workbench root. The old directory is kept. */
+ | {
+    readonly kind: 'git-relocate';
+    readonly path: string;
+}
 /** Send an instruction to an agent that is already open. */
  | {
     readonly kind: 'inbox-send';
@@ -1804,6 +1850,8 @@ export interface ActionOutcome {
     readonly scores?: ScoreBook;
     /** Answer of `git-push` without `accept`. */
     readonly push?: GitPushPlan;
+    /** Answer of `git-remote` without `confirm`. */
+    readonly remote?: GitRemoteCheck;
     /** Answer of the `inbox-` actions. */
     readonly inbox?: InboxState;
     /** Answer of `inbox-send` with `direct`: the text for the conversation. */
