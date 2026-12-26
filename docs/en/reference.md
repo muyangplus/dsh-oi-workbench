@@ -36,7 +36,8 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone template [<template> [<file>\|none]] [--json]` | View, set, or restore a template of the preset in use: `code`, `editorial`, `statement`, `requirements`, `misleading`, `contest` |
 | `algohone --help`, `algohone --version` | Show usage and version |
 
-Agent names are `claude`, `codex`, `cursor`, `gemini`, `copilot`, and `opencode`. Separate several with commas, or use `all` for all of them.
+Agent names are `claude`, `codex`, `cursor`, `gemini`, `copilot`, `opencode`, and `dsh`. Separate several with commas. `all` means all of them except `dsh`.
+`dsh` is DeepSeek Harness. Its plugin is installed with its own command, so `--project`, `--skill-only`, and `--link` are not supported. See [Installation and updating](installation.md#deepseek-harness).
 
 | Option | Commands | Purpose |
 |---|---|---|

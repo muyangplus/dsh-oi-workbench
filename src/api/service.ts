@@ -16,7 +16,6 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url'
 import type {
   ActionOutcome,
-  AgentId,
   AnalysisJob,
   BatchStep,
   CommandResult,
@@ -70,6 +69,7 @@ import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGE
 import { ProcessCredentials, type CredentialStore } from './credentials.js'
 import { COMMAND_TIMEOUT_MS, runCommand, type RunOptions } from './command.js'
 import { openDirectory } from './desktop.js'
+import { HARNESS_ID, HARNESS_LABEL, HarnessPlugin } from './harness.js'
 import { AGENT_IDS, EnvironmentError, EnvironmentManager, agentLabel, defaultHomeDir } from './environments.js'
 import { publicationsOf, recordPublication, verifiedState } from './flow.js'
 import { GitError, ProblemHistory } from './git.js'
@@ -472,7 +472,7 @@ export class WorkbenchService {
       scored: contests.filter(({ id }) => this.scoreStore.has(id)).map(({ id }) => id),
       presets: { current: this.presets.current(), list: this.presets.list() },
       host: this.host,
-      environments: this.environments.list(),
+      environments: [new HarnessPlugin().entry(), ...this.environments.list()],
       update: this.updater.state(),
       retest: readRetest(this.homeDir),
       judging: readJudging(this.homeDir),
@@ -2392,14 +2392,27 @@ export class WorkbenchService {
 
   /** Connect or disconnect one agent environment. */
   private async changeEnvironment(action: Extract<WorkbenchAction, { kind: 'env-install' | 'env-uninstall' }>): Promise<ActionOutcome> {
-    const agent = action.agent as AgentId
+    const { agent } = action
     const scope = action.scope as EnvironmentScope
+    if (agent === HARNESS_ID) return this.changeHarness(action.kind === 'env-install')
     if (!AGENT_IDS.includes(agent)) throw new BadRequestError(`未知的 agent: ${String(agent)}`)
     if (scope !== 'user' && scope !== 'project') throw new BadRequestError(`未知的安装范围: ${String(scope)}`)
     const install = action.kind === 'env-install'
     try {
       const lines = install ? this.environments.install([agent], scope) : this.environments.uninstall([agent], scope)
       return { ok: true, message: [`${agentLabel(agent)} ${install ? '已接入' : '已处理'}`, ...lines].join('\n'), state: await this.state() }
+    } catch (error) {
+      if (!(error instanceof EnvironmentError)) throw error
+      return { ok: false, message: error.message, state: await this.state() }
+    }
+  }
+
+  /** Install or remove the DeepSeek Harness plugin; it only exists for the current user. */
+  private async changeHarness(install: boolean): Promise<ActionOutcome> {
+    const plugin = new HarnessPlugin()
+    try {
+      const lines = install ? await plugin.install(this.updater.harnessFlags()) : await plugin.uninstall()
+      return { ok: true, message: [`${HARNESS_LABEL} ${install ? '已接入' : '已处理'}，重启它之后生效`, ...lines].join('\n'), state: await this.state() }
     } catch (error) {
       if (!(error instanceof EnvironmentError)) throw error
       return { ok: false, message: error.message, state: await this.state() }

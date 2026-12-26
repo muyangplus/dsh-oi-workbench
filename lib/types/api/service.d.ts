@@ -340,6 +340,8 @@ export declare class WorkbenchService {
     private contestSolutions;
     /** Connect or disconnect one agent environment. */
     private changeEnvironment;
+    /** Install or remove the DeepSeek Harness plugin; it only exists for the current user. */
+    private changeHarness;
     /** Change whether test cases that time out are judged again. */
     private saveRetest;
     /** Change how local judging decides that a solution is too slow. */

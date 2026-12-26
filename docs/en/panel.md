@@ -27,7 +27,7 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
 | Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics, their groups, and difficulty |
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
-| Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
+| Environments (环境) | Connect the skill and MCP server to each agent, install the plugin for DeepSeek Harness, or update and uninstall them, and check the compilers on your computer |
 | Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the source, and the mirror |
 | Help (帮助) | [Restart the guide](#guide), requirements, and which command each button corresponds to |
 

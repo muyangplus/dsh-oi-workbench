@@ -829,7 +829,7 @@ export interface EnvironmentPart {
 }
 
 /** Connection status of one agent in one scope. */
-export interface EnvironmentEntry {
+export interface AgentEntry {
   readonly agent: AgentId
   readonly label: string
   readonly scope: EnvironmentScope
@@ -840,6 +840,20 @@ export interface EnvironmentEntry {
   /** Version installed through the agent's own plugin or extension mechanism. */
   readonly native?: string
 }
+
+/** Installation status of the DeepSeek Harness plugin, which its own `dsh plugin` command manages. */
+export interface HarnessEntry {
+  readonly agent: 'dsh'
+  readonly label: string
+  readonly scope: 'user'
+  /** DeepSeek Harness profile that holds the plugin, or would receive it. */
+  readonly profile: string
+  readonly plugin: EnvironmentPart
+  /** Command that installs or updates the plugin by hand. */
+  readonly command: string
+}
+
+export type EnvironmentEntry = AgentEntry | HarnessEntry
 
 /** Release notes of one version, in Markdown; `text` is empty when that release carries none. */
 export interface ReleaseNote {
@@ -1621,8 +1635,8 @@ export type WorkbenchAction =
   | { readonly kind: 'people-split'; readonly id: string }
   /** CSV with a name column and one column of user names for each source. */
   | { readonly kind: 'people-import'; readonly text: string }
-  | { readonly kind: 'env-install'; readonly agent: AgentId; readonly scope: EnvironmentScope }
-  | { readonly kind: 'env-uninstall'; readonly agent: AgentId; readonly scope: EnvironmentScope }
+  | { readonly kind: 'env-install'; readonly agent: EnvironmentEntry['agent']; readonly scope: EnvironmentScope }
+  | { readonly kind: 'env-uninstall'; readonly agent: EnvironmentEntry['agent']; readonly scope: EnvironmentScope }
   /** Turn the workbench root into a git repository. */
   | { readonly kind: 'git-init' }
   /** Save a version of one problem, or of every changed problem without `dir`. */
