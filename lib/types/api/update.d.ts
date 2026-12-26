@@ -68,6 +68,8 @@ export declare class Updater {
     private installManaged;
     private installGlobal;
     private installDsh;
+    /** `dsh plugin` 使用的源与代理，与更新设置一致。 */
+    harnessFlags(): string[];
     private must;
     private fail;
     /** 同一时间只有一个进程检查或安装：多个 agent 会各自启动一个 MCP 服务。 */

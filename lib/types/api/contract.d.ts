@@ -50,12 +50,15 @@ export interface ProblemBadges {
     /** Whether a solution can earn part of the score; `false` for problems that must be passed as a whole. */
     readonly partial: boolean;
 }
-/** One rendered `problem.md`. */
-export interface ProblemStatement {
+/** Rendered Markdown. */
+export interface RenderedMarkdown {
     /** Safe to insert as is: raw HTML of the source is escaped. */
     readonly html: string;
     /** Formulas or images that could not be shown. */
     readonly warnings: readonly string[];
+}
+/** One rendered `problem.md`. */
+export interface ProblemStatement extends RenderedMarkdown {
     /** What the statement consists of; the fixed parts are left out. Empty when it could not be analysed. */
     readonly parts: readonly StatementPart[];
     /** The sample explanation follows a wrong solution on purpose. */
@@ -115,6 +118,9 @@ export interface ProblemFileText {
     /** Rendered Markdown, safe to insert as is. */
     readonly html?: string;
 }
+/** Programs of the skill that are submitted to an OJ to measure its speed. */
+export declare const SHARED_PROGRAMS: readonly ["benchmark.cpp", "speed_check.cpp"];
+export type SharedProgram = (typeof SHARED_PROGRAMS)[number];
 /** One step of the authoring workflow, judged by the files present. */
 export interface ProblemStage {
     readonly label: string;
@@ -184,7 +190,30 @@ export interface OjProfile {
     readonly proxy?: string;
     /** How new problems are numbered: the first id, such as `P1001`, or text with variables, such as `{{英文名}}`; see `numbering.ts`. Left out, they continue the ids the OJ already has. Not used for UOJ, which assigns ids, and SyncOJ, whose ids belong to a contest. */
     readonly idRule?: string;
+    /** Languages of the OJ and which local ones they stand for; see `languages.ts`. Left out, new problems allow what the OJ or the package decides. */
+    readonly languages?: OjLanguages;
 }
+/** A language contestants can choose on an OJ. */
+export interface OjLanguage {
+    /** What the OJ calls it in problem settings, such as `cc.cc14o2` on Hydro and `C++ With O2` on HOJ. */
+    readonly id: string;
+    readonly name: string;
+    /** How it is compiled; empty when the OJ does not tell. */
+    readonly command: string;
+}
+export interface LanguageChoice {
+    /** Local languages that new problems accept. */
+    readonly submit: readonly ContestLanguage[];
+    /** Ids on the OJ, by local language. */
+    readonly ids: Readonly<Partial<Record<ContestLanguage, readonly string[]>>>;
+}
+export interface OjLanguages extends LanguageChoice {
+    /** What the OJ had when it was last read. */
+    readonly online: readonly OjLanguage[];
+    readonly readAt: string;
+}
+/** Whether publishing decides the languages of a problem there. DOMjudge and UOJ do not take them with a problem, and SyncOJ has only C and C++. */
+export declare function mapsLanguages(kind: OjKind): boolean;
 /** A team on an OJ, with problems and contests of its own that only its members see. */
 export interface TeamRef {
     readonly id: number;
@@ -771,7 +800,7 @@ export interface EnvironmentPart {
     readonly version?: string;
 }
 /** Connection status of one agent in one scope. */
-export interface EnvironmentEntry {
+export interface AgentEntry {
     readonly agent: AgentId;
     readonly label: string;
     readonly scope: EnvironmentScope;
@@ -782,6 +811,18 @@ export interface EnvironmentEntry {
     /** Version installed through the agent's own plugin or extension mechanism. */
     readonly native?: string;
 }
+/** Installation status of the DeepSeek Harness plugin, which its own `dsh plugin` command manages. */
+export interface HarnessEntry {
+    readonly agent: 'dsh';
+    readonly label: string;
+    readonly scope: 'user';
+    /** DeepSeek Harness profile that holds the plugin, or would receive it. */
+    readonly profile: string;
+    readonly plugin: EnvironmentPart;
+    /** Command that installs or updates the plugin by hand. */
+    readonly command: string;
+}
+export type EnvironmentEntry = AgentEntry | HarnessEntry;
 /** Release notes of one version, in Markdown; `text` is empty when that release carries none. */
 export interface ReleaseNote {
     readonly version: string;
@@ -836,6 +877,12 @@ export interface GuideState {
     /** Latest comparison. */
     readonly speed?: SpeedReport;
 }
+/** Colors of code to choose from, with their names in the panel. */
+export declare const CODE_THEMES: {
+    readonly blue: "蓝色关键字";
+    readonly purple: "紫色关键字";
+};
+export type CodeTheme = keyof typeof CODE_THEMES;
 /** Judging again when a test case times out. */
 export interface RetestSettings {
     readonly enabled: boolean;
@@ -1166,6 +1213,8 @@ export interface WorkbenchState {
     readonly environments: readonly EnvironmentEntry[];
     readonly update: UpdateState;
     readonly retest: RetestSettings;
+    /** Colors of code in the panel. */
+    readonly codeTheme: CodeTheme;
     readonly judging: JudgingSettings;
     readonly guide: GuideState;
     /** Judge machines to compare this computer with, and the one that is chosen. */
@@ -1266,6 +1315,19 @@ export interface GitState {
     readonly reason?: string;
     /** Top directory of the repository, which may lie above the workbench root. */
     readonly top?: string;
+    /** Directory that holds the versions; absent when `.git` belongs to a worktree or a submodule and cannot be moved. */
+    readonly records?: string;
+    /** `records` is not `.git` in `top`. */
+    readonly moved?: boolean;
+    /** With `unavailable`: the versions were moved to this directory, which cannot be read now. */
+    readonly lost?: string;
+    /** A second copy updated after every save; `behind`: it lacks the latest version, `missing`: it cannot be read now. */
+    readonly copy?: {
+        readonly path: string;
+        readonly status: 'current' | 'behind' | 'missing';
+    };
+    /** The whole workbench was copied to this directory; this is the old one. */
+    readonly successor?: string;
     readonly branch?: string;
     /** Why nothing can be saved right now, for example an unfinished merge. */
     readonly blocked?: string;
@@ -1294,6 +1356,18 @@ export interface GitDiff {
 }
 /** Who can read a remote repository; `local` is a directory on this machine. */
 export type GitVisibility = 'public' | 'unknown' | 'private' | 'local';
+/** What is known about a new remote address before it is used. */
+export interface GitRemoteCheck {
+    readonly url: string;
+    readonly visibility: GitVisibility;
+    /**
+     * `new`: a local directory that will be created; `related`: it has versions of this repository;
+     * `other`: it has content this repository does not know, so pushing will be refused.
+     */
+    readonly content: 'new' | 'empty' | 'related' | 'other' | 'unreachable';
+    /** Why it could not be read, for `unreachable`. */
+    readonly reason?: string;
+}
 /** What a push would do, shown before it is confirmed. */
 export interface GitPushPlan {
     readonly remote: string;
@@ -1367,6 +1441,9 @@ export type WorkbenchAction =
 }
 /** For this computer, not for one problem. */
  | {
+    readonly kind: 'code-theme';
+    readonly theme: CodeTheme;
+} | {
     readonly kind: 'retest-save';
     readonly settings: Partial<RetestSettings>;
 } | {
@@ -1606,6 +1683,17 @@ export type WorkbenchAction =
     readonly kind: 'oj-test';
     readonly id: string;
 }
+/** Read the languages of an OJ into its connection; the first time, a map is suggested. Changes nothing on the OJ. Only where {@link mapsLanguages}. */
+ | {
+    readonly kind: 'oj-languages';
+    readonly id: string;
+}
+/** Change which languages stand for the local ones; `null` removes the map. */
+ | {
+    readonly kind: 'oj-languages-save';
+    readonly id: string;
+    readonly choice: LanguageChoice | null;
+}
 /** Sign in with the stored credential, without changing anything on the OJ. */
  | {
     readonly kind: 'oj-login';
@@ -1789,11 +1877,11 @@ export type WorkbenchAction =
     readonly text: string;
 } | {
     readonly kind: 'env-install';
-    readonly agent: AgentId;
+    readonly agent: EnvironmentEntry['agent'];
     readonly scope: EnvironmentScope;
 } | {
     readonly kind: 'env-uninstall';
-    readonly agent: AgentId;
+    readonly agent: EnvironmentEntry['agent'];
     readonly scope: EnvironmentScope;
 }
 /** Turn the workbench root into a git repository. */
@@ -1823,6 +1911,27 @@ export type WorkbenchAction =
     readonly accept?: GitVisibility;
     /** {@link GitPushPlan.ignored} the user confirmed; refused when there are more. */
     readonly ignored?: number;
+}
+/** Use another remote address, or none when `url` is empty. Without `confirm` nothing changes and the check is returned. */
+ | {
+    readonly kind: 'git-remote';
+    readonly url: string;
+    readonly confirm?: boolean;
+}
+/** Keep the versions in another directory, or in `.git` again when `path` is empty; problems stay where they are. */
+ | {
+    readonly kind: 'git-move';
+    readonly path: string;
+}
+/** Keep a second copy of the versions in this directory and bring it up to date; an empty `path` stops doing so. */
+ | {
+    readonly kind: 'git-copy';
+    readonly path: string;
+}
+/** Copy problems and versions to a new workbench root. The old directory is kept. */
+ | {
+    readonly kind: 'git-relocate';
+    readonly path: string;
 }
 /** Send an instruction to an agent that is already open. */
  | {
@@ -1915,6 +2024,8 @@ export interface ActionOutcome {
     readonly scores?: ScoreBook;
     /** Answer of `git-push` without `accept`. */
     readonly push?: GitPushPlan;
+    /** Answer of `git-remote` without `confirm`. */
+    readonly remote?: GitRemoteCheck;
     /** Answer of the `inbox-` actions. */
     readonly inbox?: InboxState;
     /** Answer of `inbox-send` with `direct`: the text for the conversation. */

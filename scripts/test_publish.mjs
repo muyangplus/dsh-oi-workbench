@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { ProcessCredentials } from '../lib/api/credentials.js'
 import { readLogin } from '../lib/api/login-text.js'
+import { suggestLanguages } from '../lib/api/languages.js'
 import { assignIds, detectRule } from '../lib/api/numbering.js'
 import { verifiedState } from '../lib/api/flow.js'
 import { WorkbenchService } from '../lib/api/service.js'
@@ -99,7 +100,7 @@ function multipart(req, body) {
 const listed = (files) => Object.entries(files).map(([name, content]) => ({ name, size: content.length }))
 
 function hydro(t, home, { importFails = false } = {}) {
-  const state = { problems: new Map(), importFails, contests: [] }
+  const state = { problems: new Map(), importFails, contests: [], languages: { 'C(c)': 'gcc foo.c', 'C++(cc)': 'g++', 'C++14(cc.cc14)': 'g++ -std=c++14', 'C++14(O2)(cc.cc14o2)': 'g++ -std=c++14 -O2', 'C++17(O2)(cc.cc17o2)': 'g++ -std=c++17 -O2', 'Python 2(py.py2)': 'python', 'PyPy 3.10(py.pypy310)': 'pypy3' } }
   const cookie = 'sid=abc; sid.sig=def'
   return serve(t, (req, res, body) => {
     const json = (req.headers.accept ?? '').includes('application/json')
@@ -133,6 +134,7 @@ function hydro(t, home, { importFails = false } = {}) {
       }
       return reply(res, 200, req.method === 'POST' ? { url: '/p' } : {})
     }
+    if (path === '/status') return reply(res, 200, { stats: [], languages: state.languages })
     if (path === '/contest/create') {
       if (req.method === 'GET') return reply(res, 200, {})
       const form = Object.fromEntries(new URLSearchParams(body.toString()))
@@ -178,7 +180,7 @@ function hydro(t, home, { importFails = false } = {}) {
 }
 
 async function hoj(t) {
-  const state = { problems: [], listed: [], contests: [], entries: [], refuse: new Set(), account: { siteAdmin: true, auth: 5 } }
+  const state = { problems: [], listed: [], contests: [], entries: [], refuse: new Set(), languages: [], account: { siteAdmin: true, auth: 5 } }
   const TEAM = { id: 7, name: '高一信息班', shortName: 'CLASS1', memberCount: 30 }
   let uploaded = {}
   /** 保存题目。带数据目录时整套替换测试数据，只留下测试点用到的文件。 */
@@ -206,7 +208,7 @@ async function hoj(t) {
       return ok(res, { fileList: Object.keys(uploaded).filter((name) => name.endsWith('.in')).map((name) => ({ input: name, output: name.replace('.in', '.out') })), fileListDir: '/tmp/x' })
     }
     // 总表里有其他 OJ 的同名语言。
-    if (path === '/api/languages') return ok(res, [{ id: 59, name: 'C++', oj: 'POJ' }, { id: 1, name: 'C++', oj: 'ME' }])
+    if (path === '/api/languages') return ok(res, [{ id: 59, name: 'C++', oj: 'POJ' }, { id: 1, name: 'C++', oj: 'ME' }, ...state.languages])
     if (path === '/api/get-all-problem-tags') return ok(res, [])
     if (path === '/api/admin/problem' && req.method === 'POST') {
       const input = JSON.parse(body)
@@ -402,7 +404,7 @@ function domjudge(t) {
 
 /** QDUOJ：失败时也返回 200，写操作需要 CSRF 令牌。 */
 function qduoj(t) {
-  const state = { problems: [], contests: [], cases: new Map(), admin: 'Super Admin', tfa: false }
+  const state = { problems: [], contests: [], languages: [], cases: new Map(), admin: 'Super Admin', tfa: false }
   return serve(t, (req, res, body) => {
     const good = (data) => reply(res, 200, { error: null, data })
     const bad = (data, error = 'error') => reply(res, 200, { error, data })
@@ -418,7 +420,7 @@ function qduoj(t) {
       if (state.tfa) return bad('tfa_required')
       return reply(res, 200, { error: null, data: 'Succeeded' }, { 'set-cookie': 'sessionid=s1; Path=/; HttpOnly' })
     }
-    if (path === 'GET /api/languages') return good({ languages: [{ name: 'C' }, { name: 'C++' }] })
+    if (path === 'GET /api/languages') return good({ languages: ['C', 'C++', ...state.languages].map((name) => ({ name })) })
     if (!signedIn) return bad('Please login first', 'permission-denied')
     if (path === 'GET /api/admin/problem') {
       const found = state.problems.filter((entry) => entry._id.includes(url.searchParams.get('keyword') ?? ''))
@@ -918,6 +920,120 @@ test('编排题目编号：HOJ 的团队只看团队中的编号，不含团队�
   while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
   assert.deepEqual(oj.problems.map((entry) => entry.problem.problemId), ['CLASS1X1001', 'CLASS1X1002'])
   assert.deepEqual([await next({ team }), await next({})], ['X1003', 'X1001'])
+})
+
+test('语言映射：按名称与编译命令给出初始对应', () => {
+  const list = (...rows) => rows.map(([name, command = '']) => ({ id: name, name, command }))
+  const hojLanguages = list(['C', 'gcc -std=c11'], ['C With O2', 'gcc -O2 -std=c11'], ['C++', 'g++ -std=c++14'], ['C++ With O2', 'g++ -O2 -std=c++14'], ['C++ 17 With O2', 'g++ -O2 -std=c++17'], ['Java'], ['Python3'], ['Python2'], ['Golang'], ['C#'], ['PyPy2'], ['PyPy3'], ['JavaScript Node'])
+  const found = suggestLanguages('hoj', hojLanguages)
+  assert.deepEqual(found, { submit: ['cpp'], ids: { cpp: ['C++ With O2'], c: ['C With O2'], java: ['Java'], kotlin: [], python: ['Python3', 'PyPy3'] } })
+  // 其他 OJ 原来允许全部语言；没有编译命令时按名称对应。
+  assert.deepEqual(suggestLanguages('qduoj', list(['C'], ['C++'], ['Golang'])), { submit: ['cpp', 'c'], ids: { cpp: ['C++'], c: ['C'], java: [], kotlin: [], python: [] } })
+})
+
+/** 连接、登录并读取语言，返回改映射与查看它的办法。 */
+async function mapped({ service, connect }, kind, oj) {
+  const profile = { kind, base: oj.base }
+  await connect(profile)
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+  const read = () => service.act({ kind: 'oj-languages', id: 'oj' })
+  const first = await read()
+  assert.equal(first.ok, true, first.message)
+  const save = (choice) => service.act({ kind: 'oj-languages-save', id: 'oj', choice })
+  const languages = async () => (await service.state()).oj.profiles[0].languages
+  return { profile, read, save, languages }
+}
+
+test('语言映射：HOJ 按映射写入允许的语言，题目自己写明的优先', async (t) => {
+  const bench = workbench(t)
+  const { home, service, connect, publish } = bench
+  const oj = await hoj(t)
+  oj.languages.push({ id: 2, name: 'C++ With O2', oj: 'ME', compileCommand: 'g++ -O2 -std=c++14' }, { id: 3, name: 'PyPy3', oj: 'ME' })
+  const { profile, read, save, languages } = await mapped(bench, 'hoj', oj)
+  const { online, ids, submit } = await languages()
+  assert.deepEqual([online.map(({ id }) => id), ids.cpp, submit], [['C++', 'C++ With O2', 'PyPy3'], ['C++ With O2'], ['cpp']])
+
+  const spec = join(home, 'ws/apple/spec.json')
+  const write = (named) => writeFileSync(spec, JSON.stringify({ ...JSON.parse(readFileSync(spec, 'utf8')), languages: named }))
+  const publishedWith = async (pid) => {
+    const { job } = await publish({ pid })
+    assert.equal(job.status, 'ok', JSON.stringify(job))
+    return oj.problems.at(-1).languages.map((entry) => entry.id)
+  }
+  await save({ submit: ['cpp', 'python'], ids: { cpp: ['C++ With O2'], python: ['PyPy3'] } })
+  write(undefined)
+  assert.deepEqual(await publishedWith('X1'), [2, 3])
+  write(['C++'])
+  assert.deepEqual(await publishedWith('X2'), [2], '与本地语言同名时换成映射中的语言')
+  write(['PyPy3'])
+  assert.deepEqual(await publishedWith('X3'), [3])
+  write(undefined)
+
+  // 编辑连接时保留映射，换成另一台服务器后不再使用。
+  await connect({ ...profile, name: '新名称' })
+  assert.deepEqual((await languages()).submit, ['cpp', 'python'])
+  await connect({ ...profile, base: 'https://hoj.example.com' })
+  assert.equal(await languages(), undefined)
+  await connect(profile)
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+  await read()
+  await save({ submit: ['cpp'], ids: { cpp: ['C++ With O2'] } })
+
+  // OJ 上去掉这种语言后，发布前停止；重新读取时从映射中去掉。
+  oj.languages.length = 0
+  const { job } = await publish({ pid: 'X4' })
+  assert.match(job.message, /没有这些语言，未创建题目: C\+\+ With O2/)
+  assert.match((await read()).message, /没有原来选择的 C\+\+ With O2/)
+  assert.deepEqual((await languages()).ids.cpp, [])
+  assert.match((await publish({ pid: 'X4' })).job.message, /没有允许提交的语言/)
+
+  await assert.rejects(save({ submit: ['cpp'], ids: { cpp: [] } }), /至少要允许/)
+  await assert.rejects(save({ submit: ['go'], ids: {} }), /没有这种本地语言/)
+  await assert.rejects(save({ submit: ['cpp'], ids: { cpp: ['Rust'] } }), /OJ 上没有这种语言：Rust/)
+  await save(null)
+  assert.equal(await languages(), undefined)
+  assert.deepEqual(await publishedWith('X4'), [1])
+})
+
+test('语言映射：Hydro 写入 langs 与时限倍数，核对时没有差异', async (t) => {
+  const bench = workbench(t)
+  const { home, service, publish } = bench
+  const oj = await hydro(t, home)
+  const { save, languages } = await mapped(bench, 'hydro', oj)
+  const { online, ids } = await languages()
+  assert.ok(!online.some(({ id }) => id === 'cc'), '分类不能提交')
+  assert.deepEqual([ids.cpp, ids.python], [['cc.cc14o2'], ['py.pypy310']])
+  const preview = await service.act({ kind: 'publish', dir: 'apple', profileId: 'oj' })
+  assert.match(preview.command.stdout, /允许提交: cc\.cc14o2、c、py\.pypy310/)
+  await save({ submit: ['cpp'], ids: { cpp: ['cc.cc14o2', 'cc.cc17o2'], python: ['py.pypy310'] } })
+  const { job } = await publish({})
+  assert.equal(job.status, 'ok', JSON.stringify(job))
+  assert.match(job.message, /核对通过/)
+  const config = oj.problems.get('P1001').data['config.yaml'].toString()
+  assert.match(config, /^langs:\n  - cc\.cc14o2\n  - cc\.cc17o2\nscore/m)
+  assert.match(config, /^  py\.pypy310: 2$/m)
+  const { comparison } = await comparer(service, publish).compare({ pid: 'P1001' })
+  assert.equal(comparison.same, true, JSON.stringify(comparison.changes))
+
+  oj.languages = { 'C(c)': 'gcc foo.c' }
+  assert.match((await publish({ pid: 'P7' })).job.message, /没有这些语言，未发布: cc\.cc14o2、cc\.cc17o2/)
+  assert.equal(oj.problems.has('P7'), false)
+})
+
+test('语言映射：QDUOJ 只写入选中的语言，DOMjudge 不需要映射', async (t) => {
+  const bench = workbench(t)
+  const { service, connect, publish } = bench
+  const oj = await qduoj(t)
+  oj.languages = ['Python3', 'Golang']
+  const { save, languages } = await mapped(bench, 'qduoj', oj)
+  assert.deepEqual((await languages()).submit, ['cpp', 'c', 'python'])
+  await save({ submit: ['python'], ids: { cpp: ['C++'], python: ['Python3'] } })
+  const { job } = await publish({})
+  assert.equal(job.status, 'ok', JSON.stringify(job))
+  assert.deepEqual(oj.problems[0].languages, ['C++', 'Python3'], '标程的语言总是允许')
+  await connect({ kind: 'domjudge', base: oj.base })
+  assert.equal(await languages(), undefined)
+  await assert.rejects(service.act({ kind: 'oj-languages', id: 'oj' }), /不需要映射/)
 })
 
 test('批量发布：连续三道失败后不再继续', async (t) => {

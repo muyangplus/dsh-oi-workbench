@@ -190,6 +190,17 @@ class HydroClient:
             raise
         return page if page.get("pdoc") else None
 
+    def list_languages(self):
+        """返回 [{id, name, command}]，来自评测机状态页，不含隐藏的语言。"""
+        found = self._json("GET", "status").get("languages")
+        if not isinstance(found, dict):
+            raise HydroError("没有取得语言列表，请确认账号可以查看评测机状态页")
+        rows = [(re.fullmatch(r"(.*)\(([^()]+)\)", shown, re.S), command) for shown, command in found.items()]
+        rows = [{"id": match[2], "name": match[1], "command": str(command or "")} for match, command in rows if match]
+        # 有 cc.cc14 这样的子项时，cc 只是分类，提交时不能选
+        parents = {row["id"].split(".")[0] for row in rows if "." in row["id"]}
+        return [row for row in rows if row["id"] not in parents]
+
     def list_pids(self):
         """返回域内题目的自定义编号，没有自定义编号的题目不在其中。"""
         pids, page = [], 1

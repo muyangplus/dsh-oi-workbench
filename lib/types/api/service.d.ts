@@ -126,6 +126,8 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} when it is not a file inside the problem directory.
      */
     fileText(dir: unknown, name: unknown): Promise<ProblemFileText>;
+    /** Source of a program that is submitted to an OJ to measure its speed. */
+    program(name: unknown): Promise<string>;
     /** Choose what the statement of a problem shows. */
     private saveStatement;
     /** Create the directory and the first files of a problem. */
@@ -159,7 +161,7 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} for an unknown action or a malformed field.
      */
     act(action: WorkbenchAction): Promise<ActionOutcome>;
-    /** Save, restore or push versions; a refusal of git is an answer, not a crash. */
+    /** Save, restore, push or move versions; a refusal of git is an answer, not a crash. */
     private gitAct;
     private gitAnswer;
     /** Run `tools/check_problem.py` against one problem directory. */
@@ -249,6 +251,12 @@ export declare class WorkbenchService {
     private ojDelete;
     /** Mark one OJ profile as the default; an empty id clears the selection. */
     private ojSetActive;
+    /** Read the languages of an OJ. A map that exists keeps its choices, without languages that are gone. */
+    private ojLanguages;
+    private ojLanguagesSave;
+    private requireMappedProfile;
+    /** Change the languages of a connection, unless it was changed to another server or deleted meanwhile. */
+    private changeLanguages;
     /** Probe one OJ profile with an unauthenticated GET; only the HTTP status is reported. */
     private ojTest;
     /** Sign in with the stored credential and report the account; nothing on the OJ changes. */
@@ -338,6 +346,8 @@ export declare class WorkbenchService {
     private contestSolutions;
     /** Connect or disconnect one agent environment. */
     private changeEnvironment;
+    /** Install or remove the DeepSeek Harness plugin; it only exists for the current user. */
+    private changeHarness;
     /** Change whether test cases that time out are judged again. */
     private saveRetest;
     /** Change how local judging decides that a solution is too slow. */

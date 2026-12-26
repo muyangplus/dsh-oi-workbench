@@ -13,6 +13,7 @@ import { fetchVerifyJobs } from './api.js'
 import { localTime, StaleNote } from './checks.js'
 import { PlayIcon } from './icons.js'
 import { Dot } from './layout.js'
+import { ProgramSource } from './source.js'
 
 /** Pause between two reads of a running verification. */
 const POLL_MS = 1_000
@@ -167,7 +168,8 @@ function JudgingRule(props: { readonly settings: JudgingSettings; readonly disab
           </div>
           <span className="aho-hint">用时超过时限就算超时。超过时限、但在强制结束之前跑完的可以重测，有一次没有超过时限就算通过。</span>
           <span className="aho-hint">不该超时的解法，是预期结果中没有 TLE 的解法，例如标程和只会答错的错解。验题后也可以在结果旁为一份解法单独选择。</span>
-          <span className="aho-hint">标准环境是正式评测的机器。把技能目录中的 generator/benchmark.cpp 提交到 OJ，填写它显示的毫秒数。设置后用换算后的用时判断；清空后保存就是清除。</span>
+          <span className="aho-hint">标准环境是正式评测的机器。把下面的基准程序提交到 OJ，没有输入，时限设为 10 秒，再填写 OJ 显示的用时（毫秒）。设置后用换算后的用时判断；清空后保存就是清除。</span>
+          <ProgramSource name="benchmark.cpp" />
           <div className="aho-row"><button type="submit" className="aho-btn primary" disabled={props.disabled}>保存</button></div>
         </form>
       )}
@@ -180,7 +182,8 @@ export function StandardForm(props: { readonly disabled: boolean; readonly onSav
   const [value, setValue] = useState('')
   return (
     <form className="aho-stack" onSubmit={(event) => { event.preventDefault(); props.onSave(Number(value)) }}>
-      <span className="aho-hint">把技能目录中的 generator/benchmark.cpp 提交到 OJ，没有输入，时限设为 10 秒，再填写它显示的毫秒数。之后用换算后的用时判断是否超时。</span>
+      <span className="aho-hint">把下面的基准程序提交到 OJ，没有输入，时限设为 10 秒，再填写 OJ 显示的用时（毫秒）。之后用换算后的用时判断是否超时。</span>
+      <ProgramSource name="benchmark.cpp" />
       <div className="aho-row">
         <input className="aho-input" type="number" min={100} max={60000} step="any" required aria-label="OJ 显示的毫秒数" placeholder="OJ 显示的毫秒数" value={value} onChange={(event) => setValue(event.target.value)} />
         <button type="submit" className="aho-btn small primary" disabled={props.disabled}>保存</button>

@@ -229,7 +229,7 @@ The time limit is meant for the machine that judges officially, and your compute
 - **With a standard environment**: local times are converted to times on that machine, and then the rules above apply. On a faster computer the limit is not tightened.
 
 The standard environment is the machine that judges officially. Submit `<skill-dir>/generator/benchmark.cpp` to your judge, in a problem with no input and a 10-second limit, and enter the number of milliseconds it shows. When the benchmark program changes, a time you entered before is no longer used, and the panel and the results ask you to enter it again.
-You can view, change, and clear it below the button of 「一键验题」 (verify) in the panel, or with commands:
+You can view, change, and clear it below the button of 「一键验题」 (verify) in the panel, where you can also view and copy the source of `benchmark.cpp`. You can also use commands:
 
 ```bash
 algohone config limit-factor 1.5    # stop at 1.5 times the limit; tests that finish before that can be run again
@@ -303,7 +303,7 @@ npx @muyangplus/algohone speed --share
 ```
 
 - It needs Python and g++ and takes a few seconds. The line contains only the times and the processor model, and nothing is sent over the network.
-- If you can only submit code to a judge, run `<skill-dir>/generator/speed_check.cpp` in its online editor, without input. It takes about two seconds and prints the same kind of line.
+- If you can only submit code to a judge, run `<skill-dir>/generator/speed_check.cpp` in its online editor, without input. You can copy the source under Add a measured result (添加实测结果). It takes about two seconds and prints the same kind of line.
 - In the step Speed of your computer (这台电脑的速度) of the guide, click Add a measured result (添加实测结果), enter a name, and paste the line. You can then choose it as the reference machine.
 
 ### Answer bound

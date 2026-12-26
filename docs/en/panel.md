@@ -27,7 +27,7 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
 | Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics, their groups, and difficulty |
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
-| Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
+| Environments (环境) | Connect the skill and MCP server to each agent, install the plugin for DeepSeek Harness, or update and uninstall them, and check the compilers on your computer |
 | Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the source, and the mirror |
 | Help (帮助) | [Restart the guide](#guide), requirements, and which command each button corresponds to |
 
@@ -194,7 +194,7 @@ When you open a problem, the left side lists its files by statement, solutions, 
 Files can only be viewed here. After editing a file, click refresh.
 
 - Directories such as `data/` and `sample/` are folded. Click one to open it. Missing files are marked in the list.
-- Markdown files can be switched between Preview (预览) and Source (原文). Other files are shown as they are.
+- Markdown files can be switched between Preview (预览) and Source (原文). Other files are shown as they are. Code is colored by language and follows the light or dark theme. Choose the colors at the top right: blue keywords (蓝色关键字, the default) or purple keywords (紫色关键字). The choice applies to all code in the panel.
 - Only the beginning of a large file is shown: 1 MB for Markdown and 64 KB for others. Binary files, files starting with a dot, and symbolic links cannot be viewed here.
 
 ### Preview a statement
@@ -214,7 +214,7 @@ If the root is already in a git repository, that one is used.
 - **See changes**: "改 3" in the problem list means that 3 files have not been saved. See the changes under Versions (版本) in the problem details.
 - **Save**: save one problem in its details, or save all problems as one version in the Versions tab. Only files in problem directories are committed, and anything else you have staged is not affected.
 - **Restore**: click Restore (退回) on an earlier version in the problem details. The current content is saved first, so you can come back to it.
-- **Push**: pushes to the remote repository you have already configured, using your computer's git login. Check the address and content first, then confirm. Remote content is never overwritten by force.
+- **Push**: pushes to the remote repository set under Repository (仓库), using your computer's git login. Check the address and content first, then confirm. Remote content is never overwritten by force.
 
 Test data is not saved by default, and problems with a generator can [regenerate it](checking.md#regenerate-data). Handwritten inputs go in `generator/manual/` and are saved with the problem.
 For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Data files that have been saved before are saved with the problem whenever they change. Source files in `data/`, such as a checker or interactor, are saved like any other file.
@@ -225,6 +225,30 @@ Files over 100 MB cannot be saved because GitHub does not accept them. `data-bac
 
 Before pushing, the remote repository is accessed once without login information to see whether it is public. If it is public or this cannot be determined, you must tick a box before pushing.
 This only shows whether it is visible without logging in, not who its members are.
+
+### Change the remote repository
+
+In the Versions tab, click Set (设置) or Change (更换) next to Remote repository (远程仓库) and enter an address. The panel first checks whether it can be reached, whether it is public, and whether it holds other content, and then asks you to confirm.
+You can enter an HTTPS address, an SSH address, or the full path of a folder on this computer, which is created if it does not exist.
+
+- An address with a username or password in it is not saved. Signing in is left to your computer's git.
+- Only the setting on this computer changes, and the previous remote is not affected. Versions the new repository lacks count as not pushed again.
+- After Stop using the remote (停用远程仓库), versions are saved only on this computer.
+
+### Change where versions are kept
+
+Click Change (更改) next to Location (位置) and choose one of three ways:
+
+| Choice | Result | Note |
+|---|---|---|
+| Move only the version records (只搬版本记录) | Problems stay where they are and the history goes to another folder. Agents and git commands work as before | While that folder cannot be read, you cannot see the history or save. You can point to its new path, or move the records back |
+| Keep a second copy (原位不动，另存一份) | Every version saved in the panel is also synced to another folder | Test data that was never saved is not included. Get everything back with `git clone <folder>` |
+| Move the whole workbench (整个题库一起搬) | Problems and history are copied in full to a new directory | Reopen the panel and agents there. The old directory is kept for you to delete once you have checked the new one |
+
+Everything is copied and verified first, and nothing changes if the copy is incomplete. The target must be a new or empty folder outside the workbench.
+The location cannot be changed in the panel if the repository is in a parent directory of the workbench, or if it uses git worktrees or submodules.
+
+### Branches and conflicts
 
 The panel does not handle branches, merges, or conflicts. It stops and explains why, and you can ask the agent or use git directly.
 
@@ -245,6 +269,23 @@ The panel does not handle branches, merges, or conflicts. It stops and explains 
 Publishing a problem (0.7.0) with an example connection.
 
 Write a Hydro domain other than the default in the address, for example `https://hydro.example.com/d/<domain>`.
+
+### Language mapping
+
+A judge may split one language into several versions, for example `C++` and `C++ With O2` on HOJ. Select a Hydro, HOJ, or QDUOJ connection in the OJ tab to set which of its languages stand for each local one:
+
+1. After logging in, click Read languages (读取 OJ 上的语言). The first time, languages are matched by name and compile command. For C++, the version with C++14 and O2 is preferred.
+2. Click a chosen language to remove it, and use Add (添加) to choose others. One local language can have several. Point at a language to see its compile command.
+3. Check Allow submission (允许提交) for the languages contestants may use. Changes are saved immediately.
+
+- The mapping is used when a new problem is published, also in contest and batch publishing. The dry run shows which languages will be allowed.
+- The language of the model solution is always allowed. The dry run warns you if it has no counterpart, or if none matches the C++ standard of the problem.
+- On Hydro, the time limit factors of Java, Kotlin, and Python are also written for the mapped languages.
+- If an HOJ problem has [`languages`](spec.md#limits-and-io) in `spec.json`, the problem decides. Names of local languages in it, such as `C++`, are replaced using the mapping.
+- Problems that are already published are not affected. Updates keep the languages set on the website.
+- If the judge adds or removes languages, click Read again (重新读取). Languages that are gone are removed from the mapping. Publishing stops while the mapping still uses one.
+- Without a mapping nothing changes: HOJ allows C++ and the language of the model solution, Hydro and QDUOJ allow everything.
+- DOMjudge and UOJ do not take allowed languages with a problem, and SyncOJ only has C and C++, so they do not have this setting. Packages you export by hand do not use the mapping either.
 
 ### Problem IDs
 

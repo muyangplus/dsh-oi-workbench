@@ -47,3 +47,8 @@ export function contestStatus(contest: ContestEntry, problems: readonly ProblemE
 
 /** Names in a field, separated by commas or new lines. */
 export const splitNames = (text: string): string[] => text.split(/[,，、\n]/).map((name) => name.trim()).filter((name) => name !== '')
+
+/** Copy a text; false when the browser refuses, for example over plain HTTP from another machine. */
+export async function copyText(text: string): Promise<boolean> {
+  return await Promise.resolve(navigator.clipboard?.writeText(text).then(() => true)).catch(() => false) === true
+}

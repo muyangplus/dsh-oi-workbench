@@ -11,7 +11,7 @@
  *
  * @module @muyangplus/algohone/client/api
  */
-import type { ActionOutcome, AnalysisJob, BatchJob, GitDiff, GitState, GitVersion, InboxState, PresetDetail, ProblemFiles, ProblemFileText, ScoreBook, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, AnalysisJob, BatchJob, GitDiff, GitState, GitVersion, InboxState, PresetDetail, ProblemFiles, ProblemFileText, ScoreBook, ProblemStatement, PublishJob, RenderedMarkdown, SavedCheck, SharedProgram, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Stylesheet of the formulas in a rendered statement. */
 export declare const KATEX_STYLESHEET = "/algohone/api/katex/katex.css";
 /** Readable success/failure result; never throws. */
@@ -33,8 +33,12 @@ export declare function fetchStatement(dir: string): Promise<ApiResult<ProblemSt
 export declare function fetchFiles(dir: string): Promise<ApiResult<ProblemFiles>>;
 /** Read one file of a problem. */
 export declare function fetchFileText(dir: string, path: string): Promise<ApiResult<ProblemFileText>>;
+/** Read the source of a program that is submitted to an OJ to measure its speed. */
+export declare function fetchProgram(name: SharedProgram): Promise<ApiResult<string>>;
 /** Read the texts and topics of one template preset. */
 export declare function fetchPreset(id: string): Promise<ApiResult<PresetDetail>>;
+/** Render a Markdown template, which may be an unsaved draft. */
+export declare function fetchPreview(text: string): Promise<ApiResult<RenderedMarkdown>>;
 /** Read the saved results of the checks of one problem. */
 export declare function fetchSavedChecks(dir: string): Promise<ApiResult<readonly SavedCheck[]>>;
 /** Read the running or most recent publication. */

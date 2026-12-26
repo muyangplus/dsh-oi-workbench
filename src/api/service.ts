@@ -16,7 +16,6 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url'
 import type {
   ActionOutcome,
-  AgentId,
   AnalysisJob,
   BatchStep,
   CommandResult,
@@ -32,6 +31,8 @@ import type {
   OjComparison,
   OjConfig,
   OjKind,
+  OjLanguage,
+  OjLanguages,
   OjProfile,
   OjTeam,
   PanelHost,
@@ -64,10 +65,11 @@ import type {
   PresetItem,
   Topic,
 } from './contract.js'
-import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, STATEMENT_PARTS, TEMPLATE_LABELS, choosesIds, hasTeams, isBasicOj, isPublishedAt, placeName } from './contract.js'
+import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, SHARED_PROGRAMS, STATEMENT_PARTS, TEMPLATE_LABELS, choosesIds, hasTeams, isBasicOj, isPublishedAt, mapsLanguages, placeName } from './contract.js'
 import { ProcessCredentials, type CredentialStore } from './credentials.js'
 import { COMMAND_TIMEOUT_MS, runCommand, type RunOptions } from './command.js'
 import { openDirectory } from './desktop.js'
+import { HARNESS_ID, HARNESS_LABEL, HarnessPlugin } from './harness.js'
 import { AGENT_IDS, EnvironmentError, EnvironmentManager, agentLabel, defaultHomeDir } from './environments.js'
 import { publicationsOf, recordPublication, verifiedState } from './flow.js'
 import { GitError, ProblemHistory } from './git.js'
@@ -83,12 +85,15 @@ import { isJudgingNumber, isTimeoutRule, readJudging, saveJudging } from './judg
 import { readGuide, readMachine, saveGuide } from './guide.js'
 import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
 import { compareWith, speedAdvice, speedText } from './speed.js'
+import { isCodeTheme, readCodeTheme, saveCodeTheme } from './appearance.js'
+import { CODE_THEMES } from './contract.js'
 import { isRetestTimes, readRetest, saveRetest } from './retest.js'
 import { isUpdateSource, normalizeProxy, UPDATE_SOURCES } from './update-source.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
 import { listProblemFiles, readProblemFile } from './files.js'
+import { LOCAL_LANGUAGES, allowsAny, keepOnline, readChoice, suggestLanguages } from './languages.js'
 import { DEFAULT_RULE, assignIds, detectRule, ruleProblem } from './numbering.js'
 import { PasswordVault } from './passwords.js'
 import { readLogin } from './login-text.js'
@@ -471,9 +476,10 @@ export class WorkbenchService {
       scored: contests.filter(({ id }) => this.scoreStore.has(id)).map(({ id }) => id),
       presets: { current: this.presets.current(), list: this.presets.list() },
       host: this.host,
-      environments: this.environments.list(),
+      environments: [new HarnessPlugin().entry(), ...this.environments.list()],
       update: this.updater.state(),
       retest: readRetest(this.homeDir),
+      codeTheme: readCodeTheme(this.homeDir),
       judging: readJudging(this.homeDir),
       machines: this.machines(),
       guide: readGuide(this.homeDir, problems.length > 0 || contests.length > 0 || oj.profiles.length > 0),
@@ -573,6 +579,13 @@ export class WorkbenchService {
     const content = await readProblemFile(file)
     if (content.text === null || content.truncated || extname(file).toLowerCase() !== '.md') return content
     return { ...content, html: (await renderStatement(content.text, path)).html }
+  }
+
+  /** Source of a program that is submitted to an OJ to measure its speed. */
+  async program(name: unknown): Promise<string> {
+    const known = SHARED_PROGRAMS.find((entry) => entry === name)
+    if (known === undefined) throw new BadRequestError(`没有这个程序：${String(name)}`)
+    return await readFile(join(this.skillsDir, 'generator', known), 'utf8')
   }
 
   /** Choose what the statement of a problem shows. */
@@ -689,6 +702,11 @@ export class WorkbenchService {
       case 'build': return this.build(action)
       case 'judge': return this.judge(action)
       case 'verify': return this.verify(action)
+      case 'code-theme': {
+        if (!isCodeTheme(action.theme)) throw new BadRequestError('没有这种代码配色')
+        saveCodeTheme(this.homeDir, action.theme)
+        return { ok: true, message: `代码配色已改为${CODE_THEMES[action.theme]}` }
+      }
       case 'retest-save': return this.saveRetest(action)
       case 'judging-save': return this.saveJudging(action)
       case 'speed-check': return this.checkSpeed()
@@ -757,6 +775,8 @@ export class WorkbenchService {
       case 'oj-delete': return configTurn(() => this.ojDelete(action))
       case 'oj-set-active': return configTurn(() => this.ojSetActive(action))
       case 'oj-test': return this.ojTest(action)
+      case 'oj-languages': return this.ojLanguages(action)
+      case 'oj-languages-save': return this.ojLanguagesSave(action)
       case 'oj-login': return this.ojLogin(action)
       case 'oj-sign-in': return this.ojSignIn(action)
       case 'oj-credential-set':
@@ -787,6 +807,10 @@ export class WorkbenchService {
       case 'git-init':
       case 'git-save':
       case 'git-restore':
+      case 'git-remote':
+      case 'git-move':
+      case 'git-copy':
+      case 'git-relocate':
       case 'git-push': return this.gitAct(action)
       case 'update-check':
       case 'update-install':
@@ -798,14 +822,24 @@ export class WorkbenchService {
 
   // ── actions ───────────────────────────────────────────────────────────────
 
-  /** Save, restore or push versions; a refusal of git is an answer, not a crash. */
-  private async gitAct(action: Extract<WorkbenchAction, { kind: 'git-init' | 'git-save' | 'git-restore' | 'git-push' }>): Promise<ActionOutcome> {
+  /** Save, restore, push or move versions; a refusal of git is an answer, not a crash. */
+  private async gitAct(action: Extract<WorkbenchAction, { kind: 'git-init' | 'git-save' | 'git-restore' | 'git-push' | 'git-remote' | 'git-move' | 'git-copy' | 'git-relocate' }>): Promise<ActionOutcome> {
     try {
       if ('ignored' in action && action.ignored !== undefined && !Number.isSafeInteger(action.ignored)) throw new BadRequestError('ignored 无效')
       if (action.kind === 'git-push') {
         if (action.accept === undefined) return { ok: true, message: '核对完成，还没有推送', push: await this.history.pushPlan() }
         if (!(['public', 'unknown', 'private', 'local'] as readonly GitVisibility[]).includes(action.accept)) throw new BadRequestError('accept 无效')
         return { ok: true, message: await this.history.push(action.accept, action.ignored) }
+      }
+      if (action.kind === 'git-remote') {
+        if (typeof action.url !== 'string' || action.url.length > 1000) throw new BadRequestError('url 无效')
+        if (action.confirm !== true && action.url.trim() !== '') return { ok: true, message: '检查完成，还没有更换', remote: await this.history.checkRemote(action.url) }
+        return { ok: true, message: await this.history.setRemote(action.url) }
+      }
+      if (action.kind === 'git-move' || action.kind === 'git-copy' || action.kind === 'git-relocate') {
+        if (typeof action.path !== 'string' || action.path.length > 1000) throw new BadRequestError('path 无效')
+        const { path } = action
+        return { ok: true, message: await (action.kind === 'git-move' ? this.history.move(path) : action.kind === 'git-copy' ? this.history.setCopy(path) : this.history.relocate(path)) }
       }
       if (action.kind === 'git-init') return { ok: true, message: await this.history.init() }
       if (action.kind === 'git-restore') {
@@ -1594,11 +1628,14 @@ export class WorkbenchService {
 
   /** Upsert one OJ connection profile (secrets are never persisted). */
   private async ojSave(action: Extract<WorkbenchAction, { kind: 'oj-save' }>): Promise<ActionOutcome> {
-    const profile = normalizeOjProfile(action.profile)
+    const given = normalizeOjProfile(action.profile)
     const oj = await this.readOjConfig()
     const profiles = [...oj.profiles]
-    const index = profiles.findIndex((entry) => entry.id === profile.id)
+    const index = profiles.findIndex((entry) => entry.id === given.id)
     const before = profiles[index]
+    // The languages have their own actions, and belong to one server.
+    const languages = before?.kind === given.kind && before.base === given.base ? before.languages : undefined
+    const profile: OjProfile = { ...given, ...(languages === undefined ? {} : { languages }) }
     // A cookie or token belongs to one account on one server.
     if (before !== undefined && tokenName(before) !== tokenName(profile)) await this.forgetLogin(before)
     if (index >= 0) profiles[index] = profile
@@ -1633,6 +1670,62 @@ export class WorkbenchService {
     }
     await this.writeOjConfig({ profiles: oj.profiles, activeProfileId: id })
     return { ok: true, message: id === '' ? '已清除默认 OJ 配置' : `默认 OJ 配置：${id}`, state: await this.state() }
+  }
+
+  /** Read the languages of an OJ. A map that exists keeps its choices, without languages that are gone. */
+  private async ojLanguages(action: Extract<WorkbenchAction, { kind: 'oj-languages' }>): Promise<ActionOutcome> {
+    const profile = await this.requireMappedProfile(action.id)
+    const command = await this.runPublisher(profile, [], await this.requireSecret(profile), { timeoutMs: OJ_TEST_TIMEOUT_MS }, 'list_languages.py')
+    const [online, shown] = takeReport<readonly OjLanguage[]>(command, 'languages')
+    if (online === undefined) return { ok: false, message: resultLine(command, '读取语言列表失败'), command: shown }
+    const read = { online, readAt: new Date().toISOString() }
+    let gone: readonly string[] = []
+    await this.changeLanguages(profile, (before) => {
+      if (before === undefined) return { ...suggestLanguages(profile.kind, online), ...read }
+      const kept = keepOnline(before, online)
+      gone = LOCAL_LANGUAGES.flatMap((key) => (before.ids[key] ?? []).filter((id) => !kept.ids[key]!.includes(id)))
+      return { ...kept, ...read }
+    })
+    const lost = gone.length === 0 ? '' : `，其中没有原来选择的 ${[...new Set(gone)].join('、')}，已从映射中去掉`
+    return { ok: true, message: `${profile.name || profile.id} 上有 ${online.length} 种语言${lost}`, command: shown, state: await this.state() }
+  }
+
+  private async ojLanguagesSave(action: Extract<WorkbenchAction, { kind: 'oj-languages-save' }>): Promise<ActionOutcome> {
+    const profile = await this.requireMappedProfile(action.id)
+    const choice = action.choice === null ? null : readChoice(action.choice)
+    if (typeof choice === 'string') throw new BadRequestError(choice)
+    if (choice !== null && !allowsAny(choice)) throw new BadRequestError('至少要允许提交一种语言，并选择它在 OJ 上对应的语言')
+    await this.changeLanguages(profile, (before) => {
+      if (choice === null) return undefined
+      if (before === undefined) throw new BadRequestError('请先读取 OJ 上的语言')
+      const unknown = Object.values(choice.ids).flat().find((id) => !before.online.some((entry) => entry.id === id))
+      if (unknown !== undefined) throw new BadRequestError(`OJ 上没有这种语言：${unknown}`)
+      return { ...before, ...choice }
+    })
+    return { ok: true, message: `${choice === null ? '已停用' : '已保存'} ${profile.name || profile.id} 的语言映射`, state: await this.state() }
+  }
+
+  private async requireMappedProfile(id: unknown): Promise<OjProfile> {
+    const profile = await this.requireOjProfile(id)
+    if (!mapsLanguages(profile.kind)) throw new BadRequestError(`${OJ_LABELS[profile.kind]} 不能随题目设置允许的语言，不需要映射`)
+    profileUrl(profile)
+    return profile
+  }
+
+  /** Change the languages of a connection, unless it was changed to another server or deleted meanwhile. */
+  private async changeLanguages({ id, kind, base }: OjProfile, change: (before: OjLanguages | undefined) => OjLanguages | undefined): Promise<void> {
+    await configTurn(async () => {
+      const oj = await this.readOjConfig()
+      if (!oj.profiles.some((entry) => entry.id === id && entry.kind === kind && entry.base === base)) throw new BadRequestError('连接在读取期间被修改，请重试')
+      await this.writeOjConfig({
+        ...oj, profiles: oj.profiles.map((entry) => {
+          if (entry.id !== id) return entry
+          const { languages: before, ...rest } = entry
+          const languages = change(before)
+          return languages === undefined ? rest : { ...rest, languages }
+        }),
+      })
+    })
   }
 
   /** Probe one OJ profile with an unauthenticated GET; only the HTTP status is reported. */
@@ -1727,6 +1820,7 @@ export class WorkbenchService {
     const { dir, profile, team, args } = await this.publishTarget(action, '发布到 SyncOJ 需要先选择场次')
     if (profile.kind === 'hoj') args.push('--direct')
     if (action.hidden !== false) args.push('--hidden')
+    args.push(...languageArgs(profile))
     const basic = isBasicOj(profile.kind)
 
     if (action.dryRun !== false) {
@@ -1835,6 +1929,7 @@ export class WorkbenchService {
   /** Fetch a published problem and compare it with the local one. Nothing on the OJ changes. */
   private async ojCompare(action: Extract<WorkbenchAction, { kind: 'oj-compare' }>): Promise<ActionOutcome> {
     const { dir, profile, team, args } = await this.publishTarget(action, SYNCOJ_COMPARE)
+    if (profile.kind === 'hydro') args.push(...languageArgs(profile))
     const secret = await this.requireSecret(profile)
     const checked = await this.check({ kind: 'check', dir })
     if (!checked.ok) return checked
@@ -1853,6 +1948,7 @@ export class WorkbenchService {
   private async ojUpdate(action: Extract<WorkbenchAction, { kind: 'oj-update' }>): Promise<ActionOutcome> {
     const { dir, profile, team, args } = await this.publishTarget(action, SYNCOJ_COMPARE)
     if (typeof action.expect !== 'string' || !/^[0-9a-f]{16}$/.test(action.expect)) throw new BadRequestError('请先核对线上题目，再确认更新')
+    if (profile.kind === 'hydro') args.push(...languageArgs(profile))
     args.push('--apply', '--expect', action.expect, '--backup-dir', join(this.homeDir, 'backups'))
     if (action.deleteExtra === true) args.push('--delete-extra')
     const secret = await this.requireSecret(profile)
@@ -2223,7 +2319,7 @@ export class WorkbenchService {
     args: readonly string[],
     secret?: Secret,
     options: Pick<RunOptions, 'timeoutMs' | 'onStdout'> = {},
-    name: PublishScript | 'fetch_results.py' | 'list_ids.py' = 'publish_problem.py',
+    name: PublishScript | 'fetch_results.py' | 'list_ids.py' | 'list_languages.py' = 'publish_problem.py',
   ): Promise<CommandResult> {
     const bridge = BRIDGES[profile.kind]
     const script = this.requireScript(join(this.skillsDir, bridge.dir, name))
@@ -2349,14 +2445,27 @@ export class WorkbenchService {
 
   /** Connect or disconnect one agent environment. */
   private async changeEnvironment(action: Extract<WorkbenchAction, { kind: 'env-install' | 'env-uninstall' }>): Promise<ActionOutcome> {
-    const agent = action.agent as AgentId
+    const { agent } = action
     const scope = action.scope as EnvironmentScope
+    if (agent === HARNESS_ID) return this.changeHarness(action.kind === 'env-install')
     if (!AGENT_IDS.includes(agent)) throw new BadRequestError(`未知的 agent: ${String(agent)}`)
     if (scope !== 'user' && scope !== 'project') throw new BadRequestError(`未知的安装范围: ${String(scope)}`)
     const install = action.kind === 'env-install'
     try {
       const lines = install ? this.environments.install([agent], scope) : this.environments.uninstall([agent], scope)
       return { ok: true, message: [`${agentLabel(agent)} ${install ? '已接入' : '已处理'}`, ...lines].join('\n'), state: await this.state() }
+    } catch (error) {
+      if (!(error instanceof EnvironmentError)) throw error
+      return { ok: false, message: error.message, state: await this.state() }
+    }
+  }
+
+  /** Install or remove the DeepSeek Harness plugin; it only exists for the current user. */
+  private async changeHarness(install: boolean): Promise<ActionOutcome> {
+    const plugin = new HarnessPlugin()
+    try {
+      const lines = install ? await plugin.install(this.updater.harnessFlags()) : await plugin.uninstall()
+      return { ok: true, message: [`${HARNESS_LABEL} ${install ? '已接入' : '已处理'}，重启它之后生效`, ...lines].join('\n'), state: await this.state() }
     } catch (error) {
       if (!(error instanceof EnvironmentError)) throw error
       return { ok: false, message: error.message, state: await this.state() }
@@ -3016,6 +3125,21 @@ function normalizeRoute({ route, proxy }: JsonRecord): Pick<OjProfile, 'route' |
   return { route, proxy: address }
 }
 
+/** Tells a script which languages stand for the local ones. Updates need it only for Hydro, whose packages hold a time limit for each language. */
+function languageArgs({ languages }: OjProfile): string[] {
+  return languages === undefined ? [] : ['--languages', JSON.stringify({ submit: languages.submit, ids: languages.ids })]
+}
+
+/** The languages saved with a connection, ignoring what is not usable. */
+function coerceLanguages(kind: OjKind, value: unknown): Pick<OjProfile, 'languages'> {
+  if (!isRecord(value) || !mapsLanguages(kind) || !Array.isArray(value.online) || typeof value.readAt !== 'string') return {}
+  const choice = readChoice(value)
+  if (typeof choice === 'string') return {}
+  const online = value.online.flatMap((entry): OjLanguage[] => (!isRecord(entry) || typeof entry.id !== 'string' || entry.id === '' ? []
+    : [{ id: entry.id, name: typeof entry.name === 'string' ? entry.name : entry.id, command: typeof entry.command === 'string' ? entry.command : '' }]))
+  return { languages: { ...choice, online, readAt: value.readAt } }
+}
+
 /** Whether a script failed because the OJ could not be reached or was out of order, not because of the login. */
 function isUnreachable(message: string): boolean {
   return /本次(?:直连|经过代理)|HTTP 5\d\d/.test(message)
@@ -3071,6 +3195,7 @@ function coerceOjProfile(value: unknown): OjProfile | undefined {
     ...(value.route === 'direct' || value.route === 'proxy' ? { route: value.route } : {}),
     ...(value.route === 'proxy' && typeof value.proxy === 'string' ? { proxy: value.proxy } : {}),
     ...(typeof value.idRule === 'string' && choosesIds(kind) && ruleProblem(kind, value.idRule) === undefined ? { idRule: value.idRule } : {}),
+    ...coerceLanguages(kind, value.languages),
   }
 }
 

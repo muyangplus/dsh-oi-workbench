@@ -428,9 +428,10 @@ class PackageTest(unittest.TestCase):
         (self.root / "given.txt").write_bytes(b"1 2\n\0\xff")
         work = self.root / "work"
         work.mkdir()
-        limits = local_judge.Limits(100, 64, str(self.root))
 
         def outcome(*command):
+            # 只有不会自己结束的才用很短的时限；其余的在机器繁忙时也要来得及结束，例如 abort 后系统还要处理崩溃
+            limits = local_judge.Limits(100 if command[1:2] in (("spin",), ("sleep",)) else 10_000, 64, str(self.root))
             paths = [str(self.root / name) for name in ("given.txt", "stdout", "stderr")]
             try:
                 code, elapsed, peak = local_judge.run_program(list(command), limits, *paths, str(work))

@@ -39,11 +39,13 @@ flowchart LR
 | `src/api/contract.ts` | 面板与宿主共用的接口类型 |
 | `src/api/service.ts`、`routes.ts` | 系统主体与 HTTP 路由 |
 | `src/api/command.ts` | 运行内置脚本：查找 Python、取回输出与超时处理 |
-| `src/api/statement.ts` | 题面渲染，题面按不可信内容处理 |
+| `src/api/statement.ts` | 题面与模板的渲染，内容按不可信处理 |
+| `src/vendor/highlight.ts`、`src/client/code.tsx` | 代码高亮，以及面板中显示与编辑代码的组件。配色在 `styles.ts` 的 `CODE_PALETTES` 中，选择保存在数据目录的 `appearance.json` |
 | `src/api/files.ts` | 列出并读取题目目录中的文件，供面板查看，只读 |
 | `src/api/desktop.ts` | 打开浏览器与目录，处理 WSL |
 | `src/api/git.ts` | 用 git 保存、退回与推送题目的版本，检查远程仓库是否公开 |
 | `src/api/environments.ts` | 把技能与 MCP 接入各 agent |
+| `src/api/harness.ts` | 用 `dsh plugin` 命令为 DeepSeek Harness 安装、更新与移除插件 |
 | `src/api/update.ts` | 检查与安装新版本，更新设置 |
 | `src/api/update-source.ts` | 更新来源：npm、GitHub 与它们的镜像，下载安装包并校验 npm 签名 |
 | `src/api/lines.ts` | 镜像清单的读取与选用，测速，经代理访问网络 |

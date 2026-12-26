@@ -34,6 +34,7 @@ function sandbox(t) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: `${bin}${delimiter}${process.env.PATH}` }
   for (const name of ['HOME', 'ROOT', 'PYTHON']) for (const prefix of ['AHO_', 'OIWB_']) delete env[prefix + name] // 含旧名称
   delete env.CLAUDE_PROJECT_DIR
+  delete env.DSH_HOME
   // 假的 claude 命令只记录参数，避免测试改动真实的 Claude Code 配置。
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "$@" >> "$HOME/claude.log"\n')
   chmodSync(join(bin, 'claude'), 0o755)
@@ -157,6 +158,9 @@ test('引导与速度比对：只在第一次显示，给出倍数的建议', po
   assert.deepEqual((await service.state()).guide, { status: 'new', speed: measured.speed }, '测速不算走完引导')
   assert.equal((await service.act({ kind: 'guide-done' })).state.guide.status, 'done')
   assert.deepEqual((await make(join(home, 'set')).state()).guide, { status: 'done', speed: measured.speed })
+
+  for (const name of ['benchmark.cpp', 'speed_check.cpp']) assert.equal(await service.program(name), readFileSync(join(ROOT, 'skills/algohone/generator', name), 'utf8'))
+  for (const name of ['benchmark.py', '../SKILL.md', null]) await assert.rejects(service.program(name), /没有这个程序/)
 
   const speed = (ratio, busy = null) => ({ ratio, low: ratio, high: ratio, parts: [], busy, standard: '' })
   const advise = (ratio, rule = {}, busy = null) => speedAdvice(speed(ratio, busy), { limitFactor: 1.2, onTimeout: 'strict', wideFactor: 3, standardMs: null, ...rule })
@@ -420,6 +424,36 @@ test('题面包含的部分：预设决定新题，单题可以单独选择，�
   await act('parts', null, id)
   assert.deepEqual((await service.preset(id)).parts, { hide: [], misleading: false })
   for (const value of [{ hide: ['输入格式'], misleading: false }, { hide: ['explanation'], misleading: true }, { hide: [] }]) await assert.rejects(act('parts', value), /题面|样例解释/)
+})
+
+test('模板预览：标出填写说明，代码块高亮，不执行原始 HTML', async () => {
+  const { renderTemplate, renderStatement } = await import('../lib/api/statement.js')
+  const { html, warnings } = await renderTemplate([
+    '{{外层 {{内层}} 与 $n$}}，$1\\le n\\le {{上限}}$，$O({{10^2}})$，没有结束的 {{ 括号', '', '<script>x</script>', '', '![图](pic.png)', '',
+    '```cpp', 'int a[2][2] = {{1, 2}}; // {{说明}}', '```', '', '```', '{{小样例}} <1', '```',
+  ].join('\n'))
+  assert.match(html, /^<p><span class="aho-slot">外层 <span class="aho-slot">内层<\/span> 与 <span class="katex">/)
+  assert.equal(html.match(/class="enclosing aho-slot"/g)?.length, 2, '公式中的填写说明')
+  assert.ok(html.includes('没有结束的 {{ 括号') && !html.includes('<script') && !html.includes('katex-error'))
+  assert.ok(html.includes('<span class="aho-hl-type">int</span>') && html.includes('}}; <span class="aho-hl-comment">'))
+  assert.ok(html.includes('<span class="aho-slot">小样例</span> &lt;1'))
+  assert.deepEqual(warnings, ['图片没有显示：pic.png'])
+  const plain = (await renderStatement('{{x}} $\\htmlClass{a}{x}$', ROOT)).html
+  assert.ok(plain.includes('{{x}}') && !plain.includes('class="enclosing a"'), '题面不受影响')
+  for (const kind of ['solution', 'statement']) assert.deepEqual((await renderTemplate(readFileSync(join(ROOT, `skills/algohone/templates/${kind}.md`), 'utf8'))).warnings, [], kind)
+})
+
+test('代码配色：默认蓝色，选择后保存，文件损坏时回到默认', async (t) => {
+  const { home } = sandbox(t)
+  const { WorkbenchService } = await import('../lib/api/service.js')
+  const service = new WorkbenchService({ rootDir: join(home, 'bank'), homeDir: join(home, 'data') })
+  const theme = async () => (await service.state()).codeTheme
+  assert.equal(await theme(), 'blue')
+  await service.act({ kind: 'code-theme', theme: 'purple' })
+  assert.equal(await theme(), 'purple')
+  await assert.rejects(service.act({ kind: 'code-theme', theme: 'toString' }), /没有这种代码配色/)
+  put(join(home, 'data/appearance.json'), 'null')
+  assert.equal(await theme(), 'blue')
 })
 
 test('题目文件：按用途列出，只读取题目目录中的文本，大文件只给开头', posix, async (t) => {
@@ -1224,6 +1258,86 @@ test('OpenCode 内置面板随接入安装、更新与卸载', (t) => {
   assert.ok(!shared.includes(home), '项目级面板会随仓库共享，不能含本机路径')
 })
 
+/** 假的 dsh 命令：像真实的那样改写 profile 的 package.json，并记录收到的参数。 */
+const FAKE_DSH = `#!/usr/bin/env node
+const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const [, , , profile, verb, ...rest] = process.argv.slice(1)
+appendFileSync(join(process.env.HOME, 'dsh.log'), process.argv.slice(2).join(' ') + '\\n')
+if (existsSync(join(process.env.HOME, 'offline'))) { console.error('request failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org'); process.exit(1) }
+const dir = join(process.env.HOME, '.dsh/profiles', profile)
+const file = join(dir, 'package.json')
+const manifest = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { dsh: {} }
+manifest.dependencies ??= {}
+for (const arg of rest.filter((item) => !item.startsWith('--'))) {
+  const at = arg.lastIndexOf('@')
+  const [name, version] = verb === 'add' ? [arg.slice(0, at), arg.slice(at + 1)] : [arg]
+  const target = join(dir, 'node_modules', name)
+  if (verb === 'remove') { delete manifest.dependencies[name]; rmSync(target, { recursive: true, force: true }); continue }
+  manifest.dependencies[name] = '^' + version
+  mkdirSync(target, { recursive: true })
+  writeFileSync(join(target, 'package.json'), JSON.stringify({ name, version }))
+}
+mkdirSync(dir, { recursive: true })
+writeFileSync(file, JSON.stringify(manifest))
+`
+
+test('DeepSeek Harness 用 dsh 命令安装、更新与移除插件', posix, (t) => {
+  const { home, env, run } = sandbox(t)
+  const name = '@muyangplus/algohone'
+  const web = join(home, '.dsh/profiles/web')
+  const log = () => readFileSync(join(home, 'dsh.log'), 'utf8').trim().split('\n')
+  const install = (dir, dependency, installed, spec = `^${installed}`) => {
+    const manifest = existsSync(join(dir, 'package.json')) ? json(join(dir, 'package.json')) : { dsh: {}, dependencies: {} }
+    manifest.dependencies[dependency] = spec
+    put(join(dir, 'package.json'), JSON.stringify(manifest))
+    put(join(dir, 'node_modules', dependency, 'package.json'), JSON.stringify({ name: dependency, version: installed }))
+  }
+
+  // 找不到命令时给出可以照抄的命令。只保留 node 所在的目录，避免用到这台电脑上真实的 dsh。
+  const bare = spawnSync(process.execPath, [CLI, 'install', '-a', 'dsh'], { cwd: home, encoding: 'utf8', env: { ...env, PATH: join(home, 'bin') } })
+  assert.equal(bare.status, 2)
+  assert.ok(bare.stderr.includes(`没有找到 dsh 命令`) && bare.stderr.includes(`dsh plugin --profile web add ${name}@${version}`), bare.stderr)
+
+  put(join(home, 'bin/dsh'), FAKE_DSH)
+  chmodSync(join(home, 'bin/dsh'), 0o755)
+  assert.match(run('list').out, /DeepSeek Harness\n {2}插件 {2}未安装/)
+  assert.equal(run('install', '-a', 'dsh', '--dry-run').code, 0)
+  assert.equal(run('install', '-a', 'all').code, 0)
+  assert.ok(!existsSync(join(home, 'dsh.log')), '--dry-run 与 all 都不调用 dsh')
+  for (const extra of [['--link'], ['--skill-only'], ['-p', '.']]) assert.equal(run('install', '-a', 'dsh', ...extra).code, 2)
+
+  const added = run('install', '-a', 'dsh')
+  assert.equal(added.code, 0, added.err)
+  assert.deepEqual(log(), [`plugin --profile web add ${name}@${version}`])
+  assert.ok(run('list').out.includes(`插件  已安装 v${version}`))
+
+  // 旧版本可以更新；失败时说明原因。
+  install(web, name, '0.0.1')
+  assert.match(run('list').out, /插件 {2}可更新 v0\.0\.1/)
+  put(join(home, 'offline'), '')
+  assert.match(run('install', '-a', 'dsh').err, /域名解析失败/)
+  rmSync(join(home, 'offline'))
+  // 改名前的插件不能与新的同时存在：装好新的以后移除。
+  install(web, '@muyangplus/oi-workbench', '0.5.0') // 旧名称
+  assert.equal(run('install', '-a', 'dsh').code, 0)
+  assert.deepEqual(log().slice(-2), [`plugin --profile web add ${name}@${version}`, 'plugin --profile web remove @muyangplus/oi-workbench']) // 旧名称
+  assert.deepEqual(Object.keys(json(join(web, 'package.json')).dependencies), [name])
+
+  assert.equal(run('uninstall', '-a', 'dsh').code, 0)
+  assert.match(run('list').out, /插件 {2}未安装/)
+  assert.match(run('uninstall', '-a', 'dsh').out, /没有需要卸载/)
+
+  // 装在其他 profile 时沿用它；从 GitHub 安装的更新时不换来源。
+  const custom = join(home, '.dsh/profiles/custom')
+  install(custom, name, '0.0.1', 'github:muyangplus/algohone')
+  run('install', '-a', 'dsh')
+  assert.equal(log().at(-1), 'plugin --profile custom add github:muyangplus/algohone')
+  // 链接到本机目录的不提示更新。
+  install(custom, name, '0.0.1', 'link:../algohone')
+  assert.match(run('list').out, /插件 {2}已安装 v0\.0\.1/)
+})
+
 test('--link 与 --dry-run', (t) => {
   const { home, run, shared, app } = sandbox(t)
   assert.equal(run('install', '-a', 'cursor', '--dry-run').code, 0)
@@ -1775,7 +1889,7 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   assert.equal((await hit('/', { headers: { cookie, host: `evil.example:${url.port}` } })).status, 403)
   const state = JSON.parse((await hit('/algohone/api/state', { headers: { cookie } })).text).value
   assert.equal(state.host, 'standalone')
-  assert.equal(state.environments.length, 12)
+  assert.equal(state.environments.length, 13)
   const problem = state.problems.find((entry) => entry.badges.hasProblemMd)
   const statement = (headers) => hit(`/algohone/api/statement?dir=${encodeURIComponent(problem.path)}`, { headers })
   assert.equal((await statement({})).status, 403)
@@ -1787,6 +1901,10 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   assert.match(css.headers['content-type'], /^text\/css/)
   const font = /url\(([^)]+)\)/.exec(css.text)[1]
   assert.equal((await hit(`/algohone/api/katex/${font}`, { headers: { cookie } })).headers['content-type'], 'font/woff2')
+  const preview = (body, headers = { cookie, origin: url.origin }) => hit('/algohone/api/preview', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })
+  assert.equal((await preview('{"text":"# x"}', { origin: url.origin })).status, 403)
+  assert.equal(JSON.parse((await preview('{"text":"# {{题名}}"}')).text).value.html, '<h1><span class="aho-slot">题名</span></h1>\n')
+  assert.deepEqual([(await preview('null')).status, (await preview('{')).status, (await preview('{"text":"x"}', { cookie, origin: url.origin, 'content-type': 'text/plain' })).status], [400, 400, 415])
   const pack = spawnSync(process.execPath, [CLI, 'build', problem.path, '--target', 'hydro', '--root', root], { cwd: root, env, encoding: 'utf8' })
   assert.equal(pack.status, 0, pack.stderr)
   const zip = readFileSync(`${problem.path}.zip`)
@@ -2438,7 +2556,8 @@ test('批量检查：汇总、续跑与中断', posix, async (t) => {
   assert.equal(json(report).interrupted, true)
   assert.deepEqual(readdirSync(temporary), [])
   const resumed = json(report).problems.filter((problem) => problem.results.stress?.status === '通过').map((problem) => problem.dir)
-  assert.deepEqual(resumed, ['set/apple'])
+  // 中断信号到达之前，第二题在很忙的机器上可能也已做完。
+  assert.ok(resumed[0] === 'set/apple' && resumed.length < 4, resumed.join(' '))
   const third = run('batch', library, ...args)
   assert.equal(third.code, 1, third.out)
   assert.deepEqual(json(report).problems.filter((problem) => problem.results.stress.reused).map((problem) => problem.dir), resumed)

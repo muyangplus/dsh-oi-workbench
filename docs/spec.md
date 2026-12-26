@@ -25,7 +25,7 @@
 | `stackLimit` | 栈空间，写法与 `memory` 相同 | HOJ 与内存限制相同，其他由 OJ 决定 |
 | `io` | `{"type": "file", "input": "a.in", "output": "a.out"}` 表示文件读写 | 标准输入输出 |
 | `compile.cpp` | C++ 解法的编译选项，例如 `-O2 -std=c++20 -static`，见[下文](#编译选项) | `-O2 -std=c++14 -static` |
-| `languages` | HOJ 上允许提交的语言，使用 HOJ 中的名称 | `["C++"]`，再加上与 `compile.cpp` 对应的 C++ 版本，以及标程使用的 C、Java 或 Python |
+| `languages` | HOJ 上允许提交的语言，使用 HOJ 中的名称。连接设置了[语言映射](panel.md#语言映射)时，`C++`、`Java` 等本地语言的名称换成映射中的语言 | `["C++"]`，再加上与 `compile.cpp` 对应的 C++ 版本，以及标程使用的 C、Java 或 Python |
 
 无法识别的时限、倍数、编译选项与内存写法会报错，不会改用默认值。Hydro 的文件读写只支持主名相同的 `.in` 与 `.out`。
 

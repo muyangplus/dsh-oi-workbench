@@ -56,11 +56,14 @@ spec.json 字段:
 import argparse
 import json
 import os
+import re
 import sys
 import zipfile
 
+import oj_languages
 import spec_support
 import statement_parts
+from solutions import main_std
 
 
 def load_spec(pdir):
@@ -96,8 +99,13 @@ def build_problem_yaml(spec):
 LANGUAGE_IDS = {"java": ("java",), "kotlin": ("kt", "kt.jvm"), "python": ("py", "py.py2", "py.py3", "py.pypy3")}
 
 
-def build_config_yaml(spec, data_files, subtask_cases):
-    """生成 testdata/config.yaml（ProblemConfigFile）。"""
+def yaml_key(name):
+    """常见的语言编号原样写，其余加引号。"""
+    return name if re.fullmatch(r"[A-Za-z][\w.]*", name) else json.dumps(name, ensure_ascii=False)
+
+
+def build_config_yaml(spec, data_files, subtask_cases, chosen=None, std=None):
+    """生成 testdata/config.yaml（ProblemConfigFile）。chosen 是连接的语言映射，见 oj_languages.py。"""
     lines = []
     judge = spec_support.resolve_judge(spec)
     io_mode, io_in, io_out = spec_support.resolve_io(spec)
@@ -109,7 +117,11 @@ def build_config_yaml(spec, data_files, subtask_cases):
     # Hydro 缺省给 Java 与 Kotlin 两倍时限，倍数是 1 时也要写明。
     lines.append("time_limit_rate:")
     for name, factor in spec_support.resolve_time_factors(spec).items():
-        lines += ["  %s: %g" % (language, factor) for language in LANGUAGE_IDS[name]]
+        mapped = chosen.ids.get(name, ()) if chosen else ()
+        lines += ["  %s: %g" % (yaml_key(language), factor) for language in dict.fromkeys((*LANGUAGE_IDS[name], *mapped))]
+    allowed = chosen.allowed(std) if chosen else []
+    if allowed:
+        lines += ["langs:"] + ["  - %s" % yaml_key(language) for language in allowed]
     lines.append(f"score: 100")
     if io_mode == "file":
         lines.append(f"filename: {os.path.splitext(io_in)[0]}")
@@ -219,6 +231,7 @@ def main():
     ap.add_argument("problem_dir")
     ap.add_argument("--out", default=None)
     ap.add_argument("--check", action="store_true")
+    oj_languages.add_argument(ap)
     args = ap.parse_args()
 
     pdir = os.path.normpath(args.problem_dir)
@@ -245,7 +258,7 @@ def main():
     problem_yaml = build_problem_yaml(spec)
     judge = spec_support.resolve_judge(spec)
     config_yaml = build_config_yaml(spec, [f for f, _ in pairs],
-                                     spec.get("subtasks"))
+                                     spec.get("subtasks"), args.languages, main_std(pdir))
 
     with spec_support.replacing(out_zip) as partial, \
             zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED, compresslevel=spec_support.ZIP_LEVEL) as z:

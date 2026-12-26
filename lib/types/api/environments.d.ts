@@ -1,4 +1,4 @@
-import type { AgentId, EnvironmentEntry, EnvironmentScope } from './contract.js';
+import type { AgentEntry, AgentId, EnvironmentScope } from './contract.js';
 /** 包根目录，从 `lib/api/environments.js` 推出。 */
 export declare const PACKAGE_ROOT: string;
 export declare const PACKAGE_NAME = "@muyangplus/algohone";
@@ -48,9 +48,9 @@ export declare class EnvironmentManager {
     private readonly appDir;
     constructor(options: EnvironmentManagerOptions);
     /** 两个范围内全部 agent 的接入状态；项目就是用户主目录时只返回用户级。 */
-    list(): EnvironmentEntry[];
+    list(): AgentEntry[];
     /** 单个环境的接入状态。 */
-    entry(agent: AgentId, scope: EnvironmentScope): EnvironmentEntry;
+    entry(agent: AgentId, scope: EnvironmentScope): AgentEntry;
     /**
      * 安装或更新若干环境。全部前置检查通过后才开始写入。
      * @returns 逐条可读的结果。
