@@ -29,6 +29,8 @@ export interface TagPlan {
     readonly tags: readonly string[];
     /** The topic that gets the tag as an alias. */
     readonly target?: Topic;
+    /** How many problems have one of the tags, also those that need no edit because the tag becomes a topic as it is. */
+    readonly used: number;
     readonly edits: readonly TagEdit[];
 }
 /** Write names over some tags of a problem. A name it has already, in any spelling, is not added again. */
