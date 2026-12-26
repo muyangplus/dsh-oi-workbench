@@ -220,7 +220,7 @@ function Workbench(): ReactElement {
   const run = useCallback<RunAction>(async (key, title, action, onOutcome) => {
     const problem = 'dir' in action && action.dir !== undefined ? { problem: action.dir } : {}
     // The preview shows a changed statement at once, and scrolling to a log would hide the checkboxes.
-    const quiet = ['statement-save', 'batch-stop', 'batch-view', 'batch-jobs'].includes(action.kind) || /^(?:scores|people)-/.test(action.kind)
+    const quiet = ['statement-save', 'batch-stop', 'batch-view', 'knowledge-view', 'batch-jobs'].includes(action.kind) || /^(?:scores|people)-/.test(action.kind)
     setBusy(key)
     setLog(quiet || action.kind.startsWith('batch-') ? null : { title, tone: 'running', ...problem })
     try {

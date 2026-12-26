@@ -46,7 +46,7 @@ function toneOf(level: string, levels: readonly DifficultyLevel[]): number | und
   return at < 0 ? undefined : levels.length === 1 ? 0 : Math.round((at / (levels.length - 1)) * 2)
 }
 
-function levelClass(level: string, levels: readonly DifficultyLevel[]): string {
+export function levelClass(level: string, levels: readonly DifficultyLevel[]): string {
   const tone = toneOf(level, levels)
   return tone === undefined ? 'aho-tag is-level' : `aho-tag is-level is-tone-${tone}`
 }
@@ -89,15 +89,40 @@ export interface TagChoice {
 
 export const NO_CHOICE: TagChoice = { levels: new Set(), groups: new Set(), topics: new Set() }
 
-function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
+export function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
   const next = new Set(set)
   if (!next.delete(key)) next.add(key)
   return next
 }
 
-function Choice(props: { readonly active: boolean; readonly look: { readonly className: string; readonly style?: CSSProperties }; readonly onToggle: () => void; readonly children: ReactNode }): ReactElement {
+export function Choice(props: { readonly active: boolean; readonly look: { readonly className: string; readonly style?: CSSProperties }; readonly onToggle: () => void; readonly children: ReactNode }): ReactElement {
   const { className, style } = props.look
   return <button type="button" className={`${className} is-choice${props.active ? ' is-active' : ''}`} style={style} aria-pressed={props.active} onClick={props.onToggle}>{props.children}</button>
+}
+
+/** Levels to choose from, with how many entries each has. Entries outside the levels get choices of their own when there are any. */
+export function LevelChoices(props: {
+  readonly levels: readonly DifficultyLevel[]
+  readonly counts: ReadonlyMap<string, number>
+  readonly chosen: ReadonlySet<string>
+  readonly onChange: (chosen: ReadonlySet<string>) => void
+}): ReactElement {
+  const { levels, counts, chosen } = props
+  const offered = (key: string): boolean => counts.has(key) || chosen.has(key)
+  const options = [
+    ...levels.map(({ name, min, max }) => ({ key: name, label: `${name} ${min === max ? min : `${min}–${max}`}` })),
+    ...(offered(UNLEVELED) ? [{ key: UNLEVELED, label: '未分级' }] : []),
+    ...(offered(UNRATED) ? [{ key: UNRATED, label: '未填' }] : []),
+  ]
+  return (
+    <div className="aho-tag-choices">
+      {options.map(({ key, label }) => (
+        <Choice key={key} active={chosen.has(key)} look={{ className: levelClass(key, levels) }} onToggle={() => props.onChange(toggled(chosen, key))}>
+          {label}<small>{counts.get(key) ?? 0}</small>
+        </Choice>
+      ))}
+    </div>
+  )
 }
 
 /** Difficulty levels and knowledge points to choose from. The topics of a group appear once the group is chosen. */
@@ -111,11 +136,6 @@ export function TagFilter(props: {
   const { index, levels, counts, choice, onChange } = props
   const found = new Map<string, number>()
   for (const { level } of index) found.set(level, (found.get(level) ?? 0) + 1)
-  const options = [
-    ...levels.map(({ name, min, max }) => ({ key: name, label: `${name} ${min === max ? min : `${min}–${max}`}` })),
-    ...(found.has(UNLEVELED) ? [{ key: UNLEVELED, label: '未分级' }] : []),
-    ...(found.has(UNRATED) ? [{ key: UNRATED, label: '未填' }] : []),
-  ]
   const toggleGroup = ({ key, topics }: GroupCount): void => {
     // Its topics are no longer shown, so they must not stay chosen.
     const own = new Set(topics.map((topic) => topic.name))
@@ -124,13 +144,7 @@ export function TagFilter(props: {
   return (
     <div className="aho-tag-filter" role="group" aria-label="按难度和知识点筛选">
       <h4>难度</h4>
-      <div className="aho-tag-choices">
-        {options.map(({ key, label }) => (
-          <Choice key={key} active={choice.levels.has(key)} look={{ className: levelClass(key, levels) }} onToggle={() => onChange({ ...choice, levels: toggled(choice.levels, key) })}>
-            {label}<small>{found.get(key) ?? 0}</small>
-          </Choice>
-        ))}
-      </div>
+      <LevelChoices levels={levels} counts={found} chosen={choice.levels} onChange={(chosen) => onChange({ ...choice, levels: chosen })} />
       <h4>知识点</h4>
       {counts.length === 0 ? <p className="aho-hint">题目都没有填写知识点</p> : (
         <div className="aho-tag-choices">
