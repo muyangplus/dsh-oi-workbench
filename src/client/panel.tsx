@@ -30,6 +30,7 @@ import { OverviewTab } from './overview.js'
 import { PresetsTab } from './presets.js'
 import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
+import { CanRemember } from './credential.js'
 import { SendProvider } from './send.js'
 import { toMessage } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
@@ -414,7 +415,7 @@ function Workbench(): ReactElement {
   return (
     <section className="aho" data-aho-view="">
       <style>{STYLES}</style>
-      <SendProvider state={state} onFinished={refresh}>
+      <CanRemember.Provider value={state?.canRemember === true}><SendProvider state={state} onFinished={refresh}>
         <div className="aho-shell">
           <header className="aho-head">
             <h1 className="aho-title">算砚 AlgoHone</h1>
@@ -472,7 +473,7 @@ function Workbench(): ReactElement {
             }}
           />
         )}
-      </SendProvider>
+      </SendProvider></CanRemember.Provider>
     </section>
   )
 }

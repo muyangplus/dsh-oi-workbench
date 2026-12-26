@@ -83,3 +83,22 @@ jobs:
           node-version: "20"
       - run: sudo apt-get update && sudo apt-get install -y g++
       - run: node --test scripts/test_system.mjs scripts/test_publish.mjs scripts/test_update.mjs scripts/test_rename.mjs scripts/test_analysis.mjs scripts/test_git.mjs scripts/test_batch.mjs
+
+  # 记住的 OJ 密码由各操作系统保管，只有在真实系统上才能测试。
+  passwords:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: runner.os != 'Linux'
+        run: python tools/test_password_vault.py
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y gnome-keyring libsecret-tools dbus
+          dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && python tools/test_password_vault.py'

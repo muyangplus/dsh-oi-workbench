@@ -220,7 +220,7 @@ Write a Hydro domain other than the default in the address, for example `https:/
 ### Login methods
 
 Every judge has two methods. Enter an account and password (账号密码), and the workbench logs in and keeps the login. Or choose 粘贴登录信息 (paste login) and paste what you copied from the browser, and the workbench finds the login in it.
-The password is used once to log in and is not saved, except for DOMjudge.
+By default the password is used once to log in and is not saved, except for DOMjudge. The panel can also remember it and log in again by itself, see [Remember password](#remember-password).
 
 | Judge | After logging in with a password | Pasted login |
 |---|---|---|
@@ -242,6 +242,32 @@ What you copy is as sensitive as a password, so do not share it.
 
 A connection that is not logged in from the panel uses an environment variable. Its name is the credential name in the Advanced settings (高级设置), such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, and is filled in by default.
 If the connection uses an account and password, the variable holds the password, otherwise a cookie or token. For SyncOJ it can only be an access token.
+
+### Remember password
+
+Select 记住密码 (remember password) when you log in with an account and password, and the panel logs in again by itself after the login expires or the panel is reopened. It is off by default and chosen for each connection.
+The operating system keeps the password:
+
+| System | Where it is kept |
+|---|---|
+| Windows | Encrypted with DPAPI in `passwords.json` in the data directory of the workbench. Windows manages the key |
+| macOS | The login keychain |
+| Linux | The desktop keyring. It needs `secret-tool` (package `libsecret-tools` on Debian and Ubuntu), and cannot be selected without it |
+
+- Only the current system user can read the password. Someone who copies the files or a backup, or another user of the computer, cannot.
+- Malicious programs running as you, or anyone who can use your unlocked computer, can still use it.
+- After the judge refuses the remembered password, it is not tried again until you log in.
+- To delete it, click 重新登录 (log in again), then 清除登录状态与密码 (clear login and password). It is also deleted when you change the address or user name, paste a login instead, or delete the connection.
+
+### Network route
+
+When you edit a connection, choose how to reach the judge under 高级设置 (advanced settings):
+
+- 自动 (automatic): uses the environment variables `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`, and otherwise the system proxy of Windows or macOS.
+- 走代理 (proxy): always uses the HTTP proxy you enter, or the system proxy if you leave it empty.
+- 直连 (direct): uses no proxy.
+
+The connection test, login, publishing, and reading scores all follow this choice.
 
 ## Claude Code built-in panel
 
@@ -299,7 +325,7 @@ If you do not see a card, the tools still return text and work as usual.
 
 - The standalone panel only listens on your own computer and cannot be reached from others.
 - In DeepSeek Harness 0.2.2 and earlier, the panel API requires no login and only accepts access through an IP address or localhost. We recommend 0.2.3 or later.
-- The workbench never saves passwords or logins in its own files. In DeepSeek Harness, its credential service stores logins. In the standalone panel they stay in memory, so after closing it you need to log in again or use environment variables.
+- The workbench never saves plain-text passwords or logins in its own files. In DeepSeek Harness, its credential service stores logins. In the standalone panel they stay in memory, so after closing it you need to log in again or use environment variables. If you choose to remember a password, the operating system keeps it, see [Remember password](#remember-password).
 - The panel can only write credential names that start with `HYDRO_`, `HOJ_`, `SYNCOJ_`, `DOMJUDGE_`, `QDUOJ_`, `UOJ_`, or `AHO_`.
 - Pushing problem versions does not read or save your git account or token, and login information is removed from the repository address shown.
 - Updating a published problem always requires comparing and then confirming, and the online content is backed up first.

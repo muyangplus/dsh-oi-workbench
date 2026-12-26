@@ -1,6 +1,6 @@
 {
   "name": "@muyangplus/algohone",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "算砚 AlgoHone：算法竞赛出题工作台。和 AI agent 一起出题、验题、组卷，打包并发布到 Hydro、HOJ、DOMjudge 等 OJ。",
   "license": "Apache-2.0",
   "type": "module",

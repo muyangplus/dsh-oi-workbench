@@ -70,6 +70,14 @@ export declare class WorkbenchService {
     private readonly credentials;
     /** DOMjudge passwords by {@link tokenName}, in memory only: its sessions end too soon to keep one instead. */
     private readonly passwords;
+    /** Passwords the user asked to remember, by {@link tokenName}. */
+    private readonly vault;
+    /** When a login was last seen working, by {@link tokenName}. */
+    private readonly checkedAt;
+    /** Why a remembered password no longer signs in, by {@link tokenName}; it is not tried again until the next sign-in. */
+    private readonly refused;
+    /** Automatic sign-ins under way, by {@link tokenName}. */
+    private readonly renewals;
     private job;
     /** Settles when the publication in {@link job} has ended. */
     private jobDone;
@@ -225,6 +233,9 @@ export declare class WorkbenchService {
     private ojLogin;
     /** Sign in with a password and keep what the OJ hands out for it, so that the password itself is not stored. */
     private ojSignIn;
+    /** Sign in with a password. `login` is what to keep: the password for DOMjudge, a cookie or token for the others. */
+    private exchange;
+    private keepLogin;
     /** Store or forget the credential of one OJ profile. */
     private changeCredential;
     /**
@@ -383,6 +394,12 @@ export declare class WorkbenchService {
     private requireOjProfile;
     /** Resolve the credential of one OJ profile. What was entered in the panel goes before the environment. */
     private requireSecret;
+    /** Whether a login still works. When the OJ cannot be reached the login is not to blame, and the operation itself will report that. */
+    private stillSignedIn;
+    /** Sign in again with the remembered password. One that is refused is not sent again, since OJs lock accounts after repeated failures. */
+    private renewLogin;
+    /** Environment that makes the scripts take the route chosen for one OJ. */
+    private routeEnv;
     /** Drop what signing in from the panel left behind. */
     private forgetLogin;
     /** Whether each OJ profile has a credential. */

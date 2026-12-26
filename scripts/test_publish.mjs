@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -1383,7 +1383,110 @@ test('连接测试与登录走同一条线路，失败时说明是代理还是�
   }
   through('')
   for (const kind of ['oj-test', 'oj-login']) assert.match((await run(kind)).message, /本次直连，没有使用代理/, kind)
-  assert.match((await run('oj-test')).message, /HTTPS_PROXY/)
+  assert.match((await run('oj-test')).message, /网络线路改为走代理/)
+})
+
+/** 用文件代替桌面密钥环的 secret-tool。 */
+function keyring(t, home) {
+  const [bin, store, path] = [join(home, 'bin'), join(home, 'keyring'), process.env.PATH]
+  mkdirSync(bin)
+  mkdirSync(store)
+  writeFileSync(join(bin, 'secret-tool'), `#!/bin/sh
+for last; do :; done
+case $1 in
+  store) cat > "${store}/$last" ;;
+  lookup) cat "${store}/$last" 2>/dev/null ;;
+  clear) rm -f "${store}/$last" ;;
+esac
+`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
+  return () => readdirSync(store)
+}
+
+test('记住密码：由系统保管，重开面板或登录失效后自动重新登录，被拒绝后不再重试', { skip: process.platform !== 'linux' }, async (t) => {
+  const { home, service, connect } = workbench(t)
+  const kept = keyring(t, home)
+  const oj = await hoj(t)
+  const logins = () => oj.requests.filter((line) => line === 'POST /api/admin/login').length
+  const open = () => new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials: new ProcessCredentials() })
+  await connect({ kind: 'hoj', base: oj.base })
+  assert.equal((await service.state()).canRemember, true)
+
+  await service.act({ kind: 'oj-sign-in', id: 'oj', password: SECRET })
+  assert.deepEqual(kept(), [], '没有勾选时不应保存')
+  const signedIn = await service.act({ kind: 'oj-sign-in', id: 'oj', password: SECRET, remember: true })
+  assert.equal(signedIn.ok, true, signedIn.message)
+  assert.ok(!JSON.stringify(signedIn).includes(SECRET))
+  assert.deepEqual(signedIn.state.credentials.oj, { configured: true, signedIn: true, remembered: true })
+  assert.equal(kept().length, 1)
+  for (const name of readdirSync(join(home, 'data'), { withFileTypes: true })) {
+    if (name.isFile()) assert.ok(!readFileSync(join(home, 'data', name.name), 'utf8').includes(SECRET))
+  }
+
+  // 重开面板：两个同时进行的操作只登录一次，之后不再登录。
+  const next = open()
+  const before = logins()
+  const login = () => next.act({ kind: 'oj-login', id: 'oj' })
+  assert.deepEqual((await Promise.all([login(), login()])).map(({ ok }) => ok), [true, true])
+  assert.equal((await login()).ok, true)
+  assert.equal(logins(), before + 1)
+
+  // 登录状态失效。
+  const stale = new ProcessCredentials()
+  const third = new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials: stale })
+  await stale.set(kept()[0], HOJ_TOKEN.replace(/.$/, 'X'))
+  assert.equal((await third.act({ kind: 'oj-login', id: 'oj' })).ok, true)
+  assert.equal(logins(), before + 2)
+
+  // 密码在 OJ 上改过：只试一次。
+  writeFileSync(join(home, 'keyring', kept()[0]), Buffer.from('changed').toString('base64'))
+  const fourth = open()
+  for (let round = 0; round < 3; round += 1) await assert.rejects(fourth.act({ kind: 'oj-login', id: 'oj' }), /自动重新登录失败.*用户名或密码错误.*请在 OJ 页重新登录/)
+  assert.equal(logins(), before + 3)
+
+  await fourth.act({ kind: 'oj-credential-clear', id: 'oj' })
+  assert.deepEqual(kept(), [])
+  assert.deepEqual((await fourth.state()).credentials.oj, { configured: false })
+})
+
+test('记住密码：DOMjudge 重开后取出密码，换账号或删除连接时清除', { skip: process.platform !== 'linux' }, async (t) => {
+  const { home, service, connect } = workbench(t)
+  const kept = keyring(t, home)
+  const oj = await domjudge(t, home)
+  await connect({ kind: 'domjudge', base: oj.base })
+  await service.act({ kind: 'oj-sign-in', id: 'oj', password: SECRET, remember: true })
+  const next = new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials: new ProcessCredentials() })
+  assert.equal((await next.act({ kind: 'oj-login', id: 'oj' })).ok, true)
+  await connect({ kind: 'domjudge', base: oj.base, user: 'other' })
+  assert.deepEqual(kept(), [])
+})
+
+test('网络线路：直连忽略代理，走代理忽略 NO_PROXY，没有代理时说明', async (t) => {
+  const { service, connect } = workbench(t)
+  const names = ['http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY']
+  const before = names.map((name) => process.env[name])
+  t.after(() => names.forEach((name, index) => { before[index] === undefined ? delete process.env[name] : process.env[name] = before[index] }))
+  const environment = (values) => { for (const name of names) delete process.env[name]; Object.assign(process.env, values) }
+  const site = await serve(t, (req, res) => reply(res, 200, {}))
+  const proxy = await serve(t, (req, res) => reply(res, 200, {}))
+  const run = async (route) => {
+    await connect({ kind: 'hoj', base: site.base, ...route })
+    return service.act({ kind: 'oj-test', id: 'oj' })
+  }
+
+  environment({ http_proxy: 'http://127.0.0.1:1' })
+  assert.match((await run({ route: 'direct' })).message, /可达.*直连/)
+  assert.equal(site.requests.length, 1)
+  assert.match((await run({ route: 'proxy', proxy: proxy.base })).message, /可达.*经过代理/)
+  assert.deepEqual((await service.state()).oj.profiles[0].proxy, proxy.base)
+  environment({ http_proxy: proxy.base, no_proxy: '*' })
+  assert.match((await run({ route: 'proxy' })).message, /可达.*经过代理/)
+  assert.equal(proxy.requests.length, 2)
+  environment({})
+  await assert.rejects(run({ route: 'proxy' }), /没有找到系统代理/)
+  await assert.rejects(run({ route: 'proxy', proxy: 'socks5://127.0.0.1:1080' }), /只支持 HTTP 代理/)
+  assert.match((await run({})).message, /直连/)
 })
 
 test('连接中断、等待超时与下载不完整都给出说明，写入时提醒先核对', async (t) => {
