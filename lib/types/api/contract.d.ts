@@ -158,6 +158,8 @@ export type OjKind = 'hydro' | 'hoj' | 'syncoj' | 'domjudge' | 'qduoj' | 'uoj';
 export declare const OJ_LABELS: Readonly<Record<OjKind, string>>;
 /** OJs that share the scripts in `oj-bridge/`; the workbench does not read their scores. */
 export type BasicOjKind = 'domjudge' | 'qduoj' | 'uoj';
+/** Whether new problems are published with an id chosen here. UOJ assigns its own; on SyncOJ an id belongs to a contest. */
+export declare function choosesIds(kind: OjKind): boolean;
 /** Whether an OJ is one of {@link BasicOjKind}. */
 export declare function isBasicOj(kind: OjKind): kind is BasicOjKind;
 /**
@@ -180,6 +182,8 @@ export interface OjProfile {
     readonly route?: 'direct' | 'proxy';
     /** HTTP proxy for the route `proxy`, such as `http://127.0.0.1:7890`. */
     readonly proxy?: string;
+    /** How new problems are numbered: the first id, such as `P1001`, or text with variables, such as `{{英文名}}`; see `numbering.ts`. Left out, they continue the ids the OJ already has. Not used for UOJ, which assigns ids, and SyncOJ, whose ids belong to a contest. */
+    readonly idRule?: string;
 }
 /** A team on an OJ, with problems and contests of its own that only its members see. */
 export interface TeamRef {
@@ -538,6 +542,25 @@ export interface OjChange {
     readonly local: string;
     /** Lines of a diff, already shortened. */
     readonly detail: readonly string[];
+}
+/** Ids for problems that are new on an OJ, answer of `oj-next-ids`. */
+export interface NextIds {
+    /** One per requested problem, in the same order. `exists`: the id is on the OJ already and was not replaced, because it may be that very problem. `problem`: why the id cannot be used. */
+    readonly items: readonly {
+        readonly id: string;
+        readonly origin: 'spec' | 'rule';
+        readonly exists: boolean;
+        readonly problem?: string;
+    }[];
+    /** A free id to use instead for the first problem. */
+    readonly next: string;
+    /** What the ids follow: the rule of the connection, the first id of the series found on the OJ, or the built-in default. */
+    readonly from: string;
+    readonly source: 'rule' | 'detected' | 'default';
+    /** Whether the ids of the OJ were read. Without them, only problems published from here are avoided. */
+    readonly checked: boolean;
+    /** Why they were not read, when reading was tried. */
+    readonly failure?: string;
 }
 /** A published Hydro or HOJ problem compared with the local one. */
 export interface OjComparison {
@@ -1557,6 +1580,13 @@ export type WorkbenchAction =
     /** Only show the plan; anything but `false` counts as true. */
     readonly dryRun?: boolean;
 }
+/** Ids for problems that are new on an OJ. Reads the ids the OJ already has when the connection is signed in; changes nothing. */
+ | {
+    readonly kind: 'oj-next-ids';
+    readonly profileId: string;
+    readonly team?: TeamRef;
+    readonly dirs: readonly string[];
+}
 /** Fetch a published problem (not on SyncOJ) and compare it with the local one; changes nothing. */
  | {
     readonly kind: 'oj-compare';
@@ -1798,6 +1828,8 @@ export interface ActionOutcome {
     readonly similar?: SimilarReport;
     /** Answer of `review`. */
     readonly review?: ReviewState;
+    /** Answer of `oj-next-ids`. */
+    readonly nextIds?: NextIds;
     /** Answer of `oj-compare`. */
     readonly comparison?: OjComparison;
     /** Answer of the `scores-` and `people-` actions. */

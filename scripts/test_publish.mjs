@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { ProcessCredentials } from '../lib/api/credentials.js'
 import { readLogin } from '../lib/api/login-text.js'
+import { assignIds, detectRule } from '../lib/api/numbering.js'
 import { verifiedState } from '../lib/api/flow.js'
 import { WorkbenchService } from '../lib/api/service.js'
 
@@ -142,6 +143,12 @@ function hydro(t, home, { importFails = false } = {}) {
     }
     const tid = /^\/contest\/c(\d+)$/.exec(path)?.[1]
     if (tid !== undefined) return reply(res, 200, { tdoc: state.contests[tid - 1] })
+    const listPage = /^\/p\?page=(\d+)$/.exec(path)?.[1]
+    if (listPage !== undefined) {
+      // 每页两道，没有自定义编号的题目不带 pid。
+      const rows = [...state.problems].map(([pid, { docId, title }]) => ({ docId, title, ...(/^\d/.test(pid) ? {} : { pid }) }))
+      return reply(res, 200, { page: Number(listPage), ppcount: Math.ceil(rows.length / 2), pcount: rows.length, pdocs: rows.slice(listPage * 2 - 2, listPage * 2) })
+    }
     const [, id, page] = /^\/p\/(\w+)(?:\/(\w+))?/.exec(path) ?? []
     const pid = state.problems.has(id) ? id : [...state.problems.keys()].find((key) => String(state.problems.get(key).docId) === id)
     const problem = state.problems.get(pid)
@@ -226,7 +233,7 @@ async function hoj(t) {
       return res.end(zip({ ...entry.files, info: JSON.stringify({ version: entry.problem.caseVersion }) }))
     }
     if (path === '/api/admin/problem/get-problem-list') {
-      const found = [...state.listed, ...state.problems.map((candidate) => candidate.problem)].filter((entry) => entry.problemId.includes(query.get('keyword')))
+      const found = [...state.listed, ...state.problems.map((candidate) => candidate.problem)].filter((entry) => entry.problemId.includes(query.get('keyword') ?? ''))
       const from = (query.get('currentPage') - 1) * query.get('limit')
       return ok(res, { records: found.slice(from, from + Number(query.get('limit'))), total: found.length })
     }
@@ -414,7 +421,7 @@ function qduoj(t) {
     if (path === 'GET /api/languages') return good({ languages: [{ name: 'C' }, { name: 'C++' }] })
     if (!signedIn) return bad('Please login first', 'permission-denied')
     if (path === 'GET /api/admin/problem') {
-      const found = state.problems.filter((entry) => entry._id.includes(url.searchParams.get('keyword')))
+      const found = state.problems.filter((entry) => entry._id.includes(url.searchParams.get('keyword') ?? ''))
       return good({ results: found, total: found.length })
     }
     if (path === 'POST /api/admin/test_case') {
@@ -814,6 +821,103 @@ test('批量发布：先核对，只新建与覆盖确认过的，编号重复�
   assert.equal((await batch({ kind: 'batch-publish', items: [{ dir: 'apple', pid, expect: again.expect }] })).items[0].status, 'ok')
   assert.equal(oj.problems.get('P1001').title, '果园分装')
   assert.ok(!JSON.stringify(service.batch.job).includes(SECRET))
+})
+
+test('编号规则中的变量', () => {
+  const ids = (kind, rule, problems, used = []) => assignIds(kind, rule, problems, used).items
+  const [apple, metro, chinese] = [{ path: 'w1/apple', difficulty: 2 }, { path: 'w1/last-metro' }, { path: '练习/2048', difficulty: 3 }]
+  assert.deepEqual(ids('qduoj', '{{ 英文名 }}', [apple, metro]).map(({ id }) => id), ['apple', 'last-metro'])
+  // Hydro 不接受连字符与下划线，HOJ 保存为大写。
+  assert.equal(ids('hydro', '{{英文名}}', [metro])[0].id, 'lastmetro')
+  assert.equal(ids('hoj', '{{目录}}_{{英文名}}', [apple])[0].id, 'W1_APPLE')
+  // 编号按各题填好变量后的样子分别计数。
+  assert.deepEqual(ids('hoj', 'D{{难度}}X{{编号:01}}', [apple, chinese, apple], ['d2x01']).map(({ id }) => id), ['D2X02', 'D3X01', 'D2X03'])
+  assert.equal(ids('hoj', 'X{{编号}}', [apple])[0].id, 'X1001')
+  // 没有编号变量时不自动改名：线上已有的可能就是这道题。
+  assert.deepEqual(assignIds('qduoj', '{{英文名}}', [apple], ['Apple', 'apple2']), { items: [{ id: 'apple', exists: true }], next: 'apple3' })
+  assert.match(ids('qduoj', '{{英文名}}', [apple, { path: 'w2/apple' }])[1].problem, /与前面的题目相同/)
+  assert.match(ids('hoj', '{{难度}}{{编号}}', [metro])[0].problem, /难度不能用在编号中/)
+  assert.match(ids('hoj', '{{目录}}{{编号}}', [chinese])[0].problem, /目录不能用在编号中/)
+  assert.match(ids('hydro', '{{英文名}}', [chinese])[0].problem, /不符合 Hydro 的要求/)
+  assert.match(ids('hoj', '{{英文名}}', [{ path: 'a'.repeat(33) }])[0].problem, /超过 32 个字符/)
+  assert.equal(detectRule(['T1', 'T2', 'P1003', 'P1002', 'P20001']), 'P1002')
+})
+
+test('编排题目编号：默认接着 OJ 上的编号，填了规则时按规则', async (t) => {
+  const { home, service, connect } = workbench(t)
+  const oj = await hydro(t, home)
+  const profile = { kind: 'hydro', base: oj.base }
+  await connect(profile)
+  const spec = join(home, 'ws', 'apple', 'spec.json')
+  const own = JSON.parse(readFileSync(spec, 'utf8'))
+  for (const name of ['pear', 'plum']) {
+    cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+    writeFileSync(join(home, 'ws', name, 'spec.json'), JSON.stringify({ ...own, pid: undefined }))
+  }
+  const plan = async () => (await service.act({ kind: 'oj-next-ids', profileId: 'oj', dirs: ['apple', 'pear', 'plum'] })).nextIds
+  const ids = ({ items }) => items.map((item) => item.id)
+  // 没有登录：不联系 OJ，避开其他题目写明的编号。
+  const offline = await plan()
+  assert.deepEqual([ids(offline), offline.next, offline.source, offline.checked], [['P1001', 'P1002', 'P1003'], 'P1004', 'default', false])
+  assert.equal(oj.requests.length, 0)
+
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+  for (const [index, pid] of ['T1', 'P1001', 'P1003', 'P1002', '42'].entries()) oj.problems.set(pid, { docId: 38 + index, title: pid })
+  const found = await plan()
+  assert.deepEqual([ids(found), found.from, found.source, found.checked], [['P1001', 'P1004', 'P1005'], 'P1001', 'detected', true])
+  assert.deepEqual(found.items.map((item) => item.exists), [true, false, false])
+
+  await connect({ ...profile, idRule: 'x0998' })
+  const ruled = await plan()
+  assert.deepEqual([ids(ruled), ruled.next, ruled.source], [['x0998', 'x0999', 'x1000'], 'x1001', 'rule'])
+  await service.act({ kind: 'batch-publish-plan', profileId: 'oj', dirs: ['apple', 'pear'] })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  await service.act({ kind: 'batch-publish', profileId: 'oj', items: service.batch.job.items.map(({ name, plan: { pid } }) => ({ dir: name, pid })) })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  assert.deepEqual([...oj.problems.keys()].slice(-2), ['x0998', 'x0999'], JSON.stringify(service.batch.job))
+  assert.equal(ids(await plan())[0], 'x1000')
+
+  await connect({ ...profile, idRule: '{{英文名}}' })
+  oj.problems.set('pear', { docId: 60, title: 'pear' })
+  // 刚读取过的编号会再用一分钟，重新保存连接时读取新的。
+  assert.deepEqual((await plan()).items.map(({ id, exists }) => [id, exists]), [['apple', false], ['pear', true], ['plum', false]])
+  for (const [idRule, reason] of [['1001', /以字母开头/], ['abc', /以数字结尾/], ['{{题名}}', /不能使用 \{\{题名\}\}/], ['P{{编号}}{{编号}}', /只能使用一次/], ['题{{编号}}', /只能用字母/], ['P{{编号:a}}', /冒号后面/]]) {
+    await assert.rejects(connect({ ...profile, idRule }), reason)
+  }
+})
+
+for (const [kind, start] of [['hoj', hoj], ['domjudge', domjudge], ['qduoj', qduoj]]) {
+  test(`编排题目编号：读取 ${kind} 上已有的编号`, async (t) => {
+    const { home, service, connect, publish } = workbench(t)
+    const oj = await start(t, home)
+    await connect({ kind, base: oj.base, idRule: 'P1001' })
+    await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+    for (const pid of ['P1001', 'P1002', 'P1004']) await publish({ pid })
+    // 只看线上的，不靠本机的发布记录。
+    rmSync(join(home, 'ws', 'apple', '.aho'), { recursive: true })
+    const { nextIds } = await service.act({ kind: 'oj-next-ids', profileId: 'oj', dirs: ['apple'] })
+    assert.deepEqual([nextIds.items[0].id, nextIds.next, nextIds.checked], ['P1003', 'P1005', true], JSON.stringify(nextIds))
+  })
+}
+
+test('编排题目编号：HOJ 的团队只看团队中的编号，不含团队简称', async (t) => {
+  const { home, service, connect, publish } = workbench(t)
+  const oj = await hoj(t)
+  const team = { id: 7, name: '高一信息班' }
+  await connect({ kind: 'hoj', base: oj.base, idRule: 'X1001' })
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+  cpSync(DEMO, join(home, 'ws', 'pear'), { recursive: true })
+  const next = async (at) => (await service.act({ kind: 'oj-next-ids', profileId: 'oj', dirs: ['apple'], ...at })).nextIds.items[0].id
+  await publish({ pid: 'X1001', team })
+  assert.deepEqual([await next({ team }), await next({})], ['X1002', 'X1001'])
+  await service.act({ kind: 'batch-publish-plan', profileId: 'oj', team, dirs: ['pear'] })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  const [{ plan }] = service.batch.job.items
+  assert.equal(plan?.pid, 'X1002', JSON.stringify(service.batch.job))
+  await service.act({ kind: 'batch-publish', profileId: 'oj', team, items: [{ dir: 'pear', pid: plan.pid }] })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  assert.deepEqual(oj.problems.map((entry) => entry.problem.problemId), ['CLASS1X1001', 'CLASS1X1002'])
+  assert.deepEqual([await next({ team }), await next({})], ['X1003', 'X1001'])
 })
 
 test('批量发布：连续三道失败后不再继续', async (t) => {
