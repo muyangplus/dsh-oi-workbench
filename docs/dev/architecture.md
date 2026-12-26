@@ -40,13 +40,23 @@ flowchart LR
 | `src/api/service.ts`、`routes.ts` | 系统主体与 HTTP 路由 |
 | `src/api/command.ts` | 运行内置脚本：查找 Python、取回输出与超时处理 |
 | `src/api/statement.ts` | 题面渲染，题面按不可信内容处理 |
+| `src/api/files.ts` | 列出并读取题目目录中的文件，供面板查看，只读 |
 | `src/api/desktop.ts` | 打开浏览器与目录，处理 WSL |
 | `src/api/git.ts` | 用 git 保存、退回与推送题目的版本，检查远程仓库是否公开 |
 | `src/api/environments.ts` | 把技能与 MCP 接入各 agent |
 | `src/api/update.ts` | 检查与安装新版本，更新设置 |
-| `src/api/update-source.ts` | 更新来源：npm 源与 GitHub 镜像，下载安装包并校验 npm 签名 |
+| `src/api/update-source.ts` | 更新来源：npm、GitHub 与它们的镜像，下载安装包并校验 npm 签名 |
+| `src/api/lines.ts` | 镜像清单的读取与选用，测速，经代理访问网络 |
 | `src/api/credentials.ts`、`progress.ts` | 凭据读取与出题进度 |
 | `src/api/flow.ts`、`src/client/flow.ts` | 验题结果是否过期、发布到过哪里，以及面板的「下一步」 |
+| `src/api/create.ts`、`filter.ts`、`batch.ts` | 新建题目、题目列表的搜索与筛选、批量操作 |
+| `src/api/inbox.ts` | 面板发送给 agent 的指令，用数据目录中的文件在各进程之间传递 |
+| `src/api/presets.ts`、`pick.ts` | 模板预设与知识点，按条件选题 |
+| `src/api/scores.ts`、`multi.ts` | 每个人的成绩与用户名对照，多场分析的统计 |
+| `src/api/judging.ts`、`retest.ts` | 判断超时与重测的设置，与 `generator/` 中的脚本读同一份文件 |
+| `src/api/guide.ts`、`speed.ts`、`machines.ts` | 引导的状态、测速结果的建议、参考环境 |
+| `src/api/login-text.ts` | 从粘贴的内容中识别 OJ 登录状态 |
+| `src/api/legacy.ts` | 识别改名前留下的目录、配置与环境变量 |
 | `panels/claude/` | Claude Code 内置面板，不需要构建，安装时写入版本号与程序位置 |
 | `src/client/` | 面板界面，侧边栏与独立网页共用。`panel.tsx` 是外壳与状态，各标签页各有一个文件，共用的函数在 `shared.ts` |
 | `src/opencode/` | OpenCode 终端界面的面板插件，通过 `algohone` 命令取得数据，不引用其他模块 |

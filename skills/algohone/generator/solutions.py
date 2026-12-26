@@ -39,6 +39,7 @@ spec.json 的 solutions 补充或覆盖上面的结果，每项只有 source 必
 import glob
 import os
 
+import benchmark
 from languages import NAMES, SUFFIXES
 
 ROLES = {"std": "标程", "brute": "暴力", "wrong": "错解"}
@@ -76,18 +77,31 @@ class Solution:
         limits = [99 if top is None else top] + ([self.score[1]] if self.score else [])
         return min(limits)
 
+    def on_timeout(self, choice=None):
+        """超时后怎么办：choice 是用户为这份解法做的选择，没有时按偏好设置。预期就会超时的解法总是 strict。
+
+        strict  按平常的时限判断，超时就不符合预期
+        wide    放宽时限，按真实的对错判断；仍然超时就不符合预期
+        accept  按平常的时限判断，错解与暴力超时只提醒；标程仍不符合预期
+        """
+        if "TLE" in self.expect:
+            return "strict"
+        mode = choice if choice in benchmark.ON_TIMEOUT else benchmark.on_timeout()
+        return "strict" if mode == "accept" and self.role == "std" else mode
+
     def path(self, pdir):
         return os.path.join(pdir, *self.source.split("/"))
 
-    def problems(self, verdicts, score):
-        """对照实际结果，返回不符合预期的地方，{哪一项: 说明}；全部符合时为空。"""
-        found = {}
-        unexpected = [v for v in VERDICTS if v != "AC" and v not in self.expect and v in verdicts]
+    def problems(self, verdicts, score, accept=False):
+        """对照实际结果，返回不符合预期的地方，{哪一项: 说明}；全部符合时为空。accept 表示超时也算符合预期。"""
+        found, expect = {}, self.expect + (("TLE",) if accept else ())
+        unexpected = [v for v in VERDICTS if v != "AC" and v not in expect and v in verdicts]
         if unexpected:
             found["verdict"] = "出现了预期之外的 %s" % "、".join(unexpected)
-        if "AC" not in self.expect and not any(v in self.expect for v in verdicts):
+        if "AC" not in self.expect and not any(v in expect for v in verdicts):
             found["missing"] = "没有在任何测试点上得到 %s" % " 或 ".join(self.expect)
-        if self.score is not None and not self.score[0] <= score <= self.score[1]:
+        lost = accept and "TLE" in verdicts and score < self.score[0] if self.score else False     # 少的分可能是超时丢的
+        if self.score is not None and not lost and not self.score[0] <= score <= self.score[1]:
             low, high = self.score
             found["low" if score < low else "high"] = "得分 %d，预期 %s" % (score, low if low == high else "%d 到 %d" % (low, high))
         name, top = KINDS.get(self.kind, (None, None))
@@ -97,11 +111,12 @@ class Solution:
 
 
 def score_text(report):
-    """验题报告中一份解法的得分。有测试点没有运行或待复测时，得分是一个范围。"""
+    """验题报告中一份解法的得分。有测试点待复测时只知道至少多少分，有测试点没有运行时只知道不超过多少分。"""
     low, high = report["score"], report.get("scoreMax")
     if high is None or high == low:
         return "%d 分" % low
-    return "%d 到 %d 分" % (low, high) if report.get("pending") else "不超过 %d 分" % high
+    pending = report.get("pending")
+    return "至少 %d 分，%d 个测试点未确定" % (low, len(pending)) if pending else "不超过 %d 分" % high
 
 
 def guess_role(source):

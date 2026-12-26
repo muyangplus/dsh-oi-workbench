@@ -11,7 +11,14 @@ In the Contests (比赛) tab you can tick problems by hand or pick them by crite
 When creating or editing a contest, fill in one or more groups under Pick by criteria (按条件选题), each with a number of problems, a difficulty range, and topics. Click Pick (选题) to choose at random.
 If you do not like the result, click the button for another batch (换一批), or remove some problems and tick others by hand. Then save.
 
-- Difficulty and topics come from `difficulty` and `tags` in `spec.json`. You can also choose a difficulty level, and topics can be aliases, see [Topics and difficulty](presets.md#topics-and-difficulty).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/contest-pick-dark.png">
+  <img src="../images/contest-pick-light.png" alt="Criteria by number, difficulty, and topic, with the chosen problems below">
+</picture>
+
+Picking problems by criteria (0.7.0).
+
+- Difficulty and topics come from `difficulty` and `tags` in `spec.json`. You can also choose a difficulty level, and search for topics by name, alias, or group, see [Topics and difficulty](presets.md#topics-and-difficulty).
 - If a group lists several topics, matching one of them is enough.
 - Only problems with a statement, model solution, and data are picked. A problem is never picked twice for the same contest.
 - By default, problems in other contest plans are not picked. Tick Allow problems used in other contests (允许选其他比赛用过的题) to include them, though unused problems still come first.
@@ -137,6 +144,13 @@ python <skill-dir>/generator/analyze_contest.py results.json --problems apple pe
 ## Multi-contest analysis
 
 Put several of your own contests side by side, find the topics with low scores, and build the next contest around them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/contest-trends-dark.png">
+  <img src="../images/contest-trends-light.png" alt="Score rate of each topic in each contest, and weak topics">
+</picture>
+
+Multi-contest analysis (0.7.0) with mock scores.
 
 ### Save individual scores
 

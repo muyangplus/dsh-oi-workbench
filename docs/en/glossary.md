@@ -29,6 +29,10 @@ This page explains names used throughout the documentation and the panel. The Ch
 | Stress testing (对拍) | Comparing the output of two solutions on many small random inputs to find a counterexample |
 | Kill matrix (击杀矩阵) | Which tests each wrong solution fails on. A wrong solution that does not get full marks is said to be caught or killed |
 | Verification (验题) | Running all solutions and comparing them with the expected results, see [Verify solutions](checking.md#verify-solutions) |
+| Batch checking (批量检查) | Validating, verifying, stress testing, and checking a whole problem set in turn, see [Batch checking](checking.md#batch-checking) |
+| To be retested (待复测) | A result that could not be decided while the computer was busy and needs another run when it is idle, see [When the computer is busy](checking.md#when-the-computer-is-busy) |
+| Standard environment (标准环境) | The official judge machine you set. Once set, timeouts are decided by converted times, see [How timeouts are decided](checking.md#how-timeouts-are-decided) |
+| Reference machine (参考环境) | A machine used only to compare the speed of your computer. It does not decide timeouts, see [Reference machine](checking.md#reference-machine) |
 
 ## Scoring
 
@@ -50,3 +54,4 @@ This page explains names used throughout the documentation and the panel. The Ch
 | Contest plan (比赛计划) | A contest saved in the panel, with the order of problems and the text on the paper, see [Contests](contests.md) |
 | Session (场次) | What SyncOJ calls a contest |
 | Template preset (模板预设) | A set of defaults for new problems and contests, see [Template presets](presets.md) |
+| Contest series (赛事系列) | NOI series, ICPC / CCPC, IOI, or custom. It decides the defaults of the template presets, see [Contest series](presets.md#contest-series) |

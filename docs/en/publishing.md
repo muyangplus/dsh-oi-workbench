@@ -121,11 +121,11 @@ First prepare the SyncOJ admin site:
 1. Create a session (场次). Every problem in SyncOJ belongs to one;
 2. Under Judging (评测), in the Problems (题目) card, open Access tokens (访问令牌) and click Issue (签发). Enter a name, session, and expiry. The token is shown only once.
 
-Access tokens are available from the version after SyncOJ 0.6.0. If the server is too old, publishing stops and asks you to upgrade. You can then import the package manually.
+Access tokens require SyncOJ 0.7.0 or later. If the server is too old, publishing stops and asks you to upgrade. You can then import the package manually.
 
 Then, in the panel:
 
-1. Add a SyncOJ connection in the OJ tab, using the admin port (8000 by default) in the address, and enter the access token;
+1. Add a SyncOJ connection in the OJ tab, using the admin port (8000 by default) in the address, and enter the access token, or log in with an administrator account and let the workbench issue one;
 2. Publish one problem in the Problems (题目) tab or a whole contest in the Contests (比赛) tab. Click Load sessions (读取场次) and select the target session;
 3. Click Dry run (预演), check the problem names, number of tests, and total score, and confirm.
 
@@ -147,17 +147,17 @@ python <skill-dir>/syncoj-bridge/publish_problem.py --base http://192.168.1.10:8
 
 ## Publish to DOMjudge, QDUOJ, or UOJ
 
-You need an account that can manage problems. Only passwords are supported as credentials:
+You need an account that can manage problems:
 
 | Judge | Account | After publishing |
 |---|---|---|
 | DOMjudge | Has the admin role | The problem is in the problem list, invisible to teams until it is added to a contest |
-| QDUOJ | An administrator who can manage problems, without two-factor authentication | Hidden by default |
+| QDUOJ | An administrator who can manage problems. Accounts with two-factor authentication can only use a cookie | Hidden by default |
 | UOJ Community Edition | Super administrator | Hidden by default, with an ID assigned by UOJ |
 
 In the panel:
 
-1. Add a connection in the OJ tab with the address of the home page, user name, and password;
+1. Add a connection in the OJ tab with the address of the home page, and log in with a password or paste a login, see [Login methods](panel.md#login-methods);
 2. In the Problems (题目) tab, open Publish (发布), select the connection, click Dry run (预演), and confirm.
 
 To change a published problem, see [Update a published problem](#update-a-published-problem). To create a contest, see [Contests](contests.md#create-the-contest).
@@ -170,6 +170,7 @@ python <skill-dir>/oj-bridge/publish_problem.py --oj domjudge \
     --base https://judge.example.com --user <account> --problem-dir apple --dry-run
 ```
 
+- You can also use the cookie from a browser login, in the variable `DOMJUDGE_COOKIE`, `QDUOJ_COOKIE`, or `UOJ_COOKIE`. You then need no `--user`.
 - QDUOJ does not support problems with a checker or subtasks, or interactive problems, and packaging them fails with an error. DOMjudge has no partial scores.
 - For support of scores, formulas, and attachments, see the [generator notes](../../skills/algohone/generator/README.md#其他-ojbuild_oj_packagepy) (Chinese).
 - Reading results from these judges is not supported. Export them on the judge's website.

@@ -29,8 +29,9 @@ IO 与评测模式从 spec.json 读取（约定见 spec_support.py / templates/p
       退出码 0 = AC，否则 WA（checker 源码放 data/ 或 checker/ 下）。
     - 计分：traditional 逐点；acm 全部通过才得分；subtask 按 type 取最低（min，默认）、求和（sum）
       或最高（max），依赖的 subtask 全部通过才计分。
-    - 重测：用时只比时限多一点（缺省 10% 以内）的测试点自动重测，最多 10 次，有一次在时限内就按那一次的结果，
-      并注明是压线通过；超得多的直接判 TLE。开关、范围与次数见 retest_rule。
+    - 超时：用时超过时限就判 TLE；到时限的 1.2 倍还没有跑完就强制结束，不再测超过多少。见 benchmark.py。
+    - 重测：超过时限、但没有被强制结束的测试点自动重测，最多 10 次，有一次没有超过时限就按那一次的结果，并注明是压线通过。
+      有一个测试点每次都超时，说明程序确实太慢，之后的不重测。开关与次数见 retest_rule。
     - 内存：峰值超过限制判 MLE；Windows 上不检查内存。
     - 输出比较：全文比较（过滤行末空格及文末换行）。
 """
@@ -40,6 +41,7 @@ import contextlib
 import hashlib
 import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -57,12 +59,17 @@ DEFAULT_COMPILE = "-O2 -std=c++14 -static"
 COMPILE_JOBS = 4
 # 预热只需要让程序启动一次。Windows 上首次启动可能被杀毒软件拖慢，多等一会儿。
 WARM_UP_MS = 3000 if os.name == "nt" else 1000
+# 交互题实际经过的时间最多是 CPU 时间上限的几倍，超过时多半是在互相等待
+INTERACTIVE_WAIT = 2
 # 选手程序退出后，interactor 应当在这段时间内给出结论
 EARLY_EXIT_SECONDS = 5
 
+if os.name != "nt":
+    import resource
+
 import languages
 import runner
-from benchmark import Machine
+from benchmark import Machine, limit_factor, relaxation, widen
 from legacy import home_dir, setting
 from solutions import main_std
 from spec_support import (DEFAULT_MEMORY, case_points, factors_text, find_checker_source, grader_path, limit_errors, parse_memory_mb,
@@ -233,22 +240,33 @@ class HelperBuild(threading.Thread):
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_limited.py")
 
 
+# 超时后运行到时限的多少倍强制结束由 benchmark.limit_factor 决定，另外留 50ms 给启动与调度。
+STOP_SLACK = 0.05
+
+
+def stop_at(measure=False):
+    """运行到什么时候强制结束，(时限的倍数, 另加的秒数)。measure 表示多等一会儿，测出实际用时。"""
+    return (max(1.5, limit_factor()), 0.5) if measure else (limit_factor(), STOP_SLACK)
+
+
 class Limits:
     """运行选手程序的时间与内存限制。"""
 
-    def __init__(self, time_ms, memory_mb, folder, exact=True):
+    def __init__(self, time_ms, memory_mb, folder, wait=None):
         self.time_ms, self.memory_mb, self.folder = time_ms, memory_mb, folder
-        # 超过时限后再等一会儿，以便给出实际用时；不需要知道超过多少时马上终止。
-        self.timeout = max(0.05, time_ms / 1000.0 * 1.5 + 0.5) if exact else time_ms / 1000.0 + 0.05
+        factor, extra = wait or stop_at()
+        self.timeout = max(0.05, time_ms / 1000.0 * factor + extra)
         self.measured = os.name != "nt"
+        # 交互题按 CPU 时间判断，等待对方回复的时间不算，所以实际经过的时间要放宽。
+        self.interactive_timeout = self.timeout * INTERACTIVE_WAIT if self.measured else self.timeout
 
-    def command(self, program):
-        """program 是运行命令的参数列表。"""
+    def command(self, program, timeout=None):
+        """program 是运行命令的参数列表；timeout 是实际经过的秒数上限，缺省为 self.timeout。"""
         if not self.measured:
             return list(program)
         native = runner.available()
         launcher = [native, "run"] if native else [sys.executable, "-S", "-E", RUNNER]
-        return [*launcher, self.report, str(self.timeout), str(self.space(program)), *program]
+        return [*launcher, self.report, str(timeout or self.timeout), str(self.space(program)), *program]
 
     def space(self, program):
         """地址空间上限的字节数，远高于内存限制，只防止失控的程序耗尽整机内存；0 为不限制，见 languages.Command。"""
@@ -262,12 +280,16 @@ class Limits:
 
     def result(self, returncode, elapsed_ms):
         """返回 (退出码, 毫秒, 峰值 MB 或 None, 是否超时)。"""
+        return self.full_result(returncode, elapsed_ms)[:4]
+
+    def full_result(self, returncode, elapsed_ms):
+        """与 result 相同，最后多一项 CPU 毫秒数，测不到时与经过的时间相同。"""
         if not self.measured:
-            return returncode, elapsed_ms, None, False
+            return returncode, elapsed_ms, None, False, elapsed_ms
         with open(self.report, encoding="utf-8") as f:
             report = json.load(f)
         os.remove(self.report)
-        return report["returncode"], report["elapsed_ms"], report["peak_mb"], report["timeout"]
+        return report["returncode"], report["elapsed_ms"], report["peak_mb"], report["timeout"], report["cpu_ms"]
 
     def exceeded(self, peak_mb):
         return peak_mb is not None and peak_mb > self.memory_mb
@@ -368,28 +390,51 @@ def _pump(src, dst):
             pass
 
 
-def run_interactive(program, interactor_exe, in_path, exp_path, output_path, workdir, limits):
-    """运行交互题：solution <-> interactor 双向管道，返回 (verdict, detail, 毫秒或 None)。
-
-    testlib interactor 参数约定：<input-file> <output-file> <answer-file>，
-    output-file 为 interactor 写参与者输出的文件；退出码 0 = AC。
-    使用两个泵线程中转 solution 与 interactor 之间的数据，避免管道 EOF 死锁；
-    错误输出写入文件，不会因管道写满而卡住。
-    """
-    sol_log, inter_log = (os.path.join(workdir, name) for name in ("solution.err", "interactor.err"))
-    with open(sol_log, "wb") as sol_err, open(inter_log, "wb") as inter_err, contextlib.ExitStack() as stack:
-        st = time.perf_counter()
-        inter = subprocess.Popen([interactor_exe, in_path, output_path, exp_path],
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=inter_err)
+def _connect(program_command, interactor_command, stack, sol_err, inter_err, workdir, cpu_seconds):
+    """启动选手程序与 interactor，两者的标准输入输出互相连接，返回 (选手程序, interactor, 之后要等待的线程)。"""
+    if os.name == "nt":
+        inter = subprocess.Popen(interactor_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=inter_err)
         stack.callback(stop, inter)
-        sol = subprocess.Popen(limits.command(program), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=sol_err, cwd=workdir)
+        sol = subprocess.Popen(program_command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sol_err, cwd=workdir)
         stack.callback(stop, sol)
         pumps = [threading.Thread(target=_pump, args=pipes, daemon=True)
                  for pipes in ((sol.stdout, inter.stdin), (inter.stdout, sol.stdin))]
         for pump in pumps:
             pump.start()
-        deadline = st + limits.timeout + (10 if limits.measured else 0)
+        return sol, inter, pumps
+    # 与 OJ 一样直接用管道相连。由本进程中转时，每一轮都要等它被调度，轮数多的题会慢好几倍。
+    (from_sol, sol_out), (from_inter, inter_out) = os.pipe(), os.pipe()
+    # 读端在本进程中保留到结束：一方先退出时，另一方写最后几个字不会因 SIGPIPE 而异常。
+    for end in (from_sol, from_inter):
+        stack.callback(os.close, end)
+    try:
+        inter = subprocess.Popen(interactor_command, stdin=from_sol, stdout=inter_out, stderr=inter_err)
+        stack.callback(stop, inter)
+        # 经过的时间放得很宽，只是太慢的程序由 CPU 时间的上限终止，不必等那么久。
+        sol = subprocess.Popen(program_command, stdin=from_inter, stdout=sol_out, stderr=sol_err, cwd=workdir,
+                               preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1)))
+        stack.callback(stop, sol)
+    finally:
+        # 写端只留给两个程序，否则对方结束后读不到文件尾。
+        os.close(sol_out)
+        os.close(inter_out)
+    return sol, inter, []
+
+
+def run_interactive(program, interactor_exe, in_path, exp_path, output_path, workdir, limits):
+    """运行交互题：solution <-> interactor 双向管道，返回 (verdict, detail, 毫秒或 None)。
+
+    testlib interactor 参数约定：<input-file> <output-file> <answer-file>，
+    output-file 为 interactor 写参与者输出的文件；退出码 0 = AC。
+    用时是选手程序的 CPU 时间，与 Hydro、HOJ 等相同：等待 interactor 回复的时间不算。Windows 上测不到，用经过的时间。
+    错误输出写入文件，不会因管道写满而卡住。
+    """
+    sol_log, inter_log = (os.path.join(workdir, name) for name in ("solution.err", "interactor.err"))
+    with open(sol_log, "wb") as sol_err, open(inter_log, "wb") as inter_err, contextlib.ExitStack() as stack:
+        st = time.perf_counter()
+        sol, inter, pumps = _connect(limits.command(program, limits.interactive_timeout),
+                                     [interactor_exe, in_path, output_path, exp_path], stack, sol_err, inter_err, workdir, math.ceil(limits.timeout))
+        deadline = st + limits.interactive_timeout + (10 if limits.measured else 0)
         while sol.poll() is None and time.perf_counter() < deadline:
             if inter.poll():
                 # interactor 已经判错。选手程序可能还在等它的回复，不必等到超时。
@@ -399,8 +444,11 @@ def run_interactive(program, interactor_exe, in_path, exp_path, output_path, wor
                     return "WA", " ".join(read_tail(inter_log).split()), None
             time.sleep(0.002)
         if sol.returncode is None:
-            return "TLE", ">= %.0fms" % (limits.timeout * 1000), None
-        code, elapsed_ms, peak_mb, expired = limits.result(sol.returncode, (time.perf_counter() - st) * 1000)
+            return "TLE", ">= %.0fms" % (limits.interactive_timeout * 1000), None
+        code, wall_ms, peak_mb, expired, cpu_ms = limits.full_result(sol.returncode, (time.perf_counter() - st) * 1000)
+        # Java 等有多个线程，CPU 时间可能比经过的时间还长。
+        elapsed_ms = min(wall_ms, cpu_ms)
+        expired = expired or os.name != "nt" and code in (-signal.SIGXCPU, 128 + signal.SIGXCPU) and elapsed_ms > limits.time_ms
         try:
             # 选手程序结束后，interactor 读到文件尾就会给出结论。
             inter.wait(timeout=limits.timeout)
@@ -415,7 +463,9 @@ def run_interactive(program, interactor_exe, in_path, exp_path, output_path, wor
     if limits.exceeded(peak_mb):
         return "MLE", memory_detail(peak_mb, limits), elapsed_ms
     if expired:
-        return "TLE", ">= %.0fms" % (limits.timeout * 1000), None
+        if elapsed_ms > limits.time_ms:
+            return "TLE", "%.1fms > %dms" % (elapsed_ms, limits.time_ms), elapsed_ms
+        return "TLE", "经过 %.0fms 仍没有结束，只用了 %.0fms 的 CPU 时间，可能在等待对方，例如输出后没有刷新" % (wall_ms, elapsed_ms), None
     # interactor 判错后会先退出，选手程序随后因管道关闭而异常，此时以 interactor 的结论为准。
     if code != 0 and inter.returncode == 0:
         return "RE", "solution exit=%d%s" % (code, (" " + message) if message else ""), elapsed_ms
@@ -485,23 +535,25 @@ def subtask_result(spec, subtask, verdicts):
 class CaseResult:
     """一个测试点的结果。elapsed_ms 为 None 表示没有测到用时，例如超时后被终止；at_least_ms 是已知至少用了多久。
 
-    retests 是超时一点点后重测了几次，first_ms 是重测之前的用时。
+    stuck 表示交互题没有用完 CPU 时间却一直不结束，多半在互相等待。retests 是超时后重测了几次。
     """
 
     def __init__(self, name, verdict, detail, elapsed_ms=None):
         self.name, self.verdict, self.detail, self.elapsed_ms = name, verdict, detail, elapsed_ms
         self.at_least_ms = elapsed_ms or 0
-        self.retests, self.first_ms = 0, None
+        self.retests, self.stuck = 0, False
 
     @property
     def squeezed(self):
-        """重测后才在时限内通过。"""
+        """重测后才没有超时。"""
         return self.retests > 0 and self.verdict == "AC"
 
 
-# 超时一点点时自动重测：开关、最多几次、超过时限百分之几以内才重测。
-RETEST = {"enabled": True, "times": 10, "percent": 10}
-RETEST_RANGES = {"times": (1, 100), "percent": (1, 50)}
+# 超时后自动重测：开关、最多几次。
+RETEST = {"enabled": True, "times": 10}
+RETEST_TIMES = (1, 100)
+# 用时不到时限的这么多倍，就只是慢一点，换一台机器可能会通过，值得提醒。
+FAR = 1.3
 
 
 def retest_rule():
@@ -514,9 +566,8 @@ def retest_rule():
     rule = dict(RETEST)
     if isinstance(saved, dict):
         rule["enabled"] = saved.get("enabled") is not False
-        for name, (low, high) in RETEST_RANGES.items():
-            if type(saved.get(name)) is int and low <= saved[name] <= high:
-                rule[name] = saved[name]
+        if type(saved.get("times")) is int and RETEST_TIMES[0] <= saved["times"] <= RETEST_TIMES[1]:
+            rule["times"] = saved["times"]
     return rule
 
 
@@ -579,10 +630,10 @@ class Evaluator:
         """这份源码的时限，毫秒。"""
         return scaled_time(self.time_ms, self.factor_of(source))
 
-    def limits_of(self, program, relax=1, exact=True):
+    def limits_of(self, program, relax=1, wait=None):
         """program 是编译得到的 languages.Command；relax 是时限再放宽几倍。"""
         time_ms = scaled_time(self.time_ms, time_factor(self.factors, program.language))
-        return Limits(round(time_ms * relax), self.memory_mb, self.folder, exact)
+        return Limits(round(time_ms * relax), self.memory_mb, self.folder, wait)
 
     def _find_pairs(self):
         if not os.path.isdir(self.data_dir):
@@ -676,14 +727,14 @@ class Evaluator:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def run(self, program, names=None, relax=1, exact=True):
+    def run(self, program, names=None, relax=1, wait=None):
         """逐点评测一份程序，依次给出 CaseResult。全部编译完成后才开始运行，避免影响计时。
 
-        names 是要评测的测试点，缺省为全部；relax 是时限再放宽几倍；exact 为假时超时后马上终止，不测实际用时。
+        names 是要评测的测试点，缺省为全部；relax 是时限再放宽几倍；wait 是运行到什么时候强制结束，缺省见 stop_at。
         """
         interactor_exe, checker_exe = self._helper("interactor"), self._helper("checker")
         self._warm_up(program)
-        limits, outputs = self.limits_of(program, relax, exact), dict(self.pairs)
+        limits, outputs = self.limits_of(program, relax, wait), dict(self.pairs)
         for in_name in outputs if names is None else names:
             out_name = outputs[in_name]
             # 每个测试点用全新的目录，上一份程序或上一个测试点的文件不会留下来。
@@ -696,27 +747,22 @@ class Evaluator:
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
 
-    def barely_late(self, case, limit_ms):
-        """这个测试点是否只比时限慢一点，值得重测。checker 超时不算。"""
-        rule = self.retest_rule
-        return (rule["enabled"] and case.verdict == "TLE" and case.elapsed_ms is not None
-                and limit_ms < case.elapsed_ms <= limit_ms * (1 + rule["percent"] / 100))
+    def retestable(self, case, limit_ms):
+        """这个测试点超时以后是否值得重测：超过了时限，但在强制结束之前跑完了。被强制结束的与 checker 超时的不算。"""
+        return (self.retest_rule["enabled"] and case.verdict == "TLE" and case.elapsed_ms is not None
+                and limit_ms < case.elapsed_ms <= limit_ms * limit_factor())
 
     def retest(self, program, first, relax=1):
-        """重测只慢了一点的测试点，有一次没有超时就停止，返回那一次的结果；每次都超时时返回最快的一次。"""
-        times, best = 0, first
+        """重测超时的测试点，有一次没有超时就停止，返回那一次的结果；每次都超时时仍是超时。"""
+        times, last = 0, first
         for case in self.run(program, [first.name] * self.retest_rule["times"], relax):
             times += 1
+            last = case
             if case.verdict != "TLE":
-                best = case
                 break
-            if case.elapsed_ms is not None and case.elapsed_ms < best.elapsed_ms:
-                best = case
-        note = "首次 %.1fms，" % first.elapsed_ms
-        note += "重测 %d 次都超时" % times if best.verdict == "TLE" else "第 %d 次重测%s" % (times, "压线通过" if best.verdict == "AC" else "没有超时")
-        result = CaseResult(first.name, best.verdict, "%s，%s" % (best.detail, note), best.elapsed_ms)
-        result.retests, result.first_ms = times, first.elapsed_ms
-        return result
+        note = "重测 %d 次都超时" % times if last.verdict == "TLE" else "首次超时，第 %d 次重测%s" % (times, "压线通过" if last.verdict == "AC" else "没有超时")
+        last.detail, last.retests = "%s，%s" % (last.detail, note), times
+        return last
 
     def _run_case(self, program, limits, interactor_exe, checker_exe, in_name, out_name, workdir):
         file_io = self.file_io
@@ -729,8 +775,10 @@ class Evaluator:
         try:
             if interactor_exe:
                 # 交互题的输入属于 interactor，不能直接交给选手程序。
-                return CaseResult(in_name, *run_interactive(program, interactor_exe, in_path, exp_path,
+                case = CaseResult(in_name, *run_interactive(program, interactor_exe, in_path, exp_path,
                                                             os.path.join(workdir, "participant.out"), workdir, limits))
+                case.stuck = case.verdict == "TLE" and case.elapsed_ms is None
+                return case
             actual_path = os.path.join(workdir, file_io[1] if file_io else "actual.out")
             err_path = os.path.join(workdir, "program.err")
             if file_io:
@@ -761,7 +809,7 @@ class Evaluator:
             same = same_output(actual_path, exp_path, self.judge.get("compare") or "both")
             return result("AC" if same else "WA", "%.1fms" % elapsed_ms)
         except subprocess.TimeoutExpired:
-            return result("TLE", ">= %.0fms" % (limits.timeout * 1000))
+            return result("TLE", "超过 %dms，已终止" % limits.time_ms)
         except Exception as e:
             return result("RE", str(e)[-200:])
 
@@ -792,6 +840,18 @@ class Evaluator:
         return sum(points for points, _, _ in rows), rows
 
 
+def timeout_mode(evaluator, source):
+    """这份源码是题目的一份解法时，返回验题时超时后的处理方式；不是时返回 strict。"""
+    from check_state import timeout_choices
+    from solutions import SolutionError, load_solutions
+    name = os.path.relpath(source, evaluator.pdir).replace(os.sep, "/")
+    try:
+        solution = next((one for one in load_solutions(evaluator.pdir, evaluator.spec) if one.source == name), None)
+    except SolutionError:
+        solution = None
+    return solution.on_timeout(timeout_choices(evaluator.pdir).get(name)) if solution else "strict"
+
+
 def main():
     ap = argparse.ArgumentParser(description="本地 OI 评测器（standard/file IO，spj，三态计分）")
     ap.add_argument("problem_dir")
@@ -816,12 +876,17 @@ def main():
         print("[ok] 编译成功")
         if evaluator.factor_of(source) != 1:
             print("[options] %s 的时限是 %dms，C++ 的 %g 倍" % (program.language.name, evaluator.time_of(source), evaluator.factor_of(source)))
-        evaluator.measure()
-        verdicts, times, squeezed = {}, [], []
-        limit_ms = evaluator.time_of(source)
-        for idx, case in enumerate(evaluator.run(program), 1):
-            if evaluator.barely_late(case, limit_ms):
-                case = evaluator.retest(program, case)
+        relax, reason = relaxation([evaluator.measure()])
+        if timeout_mode(evaluator, source) == "wide":
+            relax = widen(relax)
+            reason = "是原来的 %.3g 倍，按你选择的处理方式放宽" % relax
+        limit_ms = evaluator.limits_of(program, relax).time_ms
+        print("[speed] 超过 %dms 算超时，到 %.0fms 强制结束，%s" % (limit_ms, limit_ms * limit_factor(), reason))
+        verdicts, times, squeezed, too_slow = {}, [], [], False
+        for idx, case in enumerate(evaluator.run(program, relax=relax), 1):
+            if not too_slow and evaluator.retestable(case, limit_ms):
+                case = evaluator.retest(program, case, relax)
+                too_slow = case.verdict == "TLE"
             if case.squeezed:
                 squeezed.append(case.name)
             verdicts[case.name] = case.verdict
@@ -832,7 +897,7 @@ def main():
         evaluator.measure()
         machine = evaluator.machine.report()
         if machine:
-            if None not in times:
+            if None not in times and machine["factor"]:
                 print("[speed] 最慢 %.0fms，换算后约 %.0fms" % (max(times), max(times) * machine["factor"]))
             print("%s %s" % ("[warn]" if machine["busy"] or machine["slowdown"] > 1 else "[speed]", machine["message"]))
         if squeezed:

@@ -9,9 +9,14 @@ import { PACKAGE_LABELS } from '../api/contract.js'
 import type { WorkbenchState } from '../api/contract.js'
 
 /** Help tab: capabilities, workflow, safety boundary, skill name. */
-export function HelpTab(props: { readonly state: WorkbenchState }): ReactElement {
+export function HelpTab(props: { readonly state: WorkbenchState; readonly onGuide: () => void }): ReactElement {
   return (
     <div className="aho-stack aho-columns">
+      <section className="aho-card">
+        <h2 className="aho-card-title">引导</h2>
+        <p className="aho-text">检查这台电脑的环境，与内置标准环境比对速度，再看接下来可以做什么。重新引导不会改变已有的设置。</p>
+        <div className="aho-row"><button type="button" className="aho-btn primary" onClick={props.onGuide}>重新引导</button></div>
+      </section>
       <section className="aho-card">
         <h2 className="aho-card-title">这个面板能做什么</h2>
         <ul className="aho-list">
@@ -29,7 +34,7 @@ export function HelpTab(props: { readonly state: WorkbenchState }): ReactElement
       <section className="aho-card">
         <h2 className="aho-card-title">推荐工作流</h2>
         <ol className="aho-steps">
-          <li><strong>编写</strong>：补齐题面、标程、样例与题解，可以复制提示词交给 agent</li>
+          <li><strong>编写</strong>：补齐题面、标程、样例与题解，可以发送给 agent，或复制提示词</li>
           <li><strong>数据</strong>：生成并校验测试数据，与暴力对拍</li>
           <li><strong>验题</strong>：运行全部解法，确认数据强度与时限</li>
           <li><strong>发布</strong>：先预演核对，再确认发布，会自动打包；其他 OJ 导出题目包后自己上传</li>
@@ -40,7 +45,7 @@ export function HelpTab(props: { readonly state: WorkbenchState }): ReactElement
         <h2 className="aho-card-title">安全边界</h2>
         <p className="aho-text">
           面板只向宿主发送结构化参数，由宿主在工作台根目录内执行固定工具链；
-          密码与 Token 由凭据服务或环境变量提供，工作台自己的配置文件只记录凭据名。
+          密码只用来登录，不写入工作台的文件；登录状态由凭据服务保存或只留在内存中。
           发布前必须预演，题目默认对选手隐藏。
         </p>
       </section>

@@ -14,7 +14,7 @@
 | `algohone install --agent <名称>` | 接入 agent：安装技能并登记 MCP 服务，OpenCode 另外安装内置面板 |
 | `algohone uninstall --agent <名称>` | 断开 agent |
 | `algohone update [--project <目录>]` | 更新到最新版本，并显示更新日志 |
-| `algohone config [<名称> <值>]` | 查看或修改[更新设置](#更新设置)与[重测设置](checking.md#超时一点点时重测) |
+| `algohone config [<名称> <值>]` | 查看或修改设置：[更新](#更新设置)、[重测](checking.md#超时后重测)、[判断超时](checking.md#怎样判断超时)与[批量检查](checking.md#批量检查) |
 | `algohone list [--project <目录>]` | 查看接入状态 |
 | `algohone status [--root <目录>] [--json]` | 查看各题进度与下一步 |
 | `algohone check <题目目录> [--json]` | 检查题目是否齐全 |
@@ -26,7 +26,11 @@
 | `algohone pick <条件>… [--repeat] [--save <比赛标题>] [--root <目录>] [--json]` | [按条件选题](contests.md#按条件选题)组卷，可以保存为比赛计划 |
 | `algohone similar <题目目录> [--json]` | 检查查重文字是否脱敏，列出查重网站，不联网，见[原题查重](checking.md#原题查重) |
 | `algohone review <题目目录> [--json]` | 查看上次的审查结果，见[题目审查](checking.md#题目审查) |
+| `algohone inbox wait [--agent <名称>] [--timeout <秒>] [--json]` | 等待[面板发送的指令](panel.md#把指令发送给-agent)，收到后输出并结束，默认最多等 110 分钟 |
+| `algohone inbox done <编号> [--summary <结果>] [--failed]` | 报告一条指令的结果 |
 | `algohone doctor [--json]` | 环境体检：检查 Python、g++、静态编译、testlib、其他解法语言与 XeLaTeX，并给出修复方法 |
+| `algohone speed [--share] [--json]` | [比对这台电脑与参考环境的速度](checking.md#比对这台电脑的速度)，给出判断超时的倍数的建议；`--share` 只输出一行结果，[发给别人用来比对](checking.md#让别人代测) |
+| `algohone series [<系列>] [--dry-run] [--json]` | 查看或选择[赛事系列](presets.md#赛事系列)：`noi`、`xcpc`、`ioi`、`custom`；`--dry-run` 只列出会改变的默认值 |
 | `algohone preset [use\|copy\|rename\|delete <预设> [<名称>]] [--json]` | 查看、切换、复制、改名或删除[模板预设](presets.md#模板预设) |
 | `algohone template [<模板> [<文件>\|none]] [--json]` | 查看、设置或恢复正在使用的预设中的一份模板：`code`、`editorial`、`statement`、`requirements`、`misleading`、`contest` |
 | `algohone --help`、`algohone --version` | 查看用法与版本 |
@@ -50,15 +54,17 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `check-update` | `on`、`off`：每天检查一次更新 | `on` |
 | `auto-update` | `on`、`off`：检查到新版本后自动安装，关闭检查时不生效 | `on` |
 | `update-channel` | `stable`（只收到正式版）、`beta`（同时收到测试版） | `stable` |
-| `update-source` | `auto`（依次尝试）、`npm-config`（沿用 npm 配置）、`npm`（官方源）、`npmmirror`、`github`，或以 `https://` 开头的 npm 源地址 | `auto` |
-| `update-mirror` | 来源为 `github` 时的下载线路：`auto`（先直连再试镜像）、`direct`（直连）、`gh-proxy.com`、`github.ednovas.xyz`、`ghfast.top`，或以 `https://` 开头的镜像地址 | `auto` |
+| `update-source` | `auto`（自动选择最快的）、`npm`、`github` | `auto` |
+| `update-mirror` | 所选来源的镜像：`auto`（自动选择最快的）、`direct`（直连）、镜像代号（例如 `registry.npmmirror.com`、`gh-proxy.com`，以更新页列出的为准），或以 `https://` 开头的镜像地址。来源为 `npm` 时还可以是 `npm-config`（沿用 npm 配置） | `auto` |
 | `update-proxy` | `http://`、`https://` 或 `socks5://` 代理地址，`none` 表示沿用 npm 配置与环境变量 | `none` |
 
-自定义镜像的用法必须是把完整的 GitHub 地址接在镜像地址后面，例如 `https://镜像/https://github.com/…`。
+先设置来源，再设置镜像；更换来源后镜像恢复为 `auto`。0.7.0 及更早的写法 `update-source npmmirror`、`update-source npm-config` 与 `update-source <npm 源地址>` 仍然可用，等同来源 `npm` 加对应的镜像。
 
-来源、镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
+自定义 GitHub 镜像的用法必须是把完整的 GitHub 地址接在镜像地址后面，例如 `https://镜像/https://github.com/…`。
 
-`retest`、`retest-times` 与 `retest-percent` 不属于更新，见[超时一点点时重测](checking.md#超时一点点时重测)。
+镜像与代理地址都不能包含账号或密码。需要登录的源写在 npm 配置里，需要登录的代理写在环境变量 `HTTPS_PROXY` 里。
+
+`retest` 与 `retest-times` 不属于更新，见[超时后重测](checking.md#超时后重测)。`limit-factor` 与 `standard-ms` 见[怎样判断超时](checking.md#怎样判断超时)，`on-timeout` 与 `wide-factor` 见[不该超时的解法超时](checking.md#不该超时的解法超时)，`batch-jobs` 见[批量检查](checking.md#批量检查)。
 
 ## MCP 工具
 
@@ -81,10 +87,12 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `algohone_contest_save` | 新建或覆盖比赛计划 |
 | `algohone_contest_build` | 构建整场交付物 |
 | `algohone_contest_solutions` | 把整场各题的题解合并成一份 |
+| `algohone_inbox` | 接收[面板发送的指令](panel.md#把指令发送给-agent)，没有时等待 |
+| `algohone_inbox_done` | 报告一条指令的结果，显示在面板中 |
 | `algohone_oj_test` | 测试 OJ 地址是否可达，不发送凭据 |
 
 - `algohone_status`、`algohone_check`、`algohone_judge` 与 `algohone_build` 可以在对话中显示[交互卡片](panel.md#对话内卡片)，不支持卡片的客户端只收到文本结果。
-- DeepSeek Harness 中只有 `algohone_status`，其余操作使用面板或脚本。
+- DeepSeek Harness 中只有 `algohone_status` 与 `algohone_inbox_done`，其余操作使用面板或脚本。
 - 没有发布与更新线上题目的工具，这些操作需要在面板中确认，或由你明确要求 agent 执行脚本。
 - 根目录依次取自 `--root` 或 `AHO_ROOT`、agent 声明的项目目录、当前目录。
 
@@ -97,12 +105,14 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `AHO_SOLUTION_PYTHON` | 运行 Python 解法的解释器，默认优先使用 `pypy3`，见[解法的语言](checking.md#解法的语言) |
 | `AHO_HOME` | 系统数据目录，默认 `~/.algohone`；已有旧版本的数据目录时沿用它 |
 | `AHO_NO_UPDATE` | 设为 1 时关闭后台的检查与自动更新 |
-| `AHO_IGNORE_BUSY` | 设为 1 时不判断[机器是否正忙](checking.md#机器正忙时)，超时总是按本机用时 |
+| `AHO_IGNORE_BUSY` | 设为 1 时不判断[机器是否正忙](checking.md#机器正忙时)，也不按标准环境换算 |
 | `AHO_NATIVE` | 设为 0 时不使用 C++ 加速内核，评测与对拍的结论不变，只是较慢 |
 | `HYDRO_PASSWORD`、`HYDRO_COOKIE` | 发布到 Hydro 的凭据 |
 | `HOJ_PASSWORD`、`HOJ_TOKEN` | 发布到 HOJ 的凭据 |
 | `SYNCOJ_TOKEN` | 发布到 SyncOJ 的访问令牌 |
+| `SYNCOJ_PASSWORD` | SyncOJ 管理员的密码，只供面板签发访问令牌 |
 | `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD`、`UOJ_PASSWORD` | 发布到 DOMjudge、QDUOJ 与 UOJ 的密码 |
+| `DOMJUDGE_COOKIE`、`QDUOJ_COOKIE`、`UOJ_COOKIE` | 同上，改用网页登录后的 Cookie |
 
 ## 数据位置
 
@@ -113,10 +123,15 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/analysis/` | 各比赛计划最近一次赛后分析的结果，不含选手信息 |
 | `~/.algohone/scores/` | [多场分析](contests.md#多场分析)用的每个人的成绩与用户名对照表，主动开启后才有，只有当前用户能读取 |
 | `~/.algohone/backups/` | 更新已发布的题目之前，备份的线上内容，不会自动清理 |
+| `~/.algohone/inbox/`、`inbox.json` | 从面板[发送给 agent 的指令](panel.md#把指令发送给-agent)与结果，只有当前用户能读取，完成七天后清理；发送前是否确认 |
 | `~/.algohone/update.json` | 更新设置 |
+| `~/.algohone/retest.json`、`benchmark.json` | [重测](checking.md#超时后重测)与[判断超时](checking.md#怎样判断超时)的设置，包括标准环境 |
+| `~/.algohone/panel.json`、`guide.json` | 批量操作的显示位置与同时处理的题数；是否看过[引导](panel.md#引导)，最近一次测速的结果 |
 | `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |
 | `~/.algohone/templates/`、`presets/`、`presets.json` | [模板预设](presets.md#模板预设)：「我的预设」、其他自建的预设、正在使用哪一套 |
-| `~/.algohone/topics.json` | [知识点](presets.md#知识点与难度)的名称、别名与自己添加的知识点 |
+| `~/.algohone/machines.json` | 添加的[参考环境](checking.md#参考环境) |
+| `~/.algohone/topics.json` | [知识点](presets.md#知识点与难度)的名称、别名、归类与自己添加的知识点 |
+| `~/.algohone/topic-groups.json` | 改过或自己添加的[知识点大类](presets.md#知识点与难度)与颜色 |
 | `~/.algohone/kb/`、`reference/` | 自定义知识库与参考题 |
 | `~/.algohone/app/` | 用户级接入使用的程序副本，更新时整体替换 |
 
@@ -140,7 +155,8 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/verify_solutions.py` | 一键验题 |
 | `generator/blind_batch.py` | 批量盲审：导出多道题的题面，保存报告并汇总 |
 | `generator/batch_check.py` | 对整个题库做校验、验题、对拍与题目检查，也可以重造数据，最后给出汇总表 |
-| `generator/benchmark.py` | 测量本机速度，设置换算用时的[参考机器](checking.md#换算用时) |
+| `generator/benchmark.py` | 查看和设置[怎样判断超时](checking.md#怎样判断超时)，并测量本机速度 |
+| `generator/speed_check.py` | [比对这台电脑的速度](checking.md#比对这台电脑的速度)，不给出建议 |
 | `generator/make_data.py` | 重造全部测试数据，或只重算答案 |
 | `generator/validate_data.py` | 校验测试数据的格式与范围 |
 | `generator/stress_test.py` | 随机小数据对拍，保存反例 |

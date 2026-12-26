@@ -15,7 +15,7 @@ import re
 import zipfile
 from datetime import datetime, timezone
 
-from oj_session import OjError, Session
+from oj_session import EXPIRED, OjError, Session
 from remote_problem import Online, Side  # 同时把 generator/ 加入模块路径
 from yaml_lite import load as load_yaml
 
@@ -30,11 +30,16 @@ class Domjudge:
     ASSIGNS_ID = False
     CONTEST_TEXT = False
 
-    def __init__(self, base, user, password):
+    def __init__(self, base, user, password, cookie=""):
         self.http = Session(self.LABEL, re.sub(r"/(api(/v\d+)?|jury|public)$", "", base.rstrip("/")))
-        self.user, self.password, self.signed_in = user, password, False
-        token = base64.b64encode(("%s:%s" % (user, password)).encode("utf-8")).decode("ascii")
-        self.http.headers.update({"Authorization": "Basic " + token, "Accept": "application/json"})
+        # API 与网页共用会话，有 Cookie 时两边都不需要密码
+        self.user, self.password, self.signed_in = user, password, bool(cookie)
+        self.http.headers["Accept"] = "application/json"
+        if cookie:
+            self.http.adopt(cookie)
+        else:
+            token = base64.b64encode(("%s:%s" % (user, password)).encode("utf-8")).decode("ascii")
+            self.http.headers["Authorization"] = "Basic " + token
 
     def call(self, method, path, **options):
         reply = self.http.send(method, API + path, **options)
@@ -42,7 +47,7 @@ class Domjudge:
         if reply.status == 200 and data is not None:
             return data
         if reply.status == 401:
-            raise OjError("DOMjudge 登录失败：用户名或密码错误")
+            raise OjError("DOMjudge 登录失败：%s" % ("用户名或密码错误" if self.password else EXPIRED))
         if reply.status == 403:
             raise OjError("这个 DOMjudge 账号没有权限，导入题目需要 admin 角色")
         message = data.get("message") if isinstance(data, dict) else None

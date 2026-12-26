@@ -19,7 +19,7 @@ This happens when plugin version 0.4.0 or earlier is installed in the same direc
 
 Updates go through npm, so the `npm` command must work. With npm 12, version 0.6.0 and earlier cannot find updates, so [update manually](installation.md#updating) once.
 The Updates (更新) tab of the panel shows why each source failed.
-If the network is the problem, switch to npmmirror, choose GitHub with a mirror, or set a network proxy.
+If the network is the problem, choose the source npm with the mirror npmmirror, choose GitHub with a mirror, or set a network proxy.
 A failure does not stop you from using the workbench, which tries again a few hours later.
 
 ### The install command says the content is of unknown origin and changes nothing
@@ -76,14 +76,15 @@ The target judge cannot judge this problem correctly. For example, QDUOJ does no
 
 ### The login check fails
 
-- If the connection has an account, the credential must be a password. Without an account, Hydro uses a cookie and HOJ uses a token.
-- Enter the HOJ token as it is, without `Bearer` in front. Logging in elsewhere with the same account invalidates the old token.
+- Logins expire, on HOJ after one day. When you are told so, log in again in the OJ tab. For how long each judge keeps a login, see [Login methods](panel.md#login-methods).
+- With an environment variable, the value must be the password if the connection has a user name, and a cookie or token if it has none.
+- When you provide the HOJ token in an environment variable, use it as it is, without `Bearer` in front. Logging out on the website invalidates the old token.
 - Hydro limits login attempts, so wait a while after repeated failures.
-- SyncOJ uses an access token, and its address must use the admin port (8000 by default), see [Publish to SyncOJ](publishing.md#publish-to-syncoj).
+- The address of SyncOJ must use the admin port (8000 by default), see [Publish to SyncOJ](publishing.md#publish-to-syncoj).
 
-### Credentials are lost after reopening the standalone panel
+### You need to log in again after reopening the standalone panel
 
-The standalone panel keeps credentials only in memory. Set an environment variable with the same name before starting the panel, and it is read automatically every time.
+The standalone panel keeps logins only in memory. Set an environment variable with the same name before starting the panel, and it is read automatically every time.
 
 ### HOJ says you have no permission to import problems
 

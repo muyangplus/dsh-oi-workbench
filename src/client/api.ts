@@ -14,11 +14,15 @@
 import type {
   ActionOutcome,
   AnalysisJob,
+  BatchJob,
   ApiEnvelope,
   GitDiff,
   GitState,
   GitVersion,
+  InboxState,
   PresetDetail,
+  ProblemFiles,
+  ProblemFileText,
   ScoreBook, ProblemStatement,
   PublishJob,
   SavedCheck,
@@ -52,6 +56,7 @@ const LONG_ACTION_TIMEOUTS_MS: Partial<Record<WorkbenchAction['kind'], number>> 
   generate: 31 * 60_000,
   doctor: 7 * 60_000,
   build: 11 * 60_000,
+  'blind-export': 11 * 60_000,
   'syncoj-publish': 16 * 60_000,
   'oj-compare': 16 * 60_000,
   verify: 31 * 60_000,
@@ -147,6 +152,16 @@ export function fetchStatement(dir: string): Promise<ApiResult<ProblemStatement>
   return request<ProblemStatement>(`/statement?dir=${encodeURIComponent(dir)}`, { method: 'GET' }, STATE_TIMEOUT_MS)
 }
 
+/** List the files of one problem. */
+export function fetchFiles(dir: string): Promise<ApiResult<ProblemFiles>> {
+  return request<ProblemFiles>(`/files?dir=${encodeURIComponent(dir)}`, { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read one file of a problem. */
+export function fetchFileText(dir: string, path: string): Promise<ApiResult<ProblemFileText>> {
+  return request<ProblemFileText>(`/file?${new URLSearchParams({ dir, path }).toString()}`, { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
 /** Read the texts and topics of one template preset. */
 export function fetchPreset(id: string): Promise<ApiResult<PresetDetail>> {
   return request<PresetDetail>(`/preset?id=${encodeURIComponent(id)}`, { method: 'GET' }, STATE_TIMEOUT_MS)
@@ -160,6 +175,16 @@ export function fetchSavedChecks(dir: string): Promise<ApiResult<readonly SavedC
 /** Read the running or most recent publication. */
 export function fetchPublishJob(): Promise<ApiResult<PublishJob | null>> {
   return request<PublishJob | null>('/publish', { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read the instructions sent to agents and who is waiting for one. */
+export function fetchInbox(): Promise<ApiResult<InboxState>> {
+  return request<InboxState>('/inbox', { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read the running or most recent operation on many problems. */
+export function fetchBatch(): Promise<ApiResult<BatchJob | null>> {
+  return request<BatchJob | null>('/batch', { method: 'GET' }, STATE_TIMEOUT_MS)
 }
 
 /** Read the running or most recent verification of each problem. */

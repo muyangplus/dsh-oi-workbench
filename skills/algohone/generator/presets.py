@@ -11,7 +11,8 @@ presets.py —— 读取模板预设：新内容按哪一套默认值与模板�
   - 内置预设在技能目录的 presets/<id>/，只读；
   - 用户的预设在数据目录：「我的预设」是 templates/，其余是 presets/<id>/。其中只有改过的项目，
     没有的项目沿用 preset.json 的 base 指向的内置预设；
-  - 数据目录的 presets.json 记录正在使用哪一套，topics.json 记录改过或新增的知识点。
+  - 数据目录的 presets.json 记录正在使用哪一套，topics.json 记录改过或新增的知识点，
+    topic-groups.json 记录改过或新增的大类。
 """
 import argparse
 import json
@@ -24,7 +25,10 @@ from spec_support import CompileOptions, factors_text
 from statement_parts import PARTS
 
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUILTIN = ("noi", "xcpc")
+BUILTIN = ("noi", "xcpc", "ioi")
+# 与 src/api/contract.ts 的 SERIES 和 CONTEST_LANGUAGES 一致。
+SERIES = {"noi": "NOI 系列", "xcpc": "ICPC / CCPC", "ioi": "IOI", "custom": "自定义"}
+LANGUAGES = {"cpp": "C++", "c": "C", "java": "Java", "kotlin": "Kotlin", "python": "Python"}
 MINE = "mine"
 FILES = {"code": "solution.cpp", "editorial": "solution.md", "statement": "statement.md",
          "requirements": "requirements.md", "misleading": "misleading.md", "contest": "contest.md"}
@@ -77,6 +81,8 @@ class Preset:
         own = read_json(os.path.join(folder_of(self.id), "preset.json"), dict)
         self.base = self.id if self.id in BUILTIN else own.get("base") if own.get("base") in BUILTIN else "noi"
         base = read_json(os.path.join(folder_of(self.base), "preset.json"), dict)
+        self.series = "custom" if own.get("custom") is True and self.id not in BUILTIN else self.base
+        self.base_excluded = [] if self.id in BUILTIN else (base.get("topics") or {}).get("excluded", [])
         self.name = own.get("name") or "我的预设"
         self.rules, self.cover, self.parts = ({**base[key], **(own[key] if isinstance(own.get(key), dict) else {})} for key in ("rules", "cover", "parts"))
         self.levels = own["levels"] if isinstance(own.get("levels"), list) else base["levels"]
@@ -88,6 +94,10 @@ class Preset:
         statement = {**({"hide": self.parts["hide"]} if self.parts["hide"] else {}),
                      **({"misleading": True} if self.parts["misleading"] else {})}
         return {"compile": {"cpp": options.flags}, "timeFactors": self.rules["timeFactors"], **({"statement": statement} if statement else {})}
+
+    def languages_text(self):
+        """选手可以使用的语言。"""
+        return "、".join(LANGUAGES[name] for name in LANGUAGES if name in self.rules["languages"])
 
     def parts_text(self):
         """题面写哪些部分、不写哪些部分，各一行。"""
@@ -112,7 +122,9 @@ class Preset:
         changed = self.changes.get("difficulty")
         changed = changed if isinstance(changed, dict) else {}
         excluded = self.changes.get("excluded")
-        excluded = excluded if isinstance(excluded, list) else []
+        included = self.changes.get("included")
+        included = included if isinstance(included, list) else []
+        excluded = [*(name for name in self.base_excluded if name not in included), *(excluded if isinstance(excluded, list) else [])]
         return [{**{key: topic[key] for key in ("name", "aliases", "group")}, "difficulty": changed.get(topic["id"], topic["difficulty"])}
                 for topic in all_topics() if topic["id"] not in excluded]
 
@@ -120,19 +132,44 @@ class Preset:
         return next((level["name"] for level in self.levels if level["min"] <= difficulty <= level["max"]), None)
 
 
+# 收留大类被删除的知识点，与 src/api/presets.ts 中的一致。
+FALLBACK_GROUP = "其他"
+
+
 def fold(name):
     """比较知识点名称时忽略大小写与空白。"""
     return re.sub(r"\s+", "", name).lower()
+
+
+def group_names():
+    """知识点大类：{标识: 现在的名称}，已合并用户的改名、新增与删除。"""
+    edits = {entry["id"]: entry for entry in read_json(os.path.join(home_dir(), "topic-groups.json"), list)
+             if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    names = {group["name"]: group["name"] for group in read_json(os.path.join(SKILL, "knowledge-base", "topic-groups.json"), list)}
+    for key, edit in edits.items():
+        if edit.get("deleted") is True and key != FALLBACK_GROUP:
+            names.pop(key, None)
+        elif isinstance(edit.get("name"), str) and edit["name"].strip():
+            names[key] = edit["name"]
+    return names
 
 
 def all_topics():
     """全部知识点，已合并用户的改名、别名与新增。名称成为其他知识点别名的，视为已并入。"""
     edits = {entry["id"]: entry for entry in read_json(os.path.join(home_dir(), "topics.json"), list)
              if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+    names = group_names()
+
+    def group_of(edit, standard):
+        chosen = edit.get("group")
+        chosen = chosen if isinstance(chosen, str) else None
+        return names.get(chosen) or names.get(standard) or names.get(FALLBACK_GROUP, FALLBACK_GROUP)
+
     topics = []
     for builtin in read_json(os.path.join(SKILL, "knowledge-base", "topics.json"), list):
-        topics.append({**builtin, **edits.pop(builtin["name"], {}), "id": builtin["name"]})
-    topics += [{"aliases": [], "group": "自己添加", **entry} for entry in edits.values() if "name" in entry and "difficulty" in entry]
+        edit = edits.pop(builtin["name"], {})
+        topics.append({**builtin, **edit, "group": group_of(edit, builtin["group"]), "id": builtin["name"]})
+    topics += [{"aliases": [], **entry, "group": group_of(entry, "自己添加")} for entry in edits.values() if "name" in entry and "difficulty" in entry]
     aliases = {fold(alias) for topic in topics for alias in topic["aliases"]}
     return [topic for topic in topics if fold(topic["name"]) not in aliases]
 
@@ -157,16 +194,19 @@ def main():
         return
     files = {item: preset.path(item) for item in FILES}
     if args.json:
-        print(json.dumps({"id": preset.id, "name": preset.name, "base": preset.base, "rules": preset.rules,
+        print(json.dumps({"id": preset.id, "name": preset.name, "base": preset.base, "series": preset.series, "rules": preset.rules,
                           "specFields": preset.spec_fields(),
                           "parts": preset.parts, "cover": preset.cover, "levels": preset.levels, "files": files}, ensure_ascii=False))
         return
     print("模板预设：%s（%s）" % (preset.name, preset.id))
+    print("赛事系列：%s" % SERIES[preset.series])
     print("计分：%s" % SCORING[preset.rules["scoring"]])
     print("读写：%s" % IO[preset.rules["io"]])
     print("赛制：%s" % preset.rules["contest"])
     print("C++ 编译选项：-std=%s -%s" % (preset.rules["cppStandard"], preset.rules["optimize"]))
     print("其他语言的时限：%s" % factors_text(preset.rules["timeFactors"]))
+    print("选手可用的语言：%s" % preset.languages_text())
+    print("默认限制：时限 %d 毫秒，空间 %d MB" % (preset.rules["timeMs"], preset.rules["memoryMb"]))
     print("新题写进 spec.json：%s" % json.dumps(preset.spec_fields(), ensure_ascii=False)[1:-1])
     shown, hidden = preset.parts_text()
     print("题面要写的部分：%s" % shown)

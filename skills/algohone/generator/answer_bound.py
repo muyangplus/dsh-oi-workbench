@@ -34,7 +34,7 @@ DEFAULT_TYPE = "long long"
 THRESHOLDS = ("long long", "int")
 MAX_DIGITS = 4000
 # 按题面推算的上界通常比实际答案大一些，相差超过这个倍数时提醒核对。
-FAR = 1000
+FAR = 100
 
 
 class BoundError(ValueError):

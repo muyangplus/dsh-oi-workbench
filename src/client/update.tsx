@@ -6,27 +6,24 @@
 import { useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
-import type { ReleaseNote, UpdateSettings, WorkbenchState } from '../api/contract.js'
+import type { ReleaseNote, UpdateSettings, UpdateState, WorkbenchState } from '../api/contract.js'
 import { RefreshIcon } from './icons.js'
 import { formatTime } from './shared.js'
 import type { RunAction } from './shared.js'
 
-/** Named update sources, in display order; any other value is a registry URL. */
-const UPDATE_SOURCE_LABELS: Readonly<Record<string, string>> = {
-  auto: '自动选择',
-  github: 'GitHub',
-  npm: 'npm 官方源',
-  npmmirror: 'npmmirror 镜像源',
-  'npm-config': '沿用 npm 配置',
-}
+/** Where the package was published, in display order. */
+const SOURCE_LABELS: Readonly<Record<UpdateSettings['source'], string>> = { auto: '自动', npm: 'npm', github: 'GitHub' }
 
-/** Ways to reach GitHub, in display order; any other value is a mirror URL. */
-const GITHUB_MIRROR_LABELS: Readonly<Record<string, string>> = {
-  auto: '自动选择（先直连，再试镜像）',
-  direct: '直连 GitHub',
-  'gh-proxy.com': 'gh-proxy.com',
-  'github.ednovas.xyz': 'github.ednovas.xyz',
-  'ghfast.top': 'ghfast.top',
+const MIRROR_PLACEHOLDERS: Readonly<Record<'npm' | 'github', string>> = { npm: 'https://npm.example.com/', github: 'https://mirror.example.com/' }
+
+/** What the chosen source and mirror mean for the user. */
+function routeHint(source: UpdateSettings['source'], mirror: string): string {
+  if (source === 'auto') return '自动选择最快的线路。安装包都要核对 npm 官方的校验值。'
+  const name = SOURCE_LABELS[source]
+  if (mirror === 'auto') return `只从 ${name} 下载，自动选择直连和镜像中最快的。`
+  if (mirror === 'direct') return `直接从 ${name} 下载，不使用镜像。`
+  if (source === 'npm' && (mirror === 'npm-config' || !/^[a-z0-9.-]+$/.test(mirror))) return '只使用这个 npm 源，请确认它可信。'
+  return '只使用这个镜像，失效时请改回自动。镜像由第三方运营，安装包必须通过 npm 官方的校验才会安装。'
 }
 
 /** Self-update tab: status, release notes, and the source and proxy settings. */
@@ -87,7 +84,7 @@ export function UpdateTab(props: {
           <ReleaseNotes notes={update.notes} />
         </section>
       )}
-      <UpdateSource key={`${update.settings.source} ${update.settings.mirror} ${update.settings.proxy}`} settings={update.settings} disabled={disabled} onSave={save} />
+      <UpdateSource key={`${update.settings.source} ${update.settings.mirror} ${update.settings.proxy}`} settings={update.settings} mirrors={update.mirrors} disabled={disabled} onSave={save} />
       {update.last === undefined ? null : (
         <section className="aho-card">
           <h2 className="aho-card-title">最近一次更新</h2>
@@ -99,21 +96,25 @@ export function UpdateTab(props: {
   )
 }
 
-/** A select of named values, with a text field for any other value. */
-function NamedOrUrl(props: {
-  readonly label: string
-  readonly urlLabel: string
-  readonly placeholder: string
-  readonly names: Readonly<Record<string, string>>
+/** The mirror of one source: a select of named values, with a text field for any other URL. */
+function MirrorSelect(props: {
+  readonly source: 'npm' | 'github'
+  readonly mirrors: UpdateState['mirrors']
   readonly value: string
   readonly disabled: boolean
   readonly onChange: (value: string) => void
 }): ReactElement {
-  const [custom, setCustom] = useState(!Object.hasOwn(props.names, props.value))
+  const names: Record<string, string> = {
+    auto: '自动', direct: '直连', ...Object.fromEntries(props.mirrors[props.source].map(({ id, name }) => [id, name])),
+    ...(props.source === 'npm' ? { 'npm-config': '沿用 npm 配置' } : {}),
+  }
+  // A saved mirror that left the shared list stays visible, so the user can see what to change.
+  if (/^[a-z0-9][a-z0-9.-]*$/.test(props.value) && !Object.hasOwn(names, props.value)) names[props.value] = `${props.value}（已失效）`
+  const [custom, setCustom] = useState(!Object.hasOwn(names, props.value))
   return (
     <>
       <label className="aho-field">
-        <span>{props.label}</span>
+        <span>镜像</span>
         <select
           className="aho-select"
           value={custom ? 'custom' : props.value}
@@ -124,14 +125,14 @@ function NamedOrUrl(props: {
             props.onChange(other ? '' : event.target.value)
           }}
         >
-          {Object.entries(props.names).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          {Object.entries(names).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           <option value="custom">自定义</option>
         </select>
       </label>
       {custom ? (
         <label className="aho-field">
-          <span>{props.urlLabel}</span>
-          <input className="aho-input" value={props.value} disabled={props.disabled} placeholder={props.placeholder} onChange={(event) => props.onChange(event.target.value)} />
+          <span>镜像地址</span>
+          <input className="aho-input" value={props.value} disabled={props.disabled} placeholder={MIRROR_PLACEHOLDERS[props.source]} onChange={(event) => props.onChange(event.target.value)} />
         </label>
       ) : null}
     </>
@@ -140,6 +141,7 @@ function NamedOrUrl(props: {
 
 /** Settings card: switches apply at once, the source, mirror, and proxy after saving. */
 function UpdateSource(props: {
+  readonly mirrors: UpdateState['mirrors']
   readonly settings: UpdateSettings
   readonly disabled: boolean
   readonly onSave: (settings: Partial<UpdateSettings>) => void
@@ -148,13 +150,7 @@ function UpdateSource(props: {
   const [source, setSource] = useState(settings.source)
   const [mirror, setMirror] = useState(settings.mirror)
   const [proxy, setProxy] = useState(settings.proxy)
-  const changed = source.trim() !== settings.source || mirror.trim() !== settings.mirror || proxy.trim() !== settings.proxy
-  const incomplete = source.trim() === '' || (source === 'github' && mirror.trim() === '')
-  const hint = source === 'github'
-    ? '镜像由第三方运营，可能随时失效。安装包必须通过 npm 官方签名校验才会安装。'
-    : source === 'auto'
-      ? '依次尝试 npm 配置的源、npm 官方源、npmmirror 与 GitHub，不使用第三方 GitHub 镜像。'
-      : '安装包来自所选的源，请只选择可信的源。'
+  const changed = source !== settings.source || mirror.trim() !== settings.mirror || proxy.trim() !== settings.proxy
   return (
     <section className="aho-form">
       <h2 className="aho-card-title">更新设置</h2>
@@ -174,12 +170,23 @@ function UpdateSource(props: {
       </div>
       {settings.channel === 'beta' ? <p className="aho-hint">测试版可能不稳定。取消后不会退回旧版本，会停在当前版本，直到有更新的正式版。</p> : null}
       <div className="aho-form-grid">
-        <NamedOrUrl label="更新来源" urlLabel="npm 源地址" placeholder="https://npm.example.com/" names={UPDATE_SOURCE_LABELS} value={source} disabled={disabled} onChange={setSource} />
-        {source === 'github' ? (
-          <NamedOrUrl label="下载线路" urlLabel="镜像地址" placeholder="https://mirror.example.com/" names={GITHUB_MIRROR_LABELS} value={mirror} disabled={disabled} onChange={setMirror} />
-        ) : null}
+        <label className="aho-field">
+          <span>下载来源</span>
+          <select
+            className="aho-select"
+            value={source}
+            disabled={disabled}
+            onChange={(event) => {
+              setSource(event.target.value as UpdateSettings['source'])
+              setMirror('auto')
+            }}
+          >
+            {Object.entries(SOURCE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        {source === 'auto' ? null : <MirrorSelect key={source} source={source} mirrors={props.mirrors} value={mirror} disabled={disabled} onChange={setMirror} />}
       </div>
-      <p className="aho-hint">{hint}</p>
+      <p className="aho-hint">{routeHint(source, mirror)}</p>
       <details className="aho-notes" open={settings.proxy !== ''}>
         <summary>网络代理</summary>
         <label className="aho-field">
@@ -191,8 +198,8 @@ function UpdateSource(props: {
         <button
           type="button"
           className="aho-btn primary"
-          disabled={disabled || incomplete || !changed}
-          onClick={() => props.onSave({ source, proxy, ...(mirror.trim() === '' ? {} : { mirror }) })}
+          disabled={disabled || mirror.trim() === '' || !changed}
+          onClick={() => props.onSave({ source, mirror, proxy })}
         >
           保存更新设置
         </button>

@@ -24,7 +24,8 @@ cp -r <技能目录>/examples/demo demo
 
 `<技能目录>` 是 `skills/algohone` 在你电脑上的位置，见[技能目录在哪里](installation.md#技能目录在哪里)。
 
-想直接出新题时，在这个目录里打开 agent 会话，描述级别、知识点和测试点数量，写法见[出题指南](authoring.md#让-agent-出题)。
+想直接出新题时，在这个目录里打开 agent 会话，描述级别、知识点和测试点数量，写法见[出题指南](authoring.md#让-agent-出题)；
+也可以不用 AI，在面板中[新建题目](panel.md#新建题目)。
 
 ## 3. 查看进度
 
@@ -72,6 +73,8 @@ algohone build demo
 ```bash
 algohone panel
 ```
+
+在还没有题目的目录中第一次打开面板时，会先显示[引导](panel.md#引导)。这里已经有 `demo`，只在「总览」提示一次。
 
 打开「题目」页选中 `demo`，「下一步」会提示接下来该做什么。DeepSeek Harness 用户点击侧边栏的「算砚」即可。
 

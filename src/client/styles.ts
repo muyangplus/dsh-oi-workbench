@@ -312,6 +312,21 @@ export const STYLES = `
   cursor: pointer;
   transition: color 0.15s;
 }
+/* The count has a line of its own, so that four filters fit the narrow list with any number of problems. */
+.aho-filters button {
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0 2px;
+  line-height: 1.35;
+}
+.aho-filters button > span {
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
 .aho-views button {
   height: 30px;
   padding: 0 16px;
@@ -325,7 +340,7 @@ export const STYLES = `
 }
 :is(.aho-filters, .aho-views) > .aho-highlight {
   border-radius: 7px;
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 .aho-items {
@@ -339,7 +354,7 @@ export const STYLES = `
 /* Rows outside the visible part of a long list are not laid out or painted. */
 .aho-items > li {
   content-visibility: auto;
-  contain-intrinsic-size: auto 56px;
+  contain-intrinsic-size: auto 104px;
 }
 .aho-item {
   appearance: none;
@@ -394,6 +409,154 @@ export const STYLES = `
   color: var(--aho-text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Mixing in the text color keeps every hue readable on light and dark alike. */
+.aho-tag {
+  --aho-tint: var(--aho-text-2);
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--aho-tint) 14%, transparent);
+  color: color-mix(in srgb, var(--aho-tint) 44%, var(--aho-text));
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 18px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aho-tag.is-colored {
+  --aho-tint: oklch(0.64 0.17 var(--aho-hue));
+  background: color-mix(in srgb, var(--aho-tint) 20%, transparent);
+}
+/* Levels are outlined, so that they are not taken for a group of the same color. */
+.aho-tag.is-level {
+  flex: none;
+  max-width: 60%;
+  border-color: color-mix(in srgb, var(--aho-tint) 55%, transparent);
+  background: transparent;
+  font-weight: 600;
+}
+.aho-tag.is-tone-0 {
+  --aho-tint: var(--aho-success);
+}
+.aho-tag.is-tone-1 {
+  --aho-tint: var(--aho-warning);
+}
+.aho-tag.is-tone-2 {
+  --aho-tint: var(--aho-danger);
+}
+.aho-tag small {
+  margin-left: 4px;
+  font-size: 11px;
+  opacity: 0.8;
+}
+.aho-tag.is-choice {
+  appearance: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 21px;
+  cursor: pointer;
+}
+.aho-tag.is-choice:hover {
+  border-color: var(--aho-tint);
+}
+.aho-tag.is-choice.is-active {
+  border-color: var(--aho-brand-fill);
+  background: var(--aho-brand-fill);
+  color: var(--aho-on-brand);
+}
+.aho-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+}
+.aho-tags-more {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--aho-text-2);
+}
+.aho-search-row {
+  display: flex;
+  gap: 6px;
+}
+.aho-search-row > .aho-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.aho-search-row > .aho-btn {
+  flex: none;
+}
+.aho-search-row > .aho-btn.is-active {
+  border-color: var(--aho-brand);
+  color: var(--aho-brand);
+}
+.aho-tag-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: min(340px, 45vh);
+  padding: 10px 11px;
+  border: 1px solid var(--aho-border);
+  border-radius: 10px;
+  overflow: auto;
+}
+.aho-tag-filter h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.aho-tag-choices {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.aho-tag-choices.is-topics {
+  padding-left: 8px;
+  border-left: 2px solid var(--aho-border);
+}
+.aho-tag-foot,
+.aho-list-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.aho-list-count {
+  font-size: 12px;
+  color: var(--aho-text-2);
+}
+.aho-fields .aho-field.aho-swatch-field {
+  flex: 1 1 100%;
+}
+.aho-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.aho-swatches > .aho-tag {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: var(--aho-tint);
+  cursor: pointer;
+}
+.aho-swatches input {
+  margin: 0;
+  accent-color: var(--aho-brand-fill);
 }
 .aho-list-empty {
   padding: 18px 22px;
@@ -451,6 +614,8 @@ export const STYLES = `
   flex-direction: column;
   gap: 12px;
 }
+/* The gradient fills the border box: sized to the padding box it repeats under the border, and Chrome
+   then draws the whole height of a card again for every tile, which makes long cards stutter. */
 .aho-card,
 .aho-form,
 .aho-section,
@@ -458,7 +623,7 @@ export const STYLES = `
 .aho-detail > .aho-kv {
   border: 1px solid var(--aho-border);
   border-radius: 14px;
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   box-shadow: var(--aho-shadow);
 }
 .aho-section,
@@ -946,6 +1111,10 @@ export const STYLES = `
   padding: 6px 0;
   border-top: 1px solid var(--aho-border);
 }
+.aho-rows.is-long > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 42px;
+}
 .aho-rows > li:first-child {
   border-top: none;
 }
@@ -1163,7 +1332,7 @@ export const STYLES = `
   padding: 0 13px;
   border: 1px solid var(--aho-border-strong);
   border-radius: 9px;
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   color: var(--aho-text);
   font: inherit;
   font-size: 13px;
@@ -1176,7 +1345,7 @@ export const STYLES = `
   transform: scale(0.97);
 }
 .aho-btn:hover:not(:disabled) {
-  background: linear-gradient(var(--aho-hover), var(--aho-hover)), var(--aho-base);
+  background: linear-gradient(var(--aho-hover), var(--aho-hover)) border-box, var(--aho-base);
 }
 .aho-btn:disabled {
   opacity: 0.45;
@@ -1263,6 +1432,10 @@ export const STYLES = `
   line-height: 1.6;
   resize: vertical;
 }
+.aho-input.aho-masked {
+  resize: none;
+  -webkit-text-security: disc;
+}
 .aho-input.aho-source {
   font-family: var(--aho-mono);
   font-size: 12px;
@@ -1274,7 +1447,7 @@ export const STYLES = `
   outline: 2px solid var(--dsw-alias-monitor-focus-ring, var(--aho-brand));
   outline-offset: 1px;
 }
-[data-aho-view] :is(.aho-tab, .aho-item, .aho-views button):focus-visible {
+[data-aho-view] :is(.aho-tab, .aho-item, .aho-views button, .aho-tag):focus-visible {
   outline-offset: -2px;
 }
 .aho-input::placeholder {
@@ -1311,6 +1484,38 @@ export const STYLES = `
 .aho-fields .aho-field.is-tags {
   flex: 1 1 180px;
 }
+.aho-sign-in {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.aho-sign-in > .aho-form-grid {
+  align-self: stretch;
+}
+.aho-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--aho-track);
+}
+.aho-switch > button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--aho-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.aho-switch > button[aria-pressed='true'] {
+  background: var(--aho-base);
+  color: var(--aho-text);
+  font-weight: 600;
+  box-shadow: var(--aho-shadow);
+}
 .aho-pick-groups {
   display: flex;
   flex-direction: column;
@@ -1330,6 +1535,112 @@ export const STYLES = `
 }
 .aho-field > span {
   font-size: 12.5px;
+  color: var(--aho-text-2);
+}
+.aho-field > label {
+  font-size: 12.5px;
+  color: var(--aho-text-2);
+}
+.aho-new-row {
+  display: flex;
+  gap: 6px;
+}
+.aho-new-row > .aho-btn {
+  flex: 1 1 0;
+}
+.aho-topic-picker {
+  position: relative;
+}
+.aho-topic-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  height: auto;
+  min-height: 32px;
+  padding-block: 4px;
+  box-sizing: border-box;
+  cursor: text;
+}
+.aho-topic-box:focus-within {
+  border-color: var(--aho-blue);
+  outline: 3px solid color-mix(in srgb, var(--aho-blue) 30%, transparent);
+}
+[data-aho-view] .aho-topic-box > input {
+  flex: 1 1 90px;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.aho-topic-box > .aho-tag {
+  max-width: 100%;
+  line-height: 20px;
+  cursor: pointer;
+}
+.aho-topic-box > .aho-tag > span {
+  margin-left: 5px;
+  opacity: 0.7;
+}
+.aho-topic-box > .aho-tag:hover {
+  border-color: var(--aho-tint);
+}
+.aho-topic-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 200px;
+  max-height: 260px;
+  padding: 6px;
+  border: 1px solid var(--aho-border-strong);
+  border-radius: 10px;
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  overflow: auto;
+}
+/* The window scrolls, so a floating list would be cut off at its edge. */
+.aho-dock-window .aho-topic-list {
+  position: static;
+  max-height: 180px;
+  margin-top: 4px;
+  box-shadow: none;
+}
+.aho-dock-window .aho-fields:has(.aho-topic-picker) {
+  align-items: flex-start;
+}
+.aho-topic-list > .aho-hint {
+  margin: 6px;
+}
+.aho-topic-list h5 {
+  margin: 8px 6px 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--aho-text-2);
+}
+.aho-topic-list [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.aho-topic-list [role='option']:hover {
+  background: color-mix(in srgb, var(--aho-text) 6%, transparent);
+}
+.aho-topic-list [role='option'].is-active {
+  background: color-mix(in srgb, var(--aho-brand) 14%, transparent);
+}
+.aho-topic-list small {
+  flex: none;
+  font-size: 11.5px;
   color: var(--aho-text-2);
 }
 .aho-check {
@@ -1363,9 +1674,237 @@ export const STYLES = `
   padding: 6px 8px;
   border-radius: 7px;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 33px;
 }
 .aho-pick:hover {
   background: var(--aho-hover);
+}
+
+/* --- instructions for an agent --------------------------------------------- */
+.aho-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid var(--aho-border);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-overlay, var(--aho-base));
+  color: var(--aho-text);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.3);
+}
+.aho-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.aho-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+.aho-dialog h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.aho-dialog p {
+  overflow-wrap: anywhere;
+}
+.aho-instruction {
+  min-height: 60px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--aho-border);
+  border-radius: 9px;
+  background: var(--aho-subtle);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aho-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:is(ul.aho-inbox, .aho-inbox > ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aho-inbox-item strong {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.aho-inbox-actions {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+.aho-send {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aho-inbox-summary {
+  padding-left: 16px;
+  color: var(--aho-text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* --- first-start guide ------------------------------------------------------ */
+.aho-guide {
+  width: min(660px, calc(100vw - 32px));
+  padding: 22px 26px 18px;
+}
+.aho-guide[open] {
+  gap: 14px;
+}
+.aho-guide h2 {
+  font-size: 18px;
+}
+.aho-guide-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--aho-text-2);
+}
+.aho-guide-steps > li {
+  flex: 1 1 0;
+  padding-top: 7px;
+  border-top: 3px solid var(--aho-track);
+}
+.aho-guide-steps > .is-done {
+  border-color: var(--aho-brand-fill);
+}
+.aho-guide-steps > [aria-current] {
+  color: var(--aho-text);
+  font-weight: 600;
+}
+.aho-guide-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aho-guide-checks > li {
+  display: grid;
+  grid-template-columns: 8px 5em minmax(0, 1fr);
+  gap: 0 10px;
+  align-items: baseline;
+}
+.aho-guide-checks strong {
+  font-weight: 550;
+}
+.aho-guide-checks .aho-hint {
+  overflow-wrap: anywhere;
+}
+.aho-guide-series {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.aho-guide-series > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--aho-track);
+  border-radius: 11px;
+  cursor: pointer;
+}
+.aho-guide-series > .is-chosen {
+  border-color: var(--aho-brand-fill);
+  background: var(--aho-subtle);
+}
+.aho-guide-series .aho-hint {
+  grid-column: 2;
+}
+.aho-guide-changes {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+.aho-guide-changes > div {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr);
+}
+.aho-guide-changes dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.aho-guide-machine {
+  flex-wrap: nowrap;
+}
+.aho-guide-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--aho-subtle);
+}
+.aho-guide-tip.is-warn {
+  background: color-mix(in srgb, var(--aho-warning) 12%, transparent);
+}
+.aho-guide-skip {
+  margin-right: auto;
+}
+.aho-speed-total {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.aho-speed-total > strong {
+  flex: none;
+  font-size: 24px;
+  font-weight: 700;
+}
+.aho-speed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+.aho-speed > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  align-items: center;
+}
+.aho-speed dd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.aho-speed .aho-bar-value {
+  min-width: 4.8em;
+}
+.aho-speed-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--aho-track);
+}
+.aho-speed-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--aho-blue);
+}
+.aho-speed-track > i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--aho-text-2);
+}
+.aho-title-btn {
+  margin-left: auto;
 }
 
 /* --- banners / placeholders ------------------------------------------------ */
@@ -1394,6 +1933,9 @@ export const STYLES = `
 }
 .aho-banner .aho-btn {
   margin-left: auto;
+}
+.aho-banner .aho-btn.is-next {
+  margin-left: 0;
 }
 .aho-placeholder {
   display: flex;
@@ -1438,7 +1980,7 @@ export const STYLES = `
   max-height: 42%;
   min-height: 0;
   border-top: 1px solid var(--aho-border);
-  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
   animation: aho-rise 0.24s var(--aho-ease);
 }
 .aho-detail > .aho-log {
@@ -1959,6 +2501,287 @@ export const STYLES = `
   max-width: 150px;
 }
 
+/* --- operations on several entries ----------------------------------------- */
+.aho-items > li.has-tick {
+  position: relative;
+}
+.has-tick > input {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  left: 12px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  opacity: 0.45;
+  accent-color: var(--aho-brand-fill);
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.has-tick > .aho-item {
+  padding-left: 38px;
+}
+.has-tick:hover > input,
+.has-tick > input:is(:checked, :focus-visible) {
+  opacity: 1;
+}
+.has-tick.is-ticked > .aho-item:not(.is-active) {
+  background: color-mix(in srgb, var(--aho-blue) 8%, transparent);
+}
+.aho-dock {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--aho-border);
+  animation: aho-rise 0.2s var(--aho-ease);
+}
+.aho-dock.is-inline {
+  position: sticky;
+  bottom: -20px;
+  padding: 0;
+  border: none;
+}
+.aho-dock.is-inline > .aho-dock-window {
+  right: 0;
+  width: min(560px, 100%);
+}
+.aho-dock.is-narrow-only {
+  display: none;
+}
+.aho-dock-bar,
+.aho-dock-window {
+  border: 1px solid var(--aho-border-strong);
+  border-radius: 14px;
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)), var(--aho-base);
+}
+.aho-dock-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+}
+.aho-dock-bar > strong {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aho-dock-bar > .aho-btn.is-open:not(.primary) {
+  border-color: var(--aho-brand);
+  color: var(--aho-brand);
+}
+.aho-dock-window {
+  position: absolute;
+  right: 14px;
+  bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(760px, calc(100% - 28px));
+  max-height: min(60vh, 560px);
+  overflow: auto;
+  padding: 16px 18px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.18);
+  animation: aho-rise 0.18s var(--aho-ease);
+}
+.aho-dock-window > * {
+  flex: none;
+}
+.aho-dock-window > h3 {
+  padding-right: 34px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.aho-dock-window > .aho-btn.icon {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+}
+/* The window is a card already. */
+.aho-dock-window .aho-section {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+.aho-dock-window .aho-section > h3 {
+  font-size: 13px;
+}
+.aho-dock-bar > .aho-btn,
+.aho-dock .aho-btn.is-folded {
+  white-space: nowrap;
+}
+.aho-dock .aho-btn.is-folded {
+  display: none;
+}
+.aho-batch-list {
+  max-height: 240px;
+  overflow: auto;
+}
+.aho-batch-progress .aho-progress-bar {
+  display: block;
+  width: 100%;
+}
+.aho-topic-ticks > li > input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--aho-brand-fill);
+}
+
+@container (max-width: 900px) {
+  .aho-dock-bar > .aho-btn.is-foldable {
+    display: none;
+  }
+  .aho-dock .aho-btn.is-folded {
+    display: inline-flex;
+  }
+}
+.aho-section.aho-files {
+  container: aho-files / inline-size;
+  padding: 0;
+}
+.aho-files-split {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+}
+.aho-files-list {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 82vh;
+  padding: 8px;
+  overflow-y: auto;
+}
+.aho-files-list h4 {
+  margin: 0;
+  padding: 8px 8px 3px;
+  color: var(--aho-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.aho-files-list p {
+  margin: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.aho-files-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.aho-files-list button:hover {
+  background: var(--aho-hover);
+}
+.aho-files-list button.is-active {
+  background: var(--aho-selected);
+  color: var(--aho-brand);
+  font-weight: 600;
+}
+.aho-files-list button > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aho-files-list button > span + span {
+  flex: none;
+  color: var(--aho-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.aho-files-folder > button ~ button {
+  padding-left: 22px;
+}
+.aho-files-view {
+  min-width: 0;
+  border-left: 1px solid var(--aho-border);
+}
+.aho-files-view > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 47px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--aho-border);
+}
+.aho-files-view > header > strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aho-files-view > p {
+  margin: 0;
+  padding: 10px 16px 0;
+}
+.aho-files-mode {
+  display: flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--aho-hover);
+}
+.aho-files-mode button {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--aho-text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aho-files-mode button[aria-pressed="true"] {
+  background: linear-gradient(var(--aho-lift), var(--aho-lift)) border-box, var(--aho-base);
+  color: var(--aho-text);
+  font-weight: 600;
+}
+.aho-files-body {
+  padding: 14px 16px;
+}
+.aho-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.aho-files-text {
+  max-height: 75vh;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--aho-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  tab-size: 4;
+}
+:is(.aho-files-list, .aho-files-mode) button:focus-visible {
+  outline: 2px solid var(--aho-brand);
+  outline-offset: -2px;
+}
+@container aho-files (max-width: 520px) {
+  .aho-files-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aho-files-list {
+    position: static;
+    max-height: 240px;
+  }
+  .aho-files-view {
+    border-top: 1px solid var(--aho-border);
+    border-left: none;
+  }
+}
+
 @container (min-width: 701px) and (max-width: 1080px) {
   .aho-head {
     width: 57px;
@@ -1994,6 +2817,9 @@ export const STYLES = `
   }
 }
 @container (max-width: 700px) {
+  .aho-dock.is-narrow-only {
+    display: block;
+  }
   .aho-shell {
     flex-direction: column;
   }

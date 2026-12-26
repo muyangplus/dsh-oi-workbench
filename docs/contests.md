@@ -11,7 +11,14 @@
 新建或编辑比赛时，在「按条件选题」中填写一组或多组条件，每组包含题数、难度范围与知识点，点击「选题」随机选出。
 不满意时可以「换一批」，也可以移除个别题目再手动勾选，最后保存。
 
-- 难度与知识点取自 `spec.json` 的 `difficulty` 与 `tags`。难度也可以选择等级，知识点可以写别名，见[知识点与难度](presets.md#知识点与难度)。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/contest-pick-dark.png">
+  <img src="images/contest-pick-light.png" alt="按题数、难度与知识点选题，下方是选中的题目">
+</picture>
+
+按条件选题（0.7.0）。
+
+- 难度与知识点取自 `spec.json` 的 `difficulty` 与 `tags`。难度也可以选择等级，知识点可以输入名称、别名或大类搜索，见[知识点与难度](presets.md#知识点与难度)。
 - 一组中写了多个知识点时，满足一个即可。
 - 只选题面、标程与数据齐全的题。同一场比赛内不会重复。
 - 默认不选其他比赛计划中已有的题。勾选「允许选其他比赛用过的题」后可以选，但仍优先选没用过的。
@@ -137,6 +144,13 @@ python <技能目录>/generator/analyze_contest.py results.json --problems apple
 ## 多场分析
 
 把自己办的多场比赛放在一起，看哪些知识点得分低，再按这些薄弱点组下一场比赛。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/contest-trends-dark.png">
+  <img src="images/contest-trends-light.png" alt="各知识点每场的得分率与薄弱点">
+</picture>
+
+多场分析（0.7.0），成绩为模拟数据。
 
 ### 保存每个人的成绩
 

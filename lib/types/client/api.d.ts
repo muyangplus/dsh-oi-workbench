@@ -11,7 +11,7 @@
  *
  * @module @muyangplus/algohone/client/api
  */
-import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PresetDetail, ScoreBook, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, AnalysisJob, BatchJob, GitDiff, GitState, GitVersion, InboxState, PresetDetail, ProblemFiles, ProblemFileText, ScoreBook, ProblemStatement, PublishJob, SavedCheck, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Stylesheet of the formulas in a rendered statement. */
 export declare const KATEX_STYLESHEET = "/algohone/api/katex/katex.css";
 /** Readable success/failure result; never throws. */
@@ -29,12 +29,20 @@ export type ApiResult<T> = {
 export declare function fetchState(): Promise<ApiResult<WorkbenchState>>;
 /** Read the rendered statement of one problem. */
 export declare function fetchStatement(dir: string): Promise<ApiResult<ProblemStatement>>;
+/** List the files of one problem. */
+export declare function fetchFiles(dir: string): Promise<ApiResult<ProblemFiles>>;
+/** Read one file of a problem. */
+export declare function fetchFileText(dir: string, path: string): Promise<ApiResult<ProblemFileText>>;
 /** Read the texts and topics of one template preset. */
 export declare function fetchPreset(id: string): Promise<ApiResult<PresetDetail>>;
 /** Read the saved results of the checks of one problem. */
 export declare function fetchSavedChecks(dir: string): Promise<ApiResult<readonly SavedCheck[]>>;
 /** Read the running or most recent publication. */
 export declare function fetchPublishJob(): Promise<ApiResult<PublishJob | null>>;
+/** Read the instructions sent to agents and who is waiting for one. */
+export declare function fetchInbox(): Promise<ApiResult<InboxState>>;
+/** Read the running or most recent operation on many problems. */
+export declare function fetchBatch(): Promise<ApiResult<BatchJob | null>>;
 /** Read the running or most recent verification of each problem. */
 export declare function fetchVerifyJobs(): Promise<ApiResult<readonly VerifyJob[]>>;
 /** Read the running or most recent analysis of one contest plan. */

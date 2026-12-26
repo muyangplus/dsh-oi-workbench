@@ -322,7 +322,8 @@ def cover_latex(args, problems):
         "\\end{center}",
         "\\vspace{0.5em}",
         "\\small",
-        *(contest_tables(problems) if args.acm else exam_tables(problems)),
+        *(contest_tables(problems, args.languages) if args.listing else exam_tables(problems)),
+        *(["\\par\\noindent 可以使用的语言：" + args.languages_text] if len(args.languages) > 1 else []),
     ]
     # 空的 enumerate 会让 LaTeX 报错
     if args.notes:
@@ -341,9 +342,10 @@ def compile_lines(problems):
     return ["\\vspace{0.4em}", "\\noindent\\textbf{编译选项}", "\\par\\noindent 对于 C++ 语言：" + text]
 
 
-def factor_lines(problems):
-    """写明了 timeFactors、并且有语言放宽时限时说明；各题不同时逐题列出。"""
-    texts = [spec_support.factors_text(p["factors"]) if any(factor != 1 for factor in p["factors"].values()) else "" for p in problems]
+def factor_lines(problems, languages):
+    """写明了 timeFactors、并且有可用的语言放宽时限时说明；各题不同时逐题列出。"""
+    allowed = [{name: factor for name, factor in p["factors"].items() if name in languages} for p in problems]
+    texts = [spec_support.factors_text(factors) if any(factor != 1 for factor in factors.values()) else "" for factors in allowed]
     if not any(texts):
         return []
     text = texts[0] if len(set(texts)) == 1 else "；".join(
@@ -351,13 +353,13 @@ def factor_lines(problems):
     return ["\\par\\noindent 上表的时间限制适用于 C 与 C++，其他语言：" + text]
 
 
-def contest_tables(problems):
-    """XCPC 封面：题目列表与限制，没有文件名与测试点。"""
+def contest_tables(problems, languages):
+    """XCPC 与 IOI 封面：题目列表与限制，没有文件名与测试点。"""
     rows = [" & ".join((spec_support.letter(k), convert_inline(p["name"]), p["time"], p["memory"])) + " \\\\ \\hline"
             for k, p in enumerate(problems)]
     return ["\\begin{center}", "\\renewcommand{\\arraystretch}{1.3}", "\\begin{tabular}{|c|p{7cm}|c|c|}", "\\hline",
             "题号 & 题目名称 & 时间限制 & 内存限制 \\\\ \\hline", *rows, "\\end{tabular}", "\\end{center}",
-            *compile_lines(problems), *factor_lines(problems)]
+            *compile_lines(problems), *factor_lines(problems, languages)]
 
 
 def exam_tables(problems):
@@ -475,7 +477,9 @@ def main():
         preset = presets.Preset(args.preset)
     except ValueError as error:
         sys.exit("[error] %s" % error)
-    args.notes, args.acm = preset.cover["notes"], preset.rules["contest"] == "acm"
+    args.notes, args.languages, args.languages_text = preset.cover["notes"], preset.rules["languages"], preset.languages_text()
+    # 从标准输入读入的比赛没有文件名可列。
+    args.listing = preset.rules["contest"] == "acm" or (preset.rules["contest"] == "ioi" and preset.rules["io"] == "standard")
     args.subtitle = preset.cover["subtitle"] if args.subtitle is None else args.subtitle
     args.level = preset.cover["level"] if args.level is None else args.level
     for field in ("contest", "subtitle", "level", "time"):

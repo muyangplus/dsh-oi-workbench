@@ -22,39 +22,113 @@ For the standalone panel, you can set it with `--root <directory>`. Problem dire
 | Tab | Purpose |
 |---|---|
 | Overview (总览) | Overall progress, problems that need attention, and the status of contests, judge connections, and agent environments |
-| Problems (题目) | Search, filter, and [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
-| OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, enter credentials, and test the connection and login |
+| Problems (题目) | Search by name and topic, [filter](#filter-problems) by difficulty and topic, [create](#create-a-problem) or [import](authoring.md#import-existing-problems) problems, see progress and the next step, run checks, package, and publish |
+| OJ | Manage connections to Hydro, HOJ, SyncOJ, DOMjudge, QDUOJ, and UOJ, log in, and test the connection |
 | Contests (比赛) | Save contest plans, [pick problems by criteria](contests.md#pick-problems-by-criteria), build deliverables, export editorials, create contests, run the [post-contest analysis](contests.md#post-contest-analysis), and compare [several contests](contests.md#multi-contest-analysis) |
-| Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics and difficulty |
+| Templates (模板) | Switch, copy, and edit [template presets](presets.md), and manage topics, their groups, and difficulty |
 | Versions (版本) | [Save problem versions](#save-problem-versions) with git and push them to a remote repository |
 | Environments (环境) | Connect the skill and MCP server to each agent, or update and uninstall them, and check the compilers on your computer |
-| Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the update source, and the download route |
-| Help (帮助) | Requirements, and which command each button corresponds to |
+| Updates (更新) | Check for and install new versions, read the changelog, and set automatic updates, the source, and the mirror |
+| Help (帮助) | [Restart the guide](#guide), requirements, and which command each button corresponds to |
+
+The [guide](#guide) appears when you open the panel for the first time.
 
 - The navigation is on the left, with the refresh button at its bottom. In a narrow panel it shows only icons, whose names appear when you hover over them. In an even narrower one it moves to the top.
 - The Problems, OJ, Contests, and Environments tabs have a list and a details view. In a very narrow panel the list comes first, and you can go back after opening an item.
 - The panel refreshes when you switch back to its window.
 - Command output appears in the details of the selected problem. Output of other operations appears at the bottom of the panel.
 
+## Guide
+
+The guide appears the first time you open the panel on a computer. It has four steps, and you can click Skip (跳过引导) at any time:
+
+1. **Contest series**: choose NOI, ICPC / CCPC, IOI, or custom, and the [defaults of new problems and contests](presets.md#contest-series) follow it. Before you change to another series, you see which defaults would change.
+2. **Check your environment**: same as `algohone doctor`. It actually runs Python, g++, and other programs, and suggests a fix for anything that does not work.
+3. **Speed of your computer**: [compares it with a reference machine](checking.md#comparing-the-speed-of-your-computer). If the gap is large you get a suggestion, and settings change only when you click a button.
+4. **Get started**: links to create a problem, connect an agent, connect a judge, and change the template preset. What is already set up shows its current value.
+
+Click Restart the guide (重新引导) under Workbench (工作台) in Overview (总览), or in Help (帮助), to go through it again and measure the speed again. Your settings do not change unless you change an option.
+If you already have problems, contests, or judge connections, the guide does not open by itself, and Overview only mentions it once.
+
+## Filter problems
+
+Each row of the problem list shows the English name, Chinese title, difficulty, and topics of a problem. The title comes from `title` in `spec.json`. Topics that do not fit are shown as a number such as `+2`. Hover over it to see their names.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/beta-problems-dark.png">
+  <img src="../images/beta-problems-light.png" alt="Problem list and problem files, with the title, difficulty, topics, and progress of each problem">
+</picture>
+
+Problem list and details (0.8.0).
+
+- The search box accepts English names, Chinese titles, topics, aliases, groups, and difficulty levels. Separate several words with spaces, and a problem must match all of them.
+- Click Filter (筛选) to show difficulty levels and topic groups, each with its number of problems. After you choose a group, you can choose topics in it.
+- If the open problem does not match, it stays on the right with a notice above it. Click Show all problems (显示全部题目) to clear all conditions.
+- A problem must match both the difficulty and the topics. If you choose several levels, one is enough, and the same goes for topics.
+- Difficulty and topics come from the problem's `spec.json`. Levels and colors are set in [Topics and difficulty](presets.md#topics-and-difficulty).
+
+## Create a problem
+
+In the Problems (题目) tab, click New problem (新建题目), fill in the form, and click New problem (新建题目) in the form. This step does not use AI.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/beta-new-problem-dark.png">
+  <img src="../images/beta-new-problem-light.png" alt="Form for creating a problem">
+</picture>
+
+Creating a problem (0.8.0).
+
+- The directory is relative to the workspace root and ends with the English name, for example `graph/last-metro`. Missing parent directories are created, up to four levels. An existing directory is never overwritten.
+  The form warns about repeated names as you type. The same directory cannot be used. A name that a problem in another directory already has is allowed, but the two problems cannot be in the same contest.
+- Search for topics by name, alias, or group, and choose with the arrow keys and Enter. Click a chosen topic to remove it. The list comes from the [template preset](presets.md) in use.
+- The panel creates `spec.json`, a statement template, an editorial template, and a skeleton of the model solution from the template preset in use. A template that has not been edited does not count as done, so the progress still shows it as missing.
+- For special judge and interactive problems, write `checker/checker.cpp` or `checker/interactor.cpp` yourself.
+- Create and send to agent (新建并发送给 agent) also [sends an instruction](#send-instructions-to-an-agent) for writing the problem, including what you wrote under Ideas (想法).
+
+## Send instructions to an agent
+
+The panel can put instructions, such as completing files or reviewing a problem, into the agent conversation you already use. Replies and permission prompts stay in that conversation, and the panel only shows the status.
+
+1. Make the agent start receiving, as shown in the table below.
+2. Click Send to agent (发送给 agent) in the panel. A window shows the full instruction and who receives it. Confirm to send.
+3. The status goes from waiting (待取走) to in progress (进行中), then done (已完成) or not done (没有完成). The last two come with the result written by the agent.
+
+| Agent | How to start receiving | While waiting |
+|---|---|---|
+| DeepSeek Harness | Nothing to set up. Choose a conversation of the workbench directory when sending | The conversation is not affected |
+| OpenCode 2 | Nothing to set up if the [built-in panel](#opencode-built-in-panel) is installed. Instructions go to the open session | The conversation is not affected |
+| Claude Code | Say "开始接收算砚的指令" (start receiving AlgoHone instructions) once in the conversation. It runs a waiting command in the background | You can keep using the conversation |
+| Codex, Copilot CLI, OpenCode 1 | Say "开始接收算砚的指令" once in the conversation | The conversation is occupied. Press Esc to stop |
+| Cursor, Gemini CLI | Same as above, waiting at most 45 seconds at a time | The conversation is occupied and every wait uses quota, so send first and then ask it to fetch once |
+
+- The agent must be opened in the workbench directory, or in a directory above or below it, and must be [connected](installation.md).
+- You can also send when no agent is receiving, and the instruction waits to be fetched. You can withdraw it until then. After that, removing it only removes the record and does not stop the agent.
+- If no instruction arrives, the agent stops waiting after about one hour, or about four hours for Claude Code. Say the sentence again when you need it.
+- Tick "以后跳过确认，直接发送" (send without asking from now on) to turn the confirmation off. Turn it on again under Instructions for agents (发给 agent 的指令) in the Overview tab.
+- If several agents are receiving, choose one in the confirmation window. With the confirmation off, DeepSeek Harness uses the most recent conversation, and otherwise the first agent to fetch the instruction gets it.
+- Instructions are kept on this computer in `~/.algohone/inbox/`, not in the problem directory, and are removed seven days after they are done.
+- If you cannot send, use Copy prompt (复制提示词) next to it and paste the text into the conversation.
+
 ## Problem details
 
-The details are divided into five steps in the order of setting a problem. Each step shows its status. Click it to show its tools. What you have entered is kept when you switch:
+Opening a problem shows [its files](#view-problem-files) first. The five steps after that follow the order of setting a problem. Each step shows its status. Click it to show its tools. What you have entered is kept when you switch:
 
 | Step | Tools |
 |---|---|
+| Files (文件) | [View the statement, code, data, and other files](#view-problem-files) |
 | Write (编写) | See which files are missing, [duplicate search](checking.md#duplicate-search) |
 | Data (数据) | [Regenerate data](checking.md#regenerate-data), [validate data](checking.md#validate-data), [stress testing](checking.md#stress-testing) |
 | Verify (验题) | [Verify solutions](checking.md#verify-solutions), [local judging](checking.md#local-judging), [problem review](checking.md#problem-review) |
 | Publish (发布) | [Publish and update](#connect-a-judge-and-publish), [export packages](publishing.md#packaging) |
 | Versions (版本) | [Save, view, and restore this problem](#save-problem-versions) |
 
-The buttons next to the title are always available: [preview the statement](#preview-a-statement) (预览题面), [check the problem](checking.md#check-a-problem) (检查题目), and open the directory (打开目录).
+The buttons next to the title are always available: [check the problem](checking.md#check-a-problem) (检查题目) and open the directory (打开目录).
 
 "Next step" (下一步) at the top tells you what to do now. It is only a suggestion, and you can use the tools of other steps at any time:
 
 | Next step | When it appears | What to do |
 |---|---|---|
-| Complete the files | The statement, model solution, data, or samples are missing | Copy the prompt for the agent, or write them yourself |
+| Complete the files | The statement, model solution, data, or samples are missing | [Send it to an agent](#send-instructions-to-an-agent), or write them yourself |
 | Verify | Never verified, failed, or changed since | Start verification directly |
 | Publish | Verified but not published | Do a dry run and confirm. The package is built automatically, so you do not need to build it first |
 | Update | Changed locally after publishing | Compare with the online problem, then confirm the update |
@@ -66,9 +140,38 @@ The buttons next to the title are always available: [preview the statement](#pre
 - Import package (导入题目包) accepts zip files up to 1 GB. Import larger ones with `algohone import`.
 - Each contest plan keeps its latest post-contest analysis, which is deleted together with the plan. If you turn it on, individual scores are saved too, see [Where the data is stored](contests.md#where-the-data-is-stored).
 
-## Preview a statement
+## Batch operations
 
-Select a problem in the Problems (题目) tab and click Preview statement (预览题面) to see the formulas, tables, samples, and images in `problem.md`. After editing the file, click refresh.
+Tick the boxes in front of the titles in the Problems (题目) list, and a bar with operations appears at the bottom. Hold Shift and click to select a range. Select all (全选) only selects the problems that match the current filter.
+
+| Operation | Description |
+|---|---|
+| Check (检查) | Validate data, verify solutions, stress test, and check problems. You can choose only some of these. It is the same as [batch checking](checking.md#batch-checking) on the command line |
+| Edit difficulty and topics (改难度与知识点) | Search for topics to add or remove. Lists each problem before and after the change, then asks you to confirm |
+| Add to contest (加入比赛) | Add to an existing contest plan or create a new one |
+| Export (导出) | Generate packages for the chosen judge, or export statements for a [blind review](checking.md#blind-review) |
+| Publish (发布到 OJ) | Compares each problem first, lists those to create and to update, then asks you to confirm |
+| More (更多) | Save versions, regenerate data, and choose where batch operations are shown |
+
+- Under More (更多) you can show batch operations on the right instead. Both layouts offer the same operations, and the panel remembers your choice.
+- Batch checking and regenerating data use all processor cores by default. To keep using the computer meanwhile, choose a smaller number in 「最多同时处理」 (problems at once). Solutions are always verified one problem at a time, so that is not affected.
+- A batch runs in the background, one problem after another, and only one batch runs at a time. You can switch to other tabs or stop it at any time. Finished results are kept.
+- When a problem fails, the batch goes on with the next one, and at the end the failed problems are listed first with the reasons. Publishing stops after three failures in a row.
+- Regenerating data rewrites `data/`, and updating overwrites online problems. Both list the problems first and only run after you confirm. Problems cannot be deleted in batches.
+- In the Contests (比赛) tab you can build and delete several contest plans. In the Templates (模板) tab you can enable, disable, and merge several topics. Copy a built-in preset first to enable or disable its topics.
+
+## View problem files
+
+When you open a problem, the left side lists its files by statement, solutions, samples and data, generators and validators, and others. The right side shows the selected file, which is the statement at first.
+Files can only be viewed here. After editing a file, click refresh.
+
+- Directories such as `data/` and `sample/` are folded. Click one to open it. Missing files are marked in the list.
+- Markdown files can be switched between Preview (预览) and Source (原文). Other files are shown as they are.
+- Only the beginning of a large file is shown: 1 MB for Markdown and 64 KB for others. Binary files, files starting with a dot, and symbolic links cannot be viewed here.
+
+### Preview a statement
+
+The preview of `problem.md` shows formulas, tables, samples, and images.
 Above the preview, you can tick the [parts the statement contains](authoring.md#choose-what-a-statement-contains) and turn on [misleading sample explanations](authoring.md#misleading-sample-explanations).
 
 - Formulas are rendered with KaTeX. Those that cannot be recognized are marked in red, with their number shown at the top.
@@ -86,7 +189,10 @@ If the root is already in a git repository, that one is used.
 - **Push**: pushes to the remote repository you have already configured, using your computer's git login. Check the address and content first, then confirm. Remote content is never overwritten by force.
 
 Test data is not saved by default, and problems with a generator can [regenerate it](checking.md#regenerate-data). Handwritten inputs go in `generator/manual/` and are saved with the problem.
-For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Once you have saved with it ticked, later versions always include the data.
+For problems without a generator, tick Include test data (包含测试数据) or back it up separately. Data files that have been saved before are saved with the problem whenever they change. Source files in `data/`, such as a checker or interactor, are saved like any other file.
+
+Files ignored by `.gitignore` do not count as changes, and neither saving all problems nor saving a batch commits them. When you tick Include test data, the ignored files are listed first and are committed only after you click again to confirm.
+Ignored files in the versions are also listed before pushing, so that data committed by mistake does not reach the remote.
 Files over 100 MB cannot be saved because GitHub does not accept them. `data-backup/`, `.aho/`, and build outputs are not saved.
 
 Before pushing, the remote repository is accessed once without login information to see whether it is public. If it is public or this cannot be determined, you must tick a box before pushing.
@@ -96,22 +202,46 @@ The panel does not handle branches, merges, or conflicts. It stops and explains 
 
 ## Connect a judge and publish
 
-1. Add a connection in the OJ tab with the type, address, user name, and password, and click Save and log in (保存并登录). If you add it while publishing a problem or contest, you return to that page after logging in.
-2. If a connection has no credential, you can also enter it where you publish.
+1. Add a connection in the OJ tab with the type, address, and [login method](#login-methods), and click Save and log in (保存并登录). If you add it while publishing a problem or contest, you return to that page after logging in.
+2. If a connection is not logged in, you can also log in where you publish.
 3. Select a problem in the Problems (题目) tab and open Publish (发布). Do a dry run, check the plan, and confirm.
 4. After publishing to any judge except SyncOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
 5. If you change the problem later, click Compare online problem (核对线上题目) to see the differences and confirm the update, see [Update a published problem](publishing.md#update-a-published-problem).
 
-You can also provide credentials through environment variables. The credential name is in the Advanced settings (高级设置) of the connection and is filled in by default. It is the name of an environment variable, such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, not the password itself:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/publish-preview-dark.png">
+  <img src="../images/publish-preview-light.png" alt="Publish step of a problem, with a dry run, publishing, and package export">
+</picture>
 
-| Connection | With an account | Without an account |
+Publishing a problem (0.7.0) with an example connection.
+
+Write a Hydro domain other than the default in the address, for example `https://hydro.example.com/d/<domain>`.
+
+### Login methods
+
+Every judge has two methods. Enter an account and password (账号密码), and the workbench logs in and keeps the login. Or choose 粘贴登录信息 (paste login) and paste what you copied from the browser, and the workbench finds the login in it.
+The password is used once to log in and is not saved, except for DOMjudge.
+
+| Judge | After logging in with a password | Pasted login |
 |---|---|---|
-| Hydro | The credential is a password | The credential is the cookie from a browser login |
-| HOJ | The credential is a password | The credential is the token from a browser login |
-| SyncOJ | No account needed | The credential is an [access token](publishing.md#publish-to-syncoj) |
-| DOMjudge, QDUOJ, UOJ | An administrator who can manage problems. The credential is a password, see the [publishing notes](publishing.md#publish-to-domjudge-qduoj-or-uoj) | Not supported |
+| Hydro | Keeps the cookie, valid for about 30 days | The cookie from a browser login |
+| HOJ | Keeps the token, which expires after one day | The token in a request of the website. It is in the `Authorization` header, not in the cookie |
+| SyncOJ | Uses an administrator account to issue an access token for all sessions, valid for 7 days. It is named 算砚面板 and can be revoked in SyncOJ | An [access token](publishing.md#publish-to-syncoj) |
+| DOMjudge | Logins expire quickly, so the password stays in memory and is used to log in each time | The cookie from a browser login, which expires after about half an hour without use |
+| QDUOJ | Keeps the cookie | The cookie from a browser login, the only method for accounts with two-factor authentication |
+| UOJ Community | Keeps the cookie | The cookie from a browser login |
 
-For a non-default Hydro domain, include it in the address, for example `https://hydro.example.com/d/<domain>`.
+To paste a login:
+
+1. Log in to the judge with your browser, press F12, open the Network tab of the developer tools, and reload the page.
+2. Right-click any request to the judge and choose Copy as cURL. For HOJ, choose a request with `/api/` in its address.
+3. Paste all of it into the panel.
+
+You can also paste only the cookie, the token, all the request headers, or the cookie table of the developer tools. The workbench keeps only the login and drops the rest.
+What you copy is as sensitive as a password, so do not share it.
+
+A connection that is not logged in from the panel uses an environment variable. Its name is the credential name in the Advanced settings (高级设置), such as `HYDRO_PASSWORD` or `HOJ_TOKEN`, and is filled in by default.
+If the connection uses an account and password, the variable holds the password, otherwise a cookie or token. For SyncOJ it can only be an access token.
 
 ## Claude Code built-in panel
 
@@ -169,7 +299,7 @@ If you do not see a card, the tools still return text and work as usual.
 
 - The standalone panel only listens on your own computer and cannot be reached from others.
 - In DeepSeek Harness 0.2.2 and earlier, the panel API requires no login and only accepts access through an IP address or localhost. We recommend 0.2.3 or later.
-- The workbench never saves passwords in its own files. In DeepSeek Harness, its credential service stores them. Credentials entered in the standalone panel stay in memory, so after closing it you need to enter them again or use environment variables.
+- The workbench never saves passwords or logins in its own files. In DeepSeek Harness, its credential service stores logins. In the standalone panel they stay in memory, so after closing it you need to log in again or use environment variables.
 - The panel can only write credential names that start with `HYDRO_`, `HOJ_`, `SYNCOJ_`, `DOMJUDGE_`, `QDUOJ_`, `UOJ_`, or `AHO_`.
 - Pushing problem versions does not read or save your git account or token, and login information is removed from the repository address shown.
 - Updating a published problem always requires comparing and then confirming, and the online content is backed up first.

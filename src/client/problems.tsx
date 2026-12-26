@@ -3,52 +3,64 @@
  *
  * @module @muyangplus/algohone/client/problems
  */
-import { useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import { PACKAGE_LABELS } from '../api/contract.js'
-import type { BuildTarget, GitState, OjProfile, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import type { BatchJob, DifficultyLevel, GitState, OjProfile, PackageKind, ProblemEntry, WorkbenchState } from '../api/contract.js'
+import { chosenTopics, countGroups, indexProblems, matches } from '../api/filter.js'
+import type { IndexedProblem } from '../api/filter.js'
+import { BatchBar, BatchJobPage, BatchPage } from './batch.js'
 import { useSavedChecks } from './checks.js'
+import { CreateForm } from './create.js'
 import { DataTools } from './data-tools.js'
+import { FilesView } from './files.js'
 import { agentPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
 import type { Step } from './flow.js'
 import { changedFiles, GitSection } from './git.js'
-import { BoxIcon, CheckIcon, EyeIcon, FolderIcon, ListIcon, PlayIcon, UploadIcon } from './icons.js'
+import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, UploadIcon } from './icons.js'
 import { DetailHead, Dot, Highlight, Ring, Segments, SplitView } from './layout.js'
-import type { SplitItem } from './layout.js'
+import type { SplitItem, Ticks } from './layout.js'
+import { presetOf } from './presets.js'
 import { PublishForm } from './publish.js'
-import { CopyPrompt, ReviewSection } from './review.js'
-import { splitName, targetLabel } from './shared.js'
+import { ReviewSection } from './review.js'
+import { ProblemInbox, SendPrompt } from './send.js'
+import { localTitle, splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { SimilarSection } from './similar.js'
-import { StatementPreview } from './statement.js'
+import { NO_CHOICE, TagFilter, TagLine, tagLineKey, useTopics } from './tags.js'
 import { VerifySection } from './verify.js'
+import type { TimeoutChoice } from './verify.js'
 
 /** Groups of tools in the detail of a problem, in the order a problem goes through them. */
-export type ProblemView = 'write' | 'data' | 'verify' | 'publish' | 'git'
+export type ProblemView = 'files' | 'write' | 'data' | 'verify' | 'publish' | 'git'
 
 /** List rows by problem; an unchanged problem keeps its row. */
-const problemRows = new WeakMap<ProblemEntry, { readonly changed: number; readonly status: string; readonly item: SplitItem }>()
+const problemRows = new WeakMap<ProblemEntry, { readonly changed: number; readonly status: string; readonly tags: string; readonly item: SplitItem }>()
 
-function problemRow(problem: ProblemEntry, changed: number, profiles: readonly OjProfile[]): SplitItem {
+function problemRow(entry: IndexedProblem, levels: readonly DifficultyLevel[], changed: number, profiles: readonly OjProfile[]): SplitItem {
+  const { problem } = entry
+  const tags = tagLineKey(entry, levels)
   const status = problemStatus(problem, profiles)
   let row = problemRows.get(problem)
-  if (row === undefined || row.changed !== changed || row.status !== status) {
+  if (row === undefined || row.changed !== changed || row.status !== status || row.tags !== tags) {
     const item: SplitItem = {
       key: problem.name,
       title: splitName(problem.name).title,
+      alias: localTitle(problem),
       meta: changed === 0 ? status : (
         <>{status}<span className="aho-changed" title={`${changed} 个文件的改动没有保存为版本`}>改 {changed}</span></>
       ),
-      extra: <Segments label="出题进度" steps={progressOf(problem, profiles)} />,
+      extra: <><TagLine entry={entry} levels={levels} /><Segments label="出题进度" steps={progressOf(problem, profiles)} /></>,
     }
-    row = { changed, status, item }
+    row = { changed, status, tags, item }
     problemRows.set(problem, row)
   }
   return row.item
 }
 
 const PROBLEM_VIEWS: readonly { readonly key: ProblemView; readonly label: string }[] = [
+  { key: 'files', label: '文件' },
   { key: 'write', label: '编写' },
   { key: 'data', label: '数据' },
   { key: 'verify', label: '验题' },
@@ -57,7 +69,7 @@ const PROBLEM_VIEWS: readonly { readonly key: ProblemView; readonly label: strin
 ]
 
 /** Tools that belong to the next step of a problem. */
-function viewOf(problem: ProblemEntry, profiles: readonly OjProfile[]): ProblemView {
+export function viewOf(problem: ProblemEntry, profiles: readonly OjProfile[]): ProblemView {
   const step = nextStep(problem, profiles)
   if (step === 'update' || step === 'done') return 'publish'
   if (step !== 'write') return step
@@ -110,7 +122,15 @@ export function ProblemsTab(props: {
   readonly view: ProblemView | null
   readonly onView: (view: ProblemView) => void
   readonly startOpen: boolean
+  /** The form for a new problem is open. */
+  readonly creating: boolean
+  readonly onCreating: (creating: boolean) => void
   readonly onSelect: (name: string) => void
+  readonly ticks: Ticks
+  /** The running or last operation on several problems. */
+  readonly job: BatchJob | null
+  readonly onDismiss: () => void
+  readonly onOpen: (name: string) => void
   readonly onImport: (file: File) => void
   readonly onConnect: () => void
   /** Output of the last command on this problem. */
@@ -120,18 +140,46 @@ export function ProblemsTab(props: {
   const { problem } = props
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<ProblemFilter>('all')
-  const [targets, setTargets] = useState<Record<string, BuildTarget>>({})
+  const [filtering, setFiltering] = useState(false)
+  const [choice, setChoice] = useState(NO_CHOICE)
+  const topics = useTopics(props.state)
+  const levels = presetOf(props.state, undefined).levels
+  const index = useMemo(() => indexProblems(problems, levels, topics?.topics ?? [], topics?.groups ?? []), [problems, levels, topics])
+  const counts = useMemo(() => countGroups(index, topics?.groups ?? []), [index, topics])
+  // With the batch page on the right, a click on a problem leaves it and ticking comes back to it.
+  const [away, setAway] = useState(false)
+  // A narrow panel shows the list or the page, so there the page is opened with a button.
+  const [opened, setOpened] = useState(false)
+  const [targets, setTargets] = useState<Record<string, PackageKind>>({})
+
+  const showAll = (): void => { setQuery(''); setFilter('all'); setChoice(NO_CHOICE) }
+  const form = !props.creating ? null : (
+    <CreateForm
+      state={props.state}
+      topics={topics}
+      busy={props.busy}
+      run={props.run}
+      onCreated={(name) => { setAway(true); props.onSelect(name); showAll() }}
+      onCancel={() => props.onCreating(false)}
+    />
+  )
+  const createButton = (
+    <button type="button" className="aho-btn primary" disabled={props.busy !== null} onClick={() => props.onCreating(true)}><PlusIcon size={13} />新建题目</button>
+  )
+  const toggle = props.ticks.toggle
+  const tick = useCallback((key: string, order?: readonly string[]): void => { setAway(false); toggle(key, order) }, [toggle])
 
   if (problem === undefined) {
+    if (form !== null) return <div className="aho-page">{form}</div>
     return (
       <div className="aho-page">
         <div className="aho-placeholder">
-          <h2>还没有发现题目包</h2>
-          <p>
-            在工作台根目录下创建题目目录（含 <code className="aho-code">spec.json</code>）后点击刷新。
-          </p>
-          <p>也可以导入 Hydro、HOJ 或 Polygon 的题目包。</p>
-          <ImportButton busy={props.busy} onImport={props.onImport} />
+          <h2>还没有题目</h2>
+          <p>新建一道题，或导入 Hydro、HOJ、Polygon 的题目包。</p>
+          <div className="aho-row">
+            {createButton}
+            <ImportButton busy={props.busy} onImport={props.onImport} />
+          </div>
           <p className="aho-hint">当前根目录：<code className="aho-code">{props.state.root}</code></p>
         </div>
       </div>
@@ -139,35 +187,58 @@ export function ProblemsTab(props: {
   }
 
   const { profiles } = props.state.oj
-  const groupOf = (entry: ProblemEntry): ProblemFilter => FILTER_OF[nextStep(entry, profiles)]
-  const groups = problems.map(groupOf)
-  const words = query.trim().toLowerCase()
-  const shown = problems.filter((entry) => entry.name.toLowerCase().includes(words)
-    && (filter === 'all' || groupOf(entry) === filter))
-  const filters: readonly { readonly key: ProblemFilter; readonly label: string }[] = [
-    { key: 'all', label: `全部 ${problems.length}` },
-    { key: 'wip', label: `制作中 ${groups.filter((group) => group === 'wip').length}` },
-    { key: 'ready', label: `待发布 ${groups.filter((group) => group === 'ready').length}` },
-    { key: 'done', label: `已发布 ${groups.filter((group) => group === 'done').length}` },
+  const groups = problems.map((entry) => FILTER_OF[nextStep(entry, profiles)])
+  const wanted = { text: query, levels: choice.levels, topics: chosenTopics(counts, choice.groups, choice.topics) }
+  const shown = index.filter((entry, at) => (filter === 'all' || groups[at] === filter) && matches(entry, wanted))
+  const chosen = choice.levels.size + choice.groups.size + choice.topics.size
+  const hidden = !shown.some((entry) => entry.problem === problem)
+  const { ticks, job } = props
+  const picked = problems.filter((entry) => ticks.picked.has(entry.name))
+  const allShown = shown.length > 0 && shown.every((entry) => ticks.picked.has(entry.problem.name))
+  const tickShown = (): void => {
+    const names = new Set(shown.map((entry) => entry.problem.name))
+    const others = picked.map((entry) => entry.name).filter((name) => !names.has(name))
+    ticks.set(allShown ? others : [...others, ...names])
+  }
+  const paged = props.state.batchView === 'page'
+  const batch = { state: props.state, git: props.git, selected: picked, disabled: props.busy !== null, run: props.run, onConnect: props.onConnect, onClear: () => ticks.set([]) }
+  const page = !paged || away ? null
+    : job !== null ? <BatchJobPage job={job} state={props.state} disabled={props.busy !== null} run={props.run} onDismiss={props.onDismiss} onOpenProblem={(name) => { setAway(true); props.onOpen(name) }} />
+      : picked.length > 0 ? <BatchPage {...batch} /> : null
+  const filters: readonly { readonly key: ProblemFilter; readonly label: string; readonly count: number }[] = [
+    { key: 'all', label: '全部', count: problems.length },
+    { key: 'wip', label: '制作中', count: groups.filter((group) => group === 'wip').length },
+    { key: 'ready', label: '待发布', count: groups.filter((group) => group === 'ready').length },
+    { key: 'done', label: '已发布', count: groups.filter((group) => group === 'done').length },
   ]
 
   return (
+    <>
     <SplitView
       label="题目列表"
-      items={shown.map((entry) => problemRow(entry, changedFiles(props.git, entry.name), profiles))}
-      selected={problem.name}
-      onSelect={props.onSelect}
+      items={shown.map((entry) => problemRow(entry, levels, changedFiles(props.git, entry.problem.name), profiles))}
+      selected={form === null ? problem.name : undefined}
+      onSelect={(name) => { setAway(true); props.onSelect(name) }}
+      ticks={{ ...ticks, toggle: tick }}
       startOpen={props.startOpen}
+      forceOpen={form !== null || page !== null && opened}
+      onBack={() => { props.onCreating(false); setOpened(false) }}
       top={(
         <div className="aho-list-top">
-          <input
-            className="aho-input"
-            type="search"
-            aria-label="搜索题目"
-            placeholder="搜索题目"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+          <div className="aho-search-row">
+            <input
+              className="aho-input"
+              type="search"
+              aria-label="搜索题目"
+              placeholder="搜索题名、知识点"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <button type="button" className={chosen === 0 ? 'aho-btn' : 'aho-btn is-active'} aria-expanded={filtering} onClick={() => setFiltering(!filtering)}>
+              筛选{chosen === 0 ? '' : ` ${chosen}`}
+            </button>
+          </div>
+          {filtering ? <TagFilter index={index} levels={levels} counts={counts} choice={choice} onChange={setChoice} /> : null}
           <div className="aho-filters" role="group" aria-label="筛选题目">
             {filters.map((entry) => (
               <button
@@ -177,17 +248,30 @@ export function ProblemsTab(props: {
                 aria-pressed={entry.key === filter}
                 onClick={() => setFilter(entry.key)}
               >
-                {entry.label}
+                {entry.label}<span>{entry.count}</span>
               </button>
             ))}
             <Highlight />
           </div>
-          <ImportButton busy={props.busy} onImport={props.onImport} />
+          <div className="aho-new-row">
+            {createButton}
+            <ImportButton busy={props.busy} onImport={props.onImport} />
+          </div>
+          <div className="aho-list-count">
+            <span aria-live="polite">{shown.length === problems.length ? `共 ${problems.length} 道` : `符合 ${shown.length} 道`}{picked.length === 0 ? '' : `，已选 ${picked.length} 道`}</span>
+            <button type="button" className="aho-link" disabled={shown.length === 0} onClick={() => { setAway(false); tickShown() }}>{allShown ? '取消全选' : '全选'}</button>
+          </div>
         </div>
       )}
       empty={<p className="aho-list-empty">没有符合条件的题目</p>}
     >
-      <ProblemDetail
+      {form !== null || page !== null || !hidden ? null : (
+        <div className="aho-banner is-warn" role="status">
+          <span>左侧的列表中没有这道题：{splitName(problem.name).title} 不符合当前的搜索或筛选条件。</span>
+          <button type="button" className="aho-btn small" onClick={showAll}>显示全部题目</button>
+        </div>
+      )}
+      {form ?? page ?? <ProblemDetail
         key={problem.name}
         state={props.state}
         git={props.git}
@@ -196,12 +280,22 @@ export function ProblemsTab(props: {
         run={props.run}
         view={props.view}
         onView={props.onView}
-        target={targets[problem.name] ?? 'both'}
+        target={targets[problem.name] ?? 'hydro'}
         onTarget={(target) => setTargets((current) => ({ ...current, [problem.name]: target }))}
         onConnect={props.onConnect}
         output={props.output}
-      />
+      />}
     </SplitView>
+    {form !== null || page !== null && opened || job !== null && !paged || picked.length === 0 && job === null ? null : !paged ? <BatchBar {...batch} /> : (
+      <div className={page === null ? 'aho-dock' : 'aho-dock is-narrow-only'} role="region" aria-label="批量操作">
+        <div className="aho-dock-bar">
+          <strong>{job !== null ? job.title : `已选 ${picked.length} 道题`}</strong>
+          <button type="button" className="aho-btn primary" onClick={() => { setAway(false); setOpened(true) }}>批量操作</button>
+          {job !== null ? null : <button type="button" className="aho-btn ghost" onClick={() => ticks.set([])}>清除</button>}
+        </div>
+      </div>
+    )}
+    </>
   )
 }
 
@@ -216,6 +310,7 @@ const WRITTEN: readonly { readonly label: string; readonly file: string }[] = [
 /** One line under the name of each group of tools: where the problem stands there. */
 function viewNote(view: ProblemView, problem: ProblemEntry, profiles: readonly OjProfile[], git: GitState | null): { readonly text: string; readonly done: boolean } {
   const missing = missingFiles(problem)
+  if (view === 'files') return { text: '查看内容', done: false }
   if (view === 'write') {
     const absent = WRITTEN.filter((entry) => missing.includes(entry.label)).map((entry) => entry.label)
     return { text: absent.length === 0 ? '文件齐全' : `缺${absent.join('、')}`, done: absent.every((label) => label === '题解') }
@@ -235,7 +330,7 @@ function viewNote(view: ProblemView, problem: ProblemEntry, profiles: readonly O
 /** Heading and explanation of the next step. */
 function stepText(step: Step, problem: ProblemEntry, profiles: readonly OjProfile[]): readonly [string, string] {
   const missing = missingFiles(problem).filter((label) => label !== '题解')
-  if (step === 'write') return [`下一步：补齐${missing.join('、')}`, '可以把提示词交给 agent，也可以自己编写。补齐后检查一次。']
+  if (step === 'write') return [`下一步：补齐${missing.join('、')}`, '可以交给 agent，也可以自己编写。补齐后检查一次。']
   if (step === 'verify') {
     if (problem.verified === 'failed') return ['下一步：处理没有通过的解法', '不符合预期的解法与原因列在「验题」中，修正后重新验题。']
     if (problem.verified === 'pending') return ['下一步：复测', '上次验题时机器正忙，有的测试点不能确定是否超时。空闲后重新验题，只会重跑这些测试点。']
@@ -257,18 +352,15 @@ function ProblemDetail(props: {
   readonly run: RunAction
   readonly view: ProblemView | null
   readonly onView: (view: ProblemView) => void
-  readonly target: BuildTarget
-  readonly onTarget: (target: BuildTarget) => void
+  readonly target: PackageKind
+  readonly onTarget: (target: PackageKind) => void
   readonly onConnect: () => void
   readonly output: ReactNode
 }): ReactElement {
   const { problem, target } = props
   const { profiles } = props.state.oj
   const disabled = props.busy !== null
-  const [preview, setPreview] = useState(false)
-  // Decided once, so that finishing a step does not take its result off the screen.
-  const [first] = useState(() => viewOf(problem, profiles))
-  const view = props.view ?? first
+  const view = props.view ?? 'files'
   const { folder, title } = splitName(problem.name)
   const step = nextStep(problem, profiles)
   const [heading, explanation] = stepText(step, problem, profiles)
@@ -284,19 +376,14 @@ function ProblemDetail(props: {
   const check = (): void => {
     void props.run(`check:${problem.path}`, `检查 ${problem.name}`, { kind: 'check', dir: problem.path })
   }
-  const verify = (): void => {
+  const verify = (onTimeout?: TimeoutChoice): void => {
     props.onView('verify')
-    void props.run(`verify:${problem.path}`, `一键验题 ${problem.name}`, { kind: 'verify', dir: problem.path })
+    void props.run(`verify:${problem.path}`, `一键验题 ${problem.name}`, { kind: 'verify', dir: problem.path, ...(onTimeout === undefined ? {} : { onTimeout }) })
   }
 
   return (
     <>
-      <DetailHead title={title} note={folder}>
-        {problem.badges.hasProblemMd ? (
-          <button type="button" className="aho-btn" onClick={() => setPreview(!preview)}>
-            {preview ? <ListIcon size={13} /> : <EyeIcon size={13} />}{preview ? '返回出题进度' : '预览题面'}
-          </button>
-        ) : null}
+      <DetailHead title={title} note={[localTitle(problem), folder].filter((text) => text !== undefined).join('，')}>
         <button type="button" className="aho-btn" disabled={disabled} onClick={check}>
           <CheckIcon size={13} />检查
         </button>
@@ -310,19 +397,16 @@ function ProblemDetail(props: {
         </button>
       </DetailHead>
 
-      {preview ? <StatementPreview problem={problem} state={props.state} disabled={disabled} run={props.run} /> : null}
-
-      {/* 预览时只隐藏，保留各表单已填的内容。 */}
-      <div className="aho-workflow" hidden={preview}>
+      <div className="aho-workflow">
         <section className="aho-next">
           <Ring value={done} total={progress.length} text={`${done}/${progress.length}`} />
           <div>
             <h3>{heading}</h3>
             <p>{explanation}{step !== 'write' && missingFiles(problem).includes('题解') ? '题解还没有写，不影响这一步。' : ''}</p>
           </div>
-          {step === 'write' || problem.verified === 'failed' && step === 'verify' ? <CopyPrompt text={agentPrompt(problem)} primary /> : null}
+          {step === 'write' || problem.verified === 'failed' && step === 'verify' ? <SendPrompt label={`继续制作 ${problem.name}`} about={problem.name} text={agentPrompt(problem)} primary /> : null}
           {step === 'verify' ? (
-            <button type="button" className={problem.verified === 'failed' ? 'aho-btn' : 'aho-btn primary'} disabled={disabled} onClick={verify}>
+            <button type="button" className={problem.verified === 'failed' ? 'aho-btn' : 'aho-btn primary'} disabled={disabled} onClick={() => verify()}>
               <PlayIcon size={13} />{verifying ? '正在验题' : problem.verified === 'none' ? '开始验题' : '重新验题'}
             </button>
           ) : null}
@@ -332,10 +416,15 @@ function ProblemDetail(props: {
             </button>
           ) : null}
         </section>
+        <ProblemInbox name={problem.name} />
 
         <StepBar problem={problem} profiles={profiles} git={props.git} view={view} stale={stale} onView={props.onView} />
 
         {/* 切换分组时只隐藏，保留各表单已填的内容。 */}
+        <div className="aho-view" hidden={view !== 'files'}>
+          <FilesView problem={problem} state={props.state} active={view === 'files'} disabled={disabled} run={props.run} />
+        </div>
+
         <div className="aho-view" hidden={view !== 'write'}>
           <section className="aho-section">
             <h3>题目文件</h3>
@@ -366,9 +455,12 @@ function ProblemDetail(props: {
             checks={checks}
             active={verifying}
             disabled={disabled}
-            onStart={verify}
+            onStart={() => verify()}
+            onChoose={verify}
             retest={props.state.retest}
             onRetest={(enabled) => void props.run('retest', '保存重测设置', { kind: 'retest-save', settings: { enabled } })}
+            judging={props.state.judging}
+            onJudging={(settings) => void props.run('judging', '保存超时的判断方式', { kind: 'judging-save', settings })}
           />
           <JudgeForm problem={problem} disabled={disabled} run={props.run} />
           <ReviewSection problem={problem} state={props.state} active={view === 'verify'} busy={disabled} />
@@ -388,10 +480,10 @@ function ProblemDetail(props: {
                   className="aho-select"
                   value={target}
                   disabled={disabled}
-                  onChange={(event) => props.onTarget(event.target.value as BuildTarget)}
+                  onChange={(event) => props.onTarget(event.target.value as PackageKind)}
                 >
-                  {(['both', ...Object.keys(PACKAGE_LABELS)] as BuildTarget[]).map((value) => (
-                    <option key={value} value={value}>{targetLabel(value)}</option>
+                  {(Object.keys(PACKAGE_LABELS) as PackageKind[]).map((value) => (
+                    <option key={value} value={value}>{PACKAGE_LABELS[value]}</option>
                   ))}
                 </select>
               </label>
@@ -399,7 +491,7 @@ function ProblemDetail(props: {
                 type="button"
                 className="aho-btn"
                 disabled={disabled}
-                onClick={() => void props.run(`build:${problem.path}`, `构建 ${problem.name}（${targetLabel(target)}）`, { kind: 'build', dir: problem.path, target })}
+                onClick={() => void props.run(`build:${problem.path}`, `构建 ${problem.name}（${PACKAGE_LABELS[target]}）`, { kind: 'build', dir: problem.path, target })}
               >
                 <BoxIcon size={13} />构建
               </button>

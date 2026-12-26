@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -14,6 +14,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { ProcessCredentials } from '../lib/api/credentials.js'
+import { readLogin } from '../lib/api/login-text.js'
 import { verifiedState } from '../lib/api/flow.js'
 import { WorkbenchService } from '../lib/api/service.js'
 
@@ -104,7 +105,7 @@ function hydro(t, home, { importFails = false } = {}) {
     const path = req.url.replace('/d/system', '')
     if (path === '/login') {
       const form = new URLSearchParams(body.toString())
-      if (form.get('password') !== SECRET) return reply(res, 403, { error: { message: 'LoginError', params: [form.get('uname')] } })
+      if (form.get('password') !== SECRET) return reply(res, 403, { error: { message: 'Invalid password for user {0}.', name: 'LoginError', params: [form.get('uname')] } })
       // 与 Hydro 一致：不声明 JSON 时以 302 跳转，登录 Cookie 只出现在这一个响应里。
       return reply(res, json ? 200 : 302, { url: '/' }, { 'set-cookie': ['sid=abc; path=/; httponly', 'sid.sig=def; path=/'], ...(json ? {} : { location: '/' }) })
     }
@@ -245,7 +246,7 @@ async function hoj(t) {
 
 /** SyncOJ 的对外接口，行为与它的 docs/reference/integration-api.md 一致。 */
 async function syncoj(t, home) {
-  const state = { api: 1, applied: [], failApply: undefined,
+  const state = { api: 1, applied: [], issued: [], failApply: undefined,
     contests: [{ id: 3, name: '春季赛', status: 'draft' }, { id: 4, name: '期中', status: 'running' }, { id: 5, name: '期末', status: 'draft', inWindow: true }],
     problems: new Map([[3, new Set()], [4, new Set()], [5, new Set()]]) }
   const refuse = (res, status, code, details) => reply(res, status, { detail: code, code, details })
@@ -254,6 +255,17 @@ async function syncoj(t, home) {
     if (path === '/healthz') {
       assert.equal(req.headers.authorization, undefined, '确认版本前不应发送令牌')
       return reply(res, 200, { ok: true, version: '0.7.0', ...(state.api === undefined ? {} : { integration_api: state.api }) })
+    }
+    if (path === '/api/v1/admin/login') {
+      const good = JSON.parse(body).username === 'root' && JSON.parse(body).password === SECRET
+      return good ? reply(res, 200, { token: 'session1', username: 'root' }) : refuse(res, 401, 'bad_credentials')
+    }
+    if (req.headers.authorization === 'Bearer session1') {
+      if (path === '/api/v1/admin/access-tokens') {
+        state.issued.push(JSON.parse(body))
+        return reply(res, 200, { token: TOKEN })
+      }
+      if (path === '/api/v1/admin/logout') return reply(res, 200, { ok: true })
     }
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return refuse(res, 401, 'access_token_invalid')
     if (path === '/api/v1/admin/contests') {
@@ -309,7 +321,8 @@ function domjudge(t) {
       res.writeHead(200)
       return res.end(zip([...state.problems.values()].find((entry) => entry.number === Number(number)).files))
     }
-    if (req.headers.authorization !== `Basic ${Buffer.from(`root:${SECRET}`).toString('base64')}`) return reply(res, 401, { code: 401, message: '' })
+    // 与 DOMjudge 一致：API 也认网页的会话
+    if (!signedIn && req.headers.authorization !== `Basic ${Buffer.from(`root:${SECRET}`).toString('base64')}`) return reply(res, 401, { code: 401, message: '' })
     if (path === 'GET /api/v4/user') return reply(res, 200, { username: 'root', roles: state.roles })
     if (path === 'GET /api/v4/contests') {
       // 不写明时只返回已经激活的比赛
@@ -414,7 +427,7 @@ function uoj(t) {
     if (!(req.headers.cookie ?? '').includes('UOJSESSID=u1') || (req.method === 'POST' && form._token !== 'tok1')) return page('This page has expired.')
     if (req.url === '/login') return page(form.password === createHmac('md5', 'salt1').update(SECRET).digest('hex') ? 'ok' : 'failed')
     if (req.url.startsWith('/problems')) {
-      if (req.method === 'GET') return page(`${[...state.problems].filter(([, entry]) => !req.url.includes('search') || entry.title === 'New Problem').map(([id]) => `<td>#${id}</td>`).join('')}${state.super ? '<button name="submit-new_problem">' : ''}`)
+      if (req.method === 'GET') return page(`${[...state.problems].filter(([, entry]) => !req.url.includes('search') || entry.title === 'New Problem').map(([id]) => `<td>#${id}</td>`).join('')}${state.super ? '<input type="hidden" name="_token" value="tok1" /><button name="submit-new_problem">' : ''}`)
       state.problems.set(String(state.problems.size + 1), { title: 'New Problem', hidden: true, markdown: '', files: {}, conf: '' })
       return back()
     }
@@ -466,9 +479,11 @@ function workbench(t) {
   const home = mkdtempSync(join(tmpdir(), 'aho-publish-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   cpSync(DEMO, join(home, 'ws', 'apple'), { recursive: true })
-  const service = new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials: new ProcessCredentials() })
+  const credentials = new ProcessCredentials()
+  const service = new WorkbenchService({ rootDir: join(home, 'ws'), homeDir: join(home, 'data'), python: PYTHON, credentials })
   return {
     home,
+    credentials,
     service,
     connect: (profile) => service.act({ kind: 'oj-save', profile: { id: 'oj', name: '测试站', user: 'root', credentialEnv: 'AHO_TEST_SECRET', ...profile } }),
     async publish(input) {
@@ -488,7 +503,7 @@ test('Hydro：登录、预演、发布与重复编号', async (t) => {
   const oj = await hydro(t, home)
   await connect({ kind: 'hydro', base: oj.base })
   const login = () => service.act({ kind: 'oj-login', id: 'oj' })
-  await assert.rejects(login, /凭据 AHO_TEST_SECRET 尚未设置/)
+  await assert.rejects(login, /还没有登录.*AHO_TEST_SECRET/)
 
   const preview = await service.act({ kind: 'publish', dir: 'apple', profileId: 'oj' })
   assert.equal(preview.ok, true, preview.message)
@@ -499,9 +514,9 @@ test('Hydro：登录、预演、发布与重复编号', async (t) => {
   await set('wrong')
   const rejected = await login()
   assert.equal(rejected.ok, false)
-  assert.match(rejected.message, /LoginError/)
+  assert.match(rejected.message, /用户名或密码错误/)
   const saved = await set(SECRET)
-  assert.deepEqual(saved.state.credentials, { AHO_TEST_SECRET: { configured: true, source: 'memory' } })
+  assert.deepEqual(saved.state.credentials, { oj: { configured: true, source: 'memory' } })
   assert.ok(!JSON.stringify(saved).includes(SECRET))
   assert.equal((await login()).ok, true)
 
@@ -524,7 +539,7 @@ test('Hydro：登录、预演、发布与重复编号', async (t) => {
 
   for (const name of readdirSync(join(home, 'data'))) assert.ok(!readFileSync(join(home, 'data', name), 'utf8').includes(SECRET))
   await service.act({ kind: 'oj-credential-clear', id: 'oj' })
-  await assert.rejects(login, /尚未设置/)
+  await assert.rejects(login, /还没有登录/)
 })
 
 test('Hydro：没有用户名时凭据是 Cookie，失效时给出原因', async (t) => {
@@ -535,6 +550,94 @@ test('Hydro：没有用户名时凭据是 Cookie，失效时给出原因', async
   assert.equal((await service.act({ kind: 'oj-login', id: 'oj' })).ok, true)
   await service.act({ kind: 'oj-credential-set', id: 'oj', value: 'sid=old' })
   assert.match((await service.act({ kind: 'oj-login', id: 'oj' })).message, /Cookie 已失效/)
+})
+
+for (const [kind, open, token] of [
+  ['hydro', hydro, 'sid=abc; sid.sig=def'], ['hoj', hoj, HOJ_TOKEN], ['syncoj', syncoj, TOKEN],
+  ['domjudge', domjudge, 'PHPSESSID=p1'], ['qduoj', qduoj, 'csrftoken=c1; sessionid=s1'], ['uoj', uoj, 'UOJSESSID=u1'],
+]) {
+  test(`${kind}：用密码换取登录状态，或直接填写，密码不保存`, async (t) => {
+    const { home, service, connect, credentials } = workbench(t)
+    const oj = await open(t, home)
+    const act = (action) => service.act({ id: 'oj', ...action })
+    const login = () => act({ kind: 'oj-login' })
+    const kept = async () => (await service.state()).credentials.oj
+    const stored = []
+    const set = credentials.set.bind(credentials)
+    credentials.set = (name, value) => { stored.push(value); return set(name, value) }
+
+    await connect({ kind, base: oj.base })
+    const refused = await act({ kind: 'oj-sign-in', password: 'wrong' })
+    assert.equal(refused.ok, false)
+    assert.deepEqual(await kept(), { configured: false }, '登录失败时不应留下凭据')
+    const signedIn = await act({ kind: 'oj-sign-in', password: SECRET })
+    assert.equal(signedIn.ok, true, signedIn.message)
+    assert.deepEqual(stored, kind === 'domjudge' ? [] : [token])
+    assert.ok(![SECRET, token].some((text) => JSON.stringify(signedIn).includes(text)), '返回的内容不应包含密码与登录状态')
+    assert.deepEqual(await kept(), { configured: true, source: 'memory', signedIn: true })
+    const before = oj.requests.length
+    assert.equal((await login()).ok, true)
+    if (kind !== 'domjudge') assert.ok(!oj.requests.slice(before).some((line) => /login$/.test(line)), '之后不应再用密码登录')
+    if (kind === 'syncoj') {
+      assert.deepEqual(oj.issued, [{ name: '算砚面板', contest_ids: null, expires_days: 7 }])
+      assert.ok(oj.requests.includes('POST /api/v1/admin/logout'))
+    }
+
+    // 登录状态属于一个账号，换了账号或地址就不能再用。
+    await connect({ kind, base: oj.base, user: 'other' })
+    assert.deepEqual(await kept(), { configured: false })
+    await connect({ kind, base: oj.base, user: '' })
+    await assert.rejects(act({ kind: 'oj-sign-in', password: SECRET }), /用户名/)
+
+    // 整段粘贴浏览器复制的请求。
+    const header = kind === 'hoj' ? 'Authorization' : kind === 'syncoj' ? 'Authorization: Bearer' : 'Cookie'
+    const request = `curl '${oj.base}/api/x' \\\n  -H 'Accept: */*' \\\n  -H '${header}${header.includes(':') ? '' : ':'} ${token}' \\\n  --compressed`
+    await act({ kind: 'oj-credential-set', value: request, token: true })
+    assert.equal(stored.at(-1), token, '只应保存登录状态')
+    const direct = await login()
+    assert.equal(direct.ok, true, direct.message)
+    await act({ kind: 'oj-credential-set', value: token.replace(/.$/, 'X'), token: true })
+    const expired = await login()
+    assert.equal(expired.ok, false)
+    assert.match(expired.message, /失效|过期|无效/)
+    await act({ kind: 'oj-credential-clear' })
+    assert.deepEqual(await kept(), { configured: false })
+    for (const name of readdirSync(join(home, 'data'))) assert.ok(![SECRET, token].some((text) => readFileSync(join(home, 'data', name), 'utf8').includes(text)))
+  })
+}
+
+test('粘贴登录信息：从浏览器能复制的各种内容中识别 Cookie 与 Token', () => {
+  const cookie = 'sid=abc; sid.sig=d-e_f'
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.s-g_1'
+  const url = 'https://oj.example.com/api/x'
+  const curl = (...args) => [`curl '${url}'`, "-H 'accept: */*'", ...args, '--compressed'].join(' \\\n  ')
+  for (const [name, text] of Object.entries({
+    '单独的 Cookie': cookie,
+    '带名称': `Cookie: ${cookie}`,
+    'cURL 的 -H': curl(`-H 'cookie: ${cookie}'`),
+    'cURL 的 -b': curl(`-b '${cookie}'`),
+    'cURL 的 $ 引号': curl(`-H $'cookie: ${cookie.replace('=', '\\u003d')}'`),
+    'Windows 的 cURL': `curl ^"${url}^" ^\r\n  -H ^"accept: */*^" ^\r\n  -b ^"${cookie}^" ^\r\n  --compressed`,
+    fetch: `fetch("${url}", {\n  "headers": {\n    "accept": "*/*",\n    "cookie": "${cookie}"\n  },\n  "method": "GET"\n});`,
+    PowerShell: `$session.Cookies.Add((New-Object System.Net.Cookie("sid", "abc", "/", "oj.example.com")))\n$session.Cookies.Add((New-Object System.Net.Cookie("sid.sig", "d-e_f", "/", "oj.example.com")))`,
+    '请求头': `GET /api/x HTTP/1.1\r\nHost: oj.example.com\r\nCookie: ${cookie}\r\nAccept: */*`,
+    '值在下一行的请求头': `accept\n*/*\ncookie\n${cookie}\nhost\noj.example.com`,
+    '响应头': 'Set-Cookie: sid=abc; Path=/; HttpOnly\nSet-Cookie: sid.sig=d-e_f; Path=/',
+    'Cookie 表格': 'sid\tabc\toj.example.com\t/\tSession\t6\nsid.sig\td-e_f\toj.example.com\t/\tSession\t12',
+    'cookies.txt': '# Netscape HTTP Cookie File\n#HttpOnly_oj.example.com\tFALSE\t/\tTRUE\t0\tsid\tabc\noj.example.com\tFALSE\t/\tTRUE\t0\tsid.sig\td-e_f',
+    JSON: JSON.stringify([{ name: 'sid', value: 'abc', path: '/' }, { name: 'sid.sig', value: 'd-e_f' }]),
+  })) assert.equal(readLogin('hydro', text), cookie, name)
+  assert.equal(readLogin('hydro', 'abc'), 'sid=abc')
+  assert.equal(readLogin('qduoj', ' abc\n'), 'sessionid=abc')
+
+  for (const text of [jwt, `Bearer ${jwt}`, `"${jwt}"`, `Authorization: ${jwt}`, `token\t${jwt}`, `{"token":"${jwt}"}`,
+    curl(`-H 'Authorization: ${jwt}'`, "-b 'lang=zh'"), `accept: */*\nauthorization: ${jwt}\nhost: oj.example.com`]) assert.equal(readLogin('hoj', text), jwt, text)
+  for (const text of [TOKEN, `Bearer ${TOKEN}`, `export SYNCOJ_TOKEN='${TOKEN}'`]) assert.equal(readLogin('syncoj', text), TOKEN, text)
+
+  assert.throws(() => readLogin('hoj', curl(`-b '${cookie}'`)), /不在 Cookie 里/)
+  assert.throws(() => readLogin('syncoj', curl("-H 'Authorization: Bearer session-value'")), /syncoj_/)
+  for (const text of ['', url, curl(), '你好', `{"a":1}`]) assert.throws(() => readLogin('hydro', text), /没有找到 Cookie/, text)
+  assert.throws(() => readLogin('hydro', curl("-H 'x-secret: s3cret'")), (error) => !error.message.includes('s3cret'))
 })
 
 test('HOJ：密码登录后携带令牌直传，默认私有', async (t) => {
@@ -632,6 +735,79 @@ test('Hydro：核对线上题目，确认差异后更新，不动没有写在本
   assert.match(failed.job.message, /更新中断.*备份在/)
 })
 
+test('批量发布：先核对，只新建与覆盖确认过的，编号重复时不发布', async (t) => {
+  const { home, service, connect } = workbench(t)
+  const oj = await hydro(t, home)
+  await connect({ kind: 'hydro', base: oj.base })
+  const spec = (name) => join(home, 'ws', name, 'spec.json')
+  for (const [name, pid] of [['pear', 'P2'], ['plum', 'P2'], ['fig', 'P4']]) {
+    cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+    writeFileSync(spec(name), readFileSync(spec(name), 'utf8').replace('P1001', pid))
+  }
+  const batch = async (action) => {
+    await service.act({ profileId: 'oj', ...action })
+    while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+    return service.batch.job
+  }
+  const dirs = ['apple', 'pear', 'plum', 'fig']
+  // 新建的题目不需要凭据就能核对，发布需要。
+  assert.equal((await batch({ kind: 'batch-publish-plan', dirs: ['apple'] })).items[0].plan.change, 'create')
+  assert.equal(oj.requests.length, 0)
+  await assert.rejects(service.act({ kind: 'batch-publish', profileId: 'oj', items: [{ dir: 'apple' }] }), /还没有登录/)
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+
+  const plan = await batch({ kind: 'batch-publish-plan', dirs })
+  assert.deepEqual(plan.items.map((item) => item.status), ['ok', 'ok', 'failed', 'ok'])
+  assert.match(plan.items[2].message, /编号 P2 与 pear 相同/)
+  const done = await batch({ kind: 'batch-publish', items: [{ dir: 'apple' }, { dir: 'pear' }] })
+  assert.deepEqual([done.status, done.done, ...done.items.map((item) => item.status)], ['done', 2, 'ok', 'ok'], JSON.stringify(done))
+  assert.deepEqual([...oj.problems.keys()], ['P1001', 'P2'])
+  assert.equal(oj.problems.get('P2').hidden, true)
+
+  revise(home)
+  const next = await batch({ kind: 'batch-publish-plan', dirs: ['apple', 'pear', 'fig'] })
+  assert.deepEqual(next.items.map((item) => item.plan.change), ['update', 'same', 'create'])
+  const { pid, expect, changes } = next.items[0].plan
+  assert.ok(changes.length > 0)
+  // 核对之后线上又变了，不能覆盖。
+  oj.problems.get('P1001').title = '别人改的'
+  const refused = await batch({ kind: 'batch-publish', items: [{ dir: 'apple', pid, expect }, { dir: 'fig' }] })
+  assert.deepEqual(refused.items.map((item) => item.status), ['failed', 'ok'], JSON.stringify(refused.items))
+  assert.equal(oj.problems.get('P1001').title, '别人改的')
+  const again = (await batch({ kind: 'batch-publish-plan', dirs: ['apple'] })).items[0].plan
+  assert.equal((await batch({ kind: 'batch-publish', items: [{ dir: 'apple', pid, expect: again.expect }] })).items[0].status, 'ok')
+  assert.equal(oj.problems.get('P1001').title, '果园分装')
+  assert.ok(!JSON.stringify(service.batch.job).includes(SECRET))
+})
+
+test('批量发布：连续三道失败后不再继续', async (t) => {
+  const { home, service, connect } = workbench(t)
+  const oj = await hydro(t, home, { importFails: true })
+  await connect({ kind: 'hydro', base: oj.base })
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: 'wrong' })
+  const dirs = ['a', 'b', 'c', 'd']
+  for (const name of dirs) cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+  await service.act({ kind: 'batch-publish', profileId: 'oj', items: dirs.map((dir) => ({ dir })) })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  const { status, message, items } = service.batch.job
+  assert.equal(status, 'failed')
+  assert.match(message, /连续 3 道失败/)
+  assert.deepEqual(items.map((item) => item.status), ['failed', 'failed', 'failed', 'skipped'])
+})
+
+test('批量发布：题目自身的问题不影响核对其余题目', async (t) => {
+  const { home, service, connect } = workbench(t)
+  await connect({ kind: 'hydro', base: 'http://127.0.0.1:9' })
+  const dirs = ['a', 'b', 'c', 'd']
+  for (const name of dirs) cpSync(DEMO, join(home, 'ws', name), { recursive: true })
+  for (const name of dirs.slice(0, 3)) rmSync(join(home, 'ws', name, 'data/3.in'))
+  await service.act({ kind: 'batch-publish-plan', profileId: 'oj', dirs })
+  while (service.batch.running) await new Promise((done) => setTimeout(done, 20))
+  const { status, items } = service.batch.job
+  assert.deepEqual([status, ...items.map((item) => item.status)], ['done', 'failed', 'failed', 'failed', 'ok'], JSON.stringify(items))
+  assert.ok(items.every((item) => !('local' in item)))
+})
+
 test('HOJ：核对线上题目，更新时保留语言、代码模板与可见性', async (t) => {
   const { home, service, connect, publish } = workbench(t)
   const oj = await hoj(t)
@@ -665,7 +841,7 @@ test('SyncOJ：选场次、预演与发布，覆盖和进行中的场次分别�
   const oj = await syncoj(t, home)
   // SyncOJ 只用令牌，填写的用户名不保存
   const saved = await connect({ kind: 'syncoj', base: oj.base })
-  assert.equal(saved.state.oj.profiles[0].user, '')
+  assert.equal(saved.state.oj.profiles[0].user, 'root')
   const login = () => service.act({ kind: 'oj-login', id: 'oj' })
   await service.act({ kind: 'oj-credential-set', id: 'oj', value: 'wrong' })
   assert.match((await login()).message, /访问令牌无效或已吊销/)
@@ -949,10 +1125,22 @@ test('记住验题与发布的结果，之后有改动时提示重做，核对�
   const { solutions, ...config } = JSON.parse(readFileSync(spec, 'utf8'))
   writeFileSync(spec, JSON.stringify(config))
 
-  assert.deepEqual((await service.state()).retest, { enabled: true, times: 10, percent: 10 })
+  assert.deepEqual((await service.state()).retest, { enabled: true, times: 10 })
   assert.equal((await service.act({ kind: 'retest-save', settings: { enabled: false } })).state.retest.enabled, false)
   assert.equal((await service.act({ kind: 'retest-save', settings: { enabled: true } })).state.retest.enabled, true)
   await assert.rejects(service.act({ kind: 'retest-save', settings: { times: 0 } }), /1 到 100/)
+  const rule = { onTimeout: 'strict', wideFactor: 3 }
+  assert.deepEqual((await service.state()).judging, { limitFactor: 1.2, ...rule, standardMs: null })
+  assert.deepEqual((await service.act({ kind: 'judging-save', settings: { limitFactor: 1.5, standardMs: 1450 } })).state.judging, { limitFactor: 1.5, ...rule, standardMs: 1450 })
+  assert.deepEqual((await service.act({ kind: 'judging-save', settings: { standardMs: null } })).state.judging, { limitFactor: 1.5, ...rule, standardMs: null })
+  writeFileSync(join(home, 'data', 'benchmark.json'), JSON.stringify({ limitFactor: 1.5, referenceMs: 72.5 }))
+  assert.deepEqual((await service.state()).judging, { limitFactor: 1.5, ...rule, standardMs: null, standardOutdated: true })
+  assert.deepEqual((await service.act({ kind: 'judging-save', settings: { standardMs: null } })).state.judging, { limitFactor: 1.5, ...rule, standardMs: null })
+  await assert.rejects(service.act({ kind: 'judging-save', settings: { wideFactor: 11 } }), /1 到 10/)
+  await assert.rejects(service.act({ kind: 'judging-save', settings: { onTimeout: 'other' } }), /处理方式无效/)
+  await assert.rejects(service.act({ kind: 'verify', dir: 'sum', onTimeout: { source: 'std/std.cpp', rule: 'other' } }))
+  assert.deepEqual((await service.act({ kind: 'judging-save', settings: { onTimeout: 'wide', wideFactor: 4 } })).state.judging, { limitFactor: 1.5, onTimeout: 'wide', wideFactor: 4, standardMs: null })
+  await assert.rejects(service.act({ kind: 'judging-save', settings: { limitFactor: 0 } }), /1 到 10/)
   assert.equal((await service.act({ kind: 'verify', dir: 'apple' })).ok, true)
   assert.deepEqual(await now(), ['ok'])
   await compare()
@@ -990,13 +1178,43 @@ test('记住验题与发布的结果，之后有改动时提示重做，核对�
   assert.deepEqual(await now(), ['ok', 'T1 true'])
 })
 
-test('spec.json 中写成 1.0 的整数不会让验题结果一直显示过期', (t) => {
+test('spec.json 中写成 1.0 的整数不会让验题结果一直显示过期', async (t) => {
   const { home } = workbench(t)
   const dir = join(home, 'ws/apple')
   writeFileSync(join(dir, 'spec.json'), '{"title":"x","time":1.0,"cases":[{"input":"1.in","score":100.0}]}')
   const code = 'import sys; sys.path.insert(0, sys.argv[1]); import check_state; check_state.Recorder(sys.argv[2], "verify").save(True, "")'
   assert.equal(spawnSync('python3', ['-c', code, join(ROOT, 'skills/algohone/generator'), dir]).status, 0)
-  assert.equal(verifiedState(dir, readdirSync(join(dir, 'data'))), 'ok')
+  assert.equal(await verifiedState(dir, readdirSync(join(dir, 'data'))), 'ok')
+})
+
+test('只有修改时间变化的数据核对一次，重新打开面板也不再读取', async (t) => {
+  const { home } = workbench(t)
+  const dir = join(home, 'ws/apple')
+  const code = 'import sys; sys.path.insert(0, sys.argv[1]); import check_state; check_state.Recorder(sys.argv[2], "verify").save(True, "")'
+  assert.equal(spawnSync('python3', ['-c', code, join(ROOT, 'skills/algohone/generator'), dir]).status, 0)
+  const input = join(dir, 'data/1.in')
+  const content = readFileSync(input)
+  const touch = (seconds) => utimesSync(input, new Date(seconds * 1000), new Date(seconds * 1000))
+  const names = readdirSync(join(dir, 'data'))
+  // 每次都重新载入模块，相当于重新打开面板。
+  let round = 0
+  const reopened = async () => (await import(`../lib/api/flow.js?round=${round += 1}`)).verifiedState(dir, names)
+
+  touch(1_700_000_000)
+  assert.equal(await reopened(), 'ok')
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, '.aho/digests.json'), 'utf8')).files), ['data/1.in'])
+  // 大小与修改时间都不变时沿用保存的摘要；内容不同却仍为 ok，说明没有再读取。
+  const other = Buffer.from(content)
+  other[0] ^= 1
+  writeFileSync(input, other)
+  touch(1_700_000_000)
+  assert.equal(await reopened(), 'ok')
+  touch(1_700_000_100)
+  assert.equal(await reopened(), 'stale', '修改时间又变了，重新核对')
+  writeFileSync(input, content)
+  touch(1_700_000_200)
+  writeFileSync(join(dir, '.aho/digests.json'), '{')
+  assert.equal(await reopened(), 'ok', '保存的摘要损坏时重新计算')
 })
 
 test('出题进度取自目录内容，打包后修改数据会退回', async (t) => {

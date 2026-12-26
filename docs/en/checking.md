@@ -58,7 +58,7 @@ This runs the model solution, or the source given by `--source`, on every test a
 
 The output starts with the C++ compiler options and the time limit of each language. If you set a limit with `--time`, every language uses it without any extra time.
 
-The judging machine of the target judge decides the time limit, and local timing is only a reference. [Normalized time](#normalized-time) is shown as well. Memory limits are not checked on Windows.
+The judging machine of the target judge decides the time limit, and local timing is only a reference. See [how timeouts are decided](#how-timeouts-are-decided). Memory limits are not checked on Windows.
 
 ### Solution languages
 
@@ -98,7 +98,7 @@ python <skill-dir>/generator/make_data.py apple --answers   # recompute answers 
 ```
 
 This runs `generator/gen.py` to generate all inputs, validates them, and generates the answers with the model solution. If any step fails, `data/` is not changed.
-Old files that changed are backed up to `data-backup/`, which you can delete once you are sure. Samples and attachments are not touched, so update them separately if needed.
+Old files that changed are backed up to `data-backup/`, which git ignores and you can delete once you are sure. Samples and attachments are not touched, so update them separately if needed.
 
 The first argument of the generator is the output directory. It must write all `.in` files and use a fixed random seed. If it has another name, there are several generators, or each test needs its own command,
 describe that in `generator` in `spec.json`. The format is in the [generator notes](../../skills/algohone/generator/README.md#一键重造数据make_datapy) (Chinese).
@@ -123,6 +123,13 @@ This runs the model solution, brute-force solutions, and all wrong solutions, li
 python <skill-dir>/generator/verify_solutions.py apple
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/verify-counterexample-dark.png">
+  <img src="../images/verify-counterexample-light.png" alt="Verification results: a wrong solution got full marks, with the counterexample that was found">
+</picture>
+
+Verifying in the panel (0.7.0): a wrong solution got full marks, and a counterexample was found.
+
 Solutions are found by file name. For the languages you can use, see [Solution languages](#solution-languages):
 
 | File | Expected by default |
@@ -146,7 +153,8 @@ We recommend writing the expected result of each wrong solution in `spec.json`, 
 - `kind` is the kind of mistake and decides the maximum score, see the next section.
 - `role` is `std`, `brute`, or `wrong`. Set it if the file name does not match the table above.
 
-You get a reminder, not a failure, if the slowest test of the model solution takes more than a third of the time limit of its language in [normalized time](#normalized-time), or if a wrong solution is only slightly slower than the limit.
+You get a reminder, not a failure, if the slowest test of the model solution takes more than a third of the time limit of its language (in converted time if a [standard environment](#how-timeouts-are-decided) is set), or if a wrong solution is only slightly slower than the limit.
+Without a standard environment, the reminder shows the time measured on your computer. If your computer is slow, go by the time on the OJ.
 
 For interactive problems, a contestant program that exits immediately is tried as well. The interactor should report a wrong answer. Crashing, hanging, or reporting that the problem is broken counts as a failure, see
 [how to write an interactor](../../skills/algohone/specs/checker-design.md#3-interactor-的写法) (Chinese).
@@ -174,24 +182,24 @@ This requires a small-data generator, `generator/gen_small.py`. A solution that 
 ### Stopping early
 
 Once a wrong solution has exceeded the time limit and the remaining tests cannot make its score too high, the remaining tests are skipped and the score is shown as "不超过 N 分" (at most N points).
-A brute-force solution without `score` runs on all tests but is stopped as soon as it exceeds the time limit, without measuring its actual time.
-To run everything, pass `--full` to `verify_solutions.py`.
+A test that times out is [stopped](#how-timeouts-are-decided) at 1.2 times the limit, without measuring its actual time.
+To run everything and measure actual times, pass `--full` to `verify_solutions.py`. You then also get a reminder if a wrong solution is less than 30% over that limit.
 
-### Retesting when only slightly over the limit
+### Retesting after a timeout
 
-Times vary, and the same code is sometimes just over the limit. A test that is over the limit by at most 10% is run again, up to 10 times, and the first run within the limit counts. Tests further over the limit fail at once.
+Times vary, and the same code is sometimes just over the limit. A test that finishes after the limit but within 1.2 times the limit is run again, up to 10 times, and the first run within the limit counts. Tests that were [stopped](#how-timeouts-are-decided) are not run again.
+If one test times out every time, the solution is really too slow, and the others are not run again.
 
 - The result shows how many times a test was run again, and a reminder lists the tests that only just passed. It means the time limit is tight and the judge may report a timeout, so relax the limit or use smaller data.
 - Verification only runs a test again if passing it decides whether the solution matches the expectation, as for the model solution. A wrong solution that is too slow is supposed to time out, so it is not run again and cannot pass by luck.
-  You get a reminder if it is so close to the limit that a slightly faster judge would give it too high a score.
-- If the [computer is busy](#when-the-computer-is-busy), an uncertain timeout is marked "待复测" first. It is run again this way only if it is still slightly over the limit when the computer is idle.
+  A wrong solution that is expected to give wrong answers (WA) and already gave one is not run again either, if it meets the expectation whether those tests are right or wrong. The reminder says that they were not run again and gives the highest possible score.
+- If the [computer is busy](#when-the-computer-is-busy), an uncertain timeout is marked "待复测" first. It is run again this way only if it still times out when the computer is idle.
 - Both verification and [local judging](#local-judging) do this. It is on by default, and you can turn it off below the button of 「一键验题」 (verify) in the panel. The setting applies to all problems on this computer.
-  Change the number of runs and the range with commands:
+  Change the number of runs with a command:
 
 ```bash
-algohone config retest off          # turn off; on turns it on
-algohone config retest-times 5      # run again at most 5 times
-algohone config retest-percent 20   # when over the limit by at most 20%
+algohone config retest off       # turn off; on turns it on
+algohone config retest-times 5   # run again at most 5 times
 ```
 
 ### When the computer is busy
@@ -203,19 +211,100 @@ When other programs use the CPU, times are too long. Verdicts and scores are sti
 
 Verification retests them once right away, and keeps them for later if the computer is still busy. Verify again when the computer is idle: if the problem has not changed, only these tests run. To run everything again, pass `--rerun` to `verify_solutions.py`.
 
-If the computer is slower but steady, for example to save power or because it is hot, the time limit is relaxed by the same factor and nothing needs to be retested.
+If the computer is slower but steady, for example to save power or because it is hot, it does not count as busy. You are only told that it is slower than usual.
 
-### Normalized time
+### How timeouts are decided
 
-The same code can take several times longer on one computer than on another, and it also slows down when other programs use the CPU. Verification and local judging run a small benchmark before and after,
-and convert local times to times on a reference machine. The conversion is an estimate and does not change results such as AC or TLE.
+The rules are the same as on most judges, and apply to verification, batch checking, and local judging:
 
-The default reference machine is a rather slow cloud server. To convert to your own judge, submit `<skill-dir>/generator/benchmark.cpp` to it,
-in a problem with no input and a 10-second limit, and then enter the number of milliseconds it shows:
+- A test times out when it takes longer than the time limit.
+- A test that finishes after the limit but within 1.2 times the limit can be [run again](#retesting-after-a-timeout), and passes if one run stays within the limit.
+- A test that is still running at 1.2 times the limit is stopped. It times out and is not run again.
+
+You can change the factor. It only decides when a program is stopped and which tests are run again, and never extends the time limit.
+
+The time limit is meant for the machine that judges officially, and your computer may be slower. Times are counted in one of two ways, and the result says which:
+
+- **Without a standard environment**, the default: the time measured on your computer counts, so results may be too strict on a slow one.
+- **With a standard environment**: local times are converted to times on that machine, and then the rules above apply. On a faster computer the limit is not tightened.
+
+The standard environment is the machine that judges officially. Submit `<skill-dir>/generator/benchmark.cpp` to your judge, in a problem with no input and a 10-second limit, and enter the number of milliseconds it shows. When the benchmark program changes, a time you entered before is no longer used, and the panel and the results ask you to enter it again.
+You can view, change, and clear it below the button of 「一键验题」 (verify) in the panel, or with commands:
 
 ```bash
-python <skill-dir>/generator/benchmark.py --set-reference 1450
+algohone config limit-factor 1.5    # stop at 1.5 times the limit; tests that finish before that can be run again
+algohone config standard-ms 1450    # set the standard environment
+algohone config standard-ms none    # clear it
 ```
+
+- The conversion is an estimate: how much slower one machine is depends on the program. If the time limit is tight, check again on the judge.
+- For interactive problems, only the CPU time of the solution counts, not the time it waits for the interactor. Windows cannot measure this, so elapsed time is used there.
+
+### Unexpected timeouts
+
+A solution whose expected results do not include TLE can still time out, for example the model solution or a wrong solution that should only give wrong answers. Your computer may simply be slow, but a longer limit for everything would let solutions pass that are too slow. You can choose what such a timeout means:
+
+| Setting | Meaning |
+|---|---|
+| `strict` | The same limit as for other solutions, and a timeout does not match the expectation. The default |
+| `wide` | Only these solutions get 3 times the limit. You can change the factor |
+| `accept` | The limit stays the same, and a timeout of a wrong or brute-force solution is only a warning. A timeout of the model solution still does not match |
+
+- For a wrong solution that is expected to give wrong answers (WA), timeouts are only a warning, and you do not need to choose, if it already gave a wrong answer on another test and its score still meets the expected score and the maximum with every timeout counted as correct.
+- Solutions that are expected to time out, and wrong solutions without `expect`, are not affected. You get a warning when a solution passes only because of the wider limit.
+- After verification, choose 「放宽后重测」 (retest with a wider limit) or 「接受超时」 (accept the timeouts) next to a result in the panel. If the problem has not changed, only the tests that timed out run again. Tick 「以后都这样处理」 (always do this) to make it the default.
+- Batch checking does not ask in between. When it is done, you can choose for all these problems together.
+- A choice for one solution is kept in `.aho/timeouts.json` of the problem, applies to this computer only, and can be cleared.
+
+Change the default below the button of 「一键验题」 (verify) in the panel, or with commands:
+
+```bash
+algohone config on-timeout wide     # strict, wide, or accept
+algohone config wide-factor 2.5     # wide allows 2.5 times the limit
+python <skill-dir>/generator/verify_solutions.py apple --on-timeout wrong_int.cpp=wide      # for one solution only; default clears it
+algohone batch --steps verify --failed --on-timeout wide                               # for all solutions that timed out unexpectedly last time
+```
+
+With a standard environment, `wide` extends the converted limit by the same factor.
+
+### Comparing the speed of your computer
+
+AlgoHone contains the measurements of a standard environment, an ordinary cloud server. This command runs the same measurement on your computer and takes a few seconds:
+
+```bash
+algohone speed
+```
+
+- It compares integer arithmetic, memory access, sorting and STL, and reading and writing data, then takes the average. How much slower a computer is depends on the program, so the smallest and largest of the four are the approximate range.
+- If model solutions take at most a third of the limit, they usually do not time out even on a computer that is two or three times slower, and nothing needs to change. From about 3 times slower, model solutions may time out as well. You are then advised to set a standard environment or to [give more time only to solutions that should not time out](#unexpected-timeouts).
+- If your computer is more than half again as fast as the reference, solutions that are too slow may pass. Trust the result of your OJ.
+- It only makes suggestions. It changes no settings and never decides timeouts. If you know the time on your judge, set your own [standard environment](#how-timeouts-are-decided) instead.
+- The result is unreliable when the computer is busy. You then see only the reason, without a factor or advice. Measure again when it is idle.
+
+#### Reference machine
+
+The [guide](panel.md#guide) of the panel contains this step as well, and there you can choose the machine to compare with. The default depends on the [contest series](presets.md#contest-series):
+
+| Option | Data |
+|---|---|
+| The national judge machines of recent and earlier years, and the Luogu judge | Estimates, derived from public processor benchmarks and clock speeds. The panel shows the range, the basis, and the source of the configuration |
+| The IOI judge machine | Configuration only. The actual clock speed is not published, which is not enough for an estimate, so the built-in standard environment is used instead |
+| The built-in standard environment | Measured. The default for ICPC / CCPC, which publish no judge model |
+| Machines you added | Measured, see below |
+
+The estimates do not account for memory and system differences and only serve suggestions.
+
+#### Measuring on another machine
+
+If someone has access to a machine, ask them to run this once and send you the line it prints:
+
+```bash
+npx @muyangplus/algohone speed --share
+```
+
+- It needs Python and g++ and takes a few seconds. The line contains only the times and the processor model, and nothing is sent over the network.
+- If you can only submit code to a judge, run `<skill-dir>/generator/speed_check.cpp` in its online editor, without input. It takes about two seconds and prints the same kind of line.
+- In the step Speed of your computer (这台电脑的速度) of the guide, click Add a measured result (添加实测结果), enter a name, and paste the line. You can then choose it as the reference machine.
 
 ### Answer bound
 
@@ -228,7 +317,7 @@ The ranges in the statement may allow answers beyond 64-bit integers while the c
 - `max` can be an expression. Derive it from the ranges in the statement, not from the current data.
 - If the model solution stores the answer in a type other than `long long`, add for example `"type": "__int128"`, or `big` for arbitrary precision.
 - If the bound exceeds the type, or an answer exceeds the bound, both checking and verification fail. If answers may exceed `int` but no test has such an answer, you are reminded to add data.
-- If the bound is at least 1000 times the largest answer in the data, you are reminded to check it: the bound may be wrong, or the data may be too weak.
+- If the bound is at least 100 times the largest answer in the data, you are reminded to check it: the bound may be wrong, or the data may be too weak.
 - Only final answers are checked. You need to judge for yourself whether intermediate values overflow.
 
 ## Batch checking
@@ -245,7 +334,7 @@ python <skill-dir>/generator/batch_check.py  # without the algohone command
 | Option | Purpose |
 |---|---|
 | `--steps <steps>` | Choose steps: `data` regenerates data, `validate` validates, `verify` verifies solutions, `stress` stress tests, `check` checks the problem. The last four run by default. `data` rewrites `data/`, so it runs only if you ask for it |
-| `--jobs <N>` | Maximum number of problems handled at once, by default the number of processor cores. Lower it if you want to keep using the computer |
+| `--jobs <N>` | Maximum number of problems handled at once, by default the number of processor cores. Lower it if you want to keep using the computer. You can choose it in the batch operations of the panel, or change the default with `algohone config batch-jobs <N>`; `none` restores it |
 | `--rerun` | Run everything again without reusing earlier results |
 | `--failed` | Run only problems that failed or need a retest last time. Those that passed are reused, even after updating the tool |
 | `--full` | When verifying, run the remaining tests even if [the score is already decided](#stopping-early) |
@@ -258,8 +347,9 @@ python <skill-dir>/generator/batch_check.py  # without the algohone command
 - **Interrupt and resume**: press Ctrl+C to interrupt, then run the same command again. Problems that passed and have not changed reuse their results, and those that failed run again.
   If you change a few problems and run it later, only those run again. After updating the tool, everything runs again.
 - **Results**: the summary is saved in `.aho/batch.md` of the library, and the full output for each problem in `.aho/batch-<step>.log` of the problem.
-  Times of the model solution are [normalized](#normalized-time). Wrong solutions that score too high and counterexamples are listed separately.
+  Times of the model solution are converted if a [standard environment](#how-timeouts-are-decided) is set. Wrong solutions that score too high and counterexamples are listed separately.
   Steps skipped because of a missing validator, brute-force solution, and so on are also listed and do not count as failures.
+  Stress testing does not support interactive, function-interactive, and submit-answer problems. It is shown as "不适用" (not applicable) and the problem can still count as "全部通过" (all passed).
   Problems with an earlier failed or outdated result for a check that was not run this time are listed too, and do not count as "全部通过" (all passed).
 - Stress testing takes the most time. With many problems, do a first pass with `--rounds 1000`, or run it separately at the end.
 
@@ -312,6 +402,8 @@ python <skill-dir>/generator/review_problem.py apple --save ../apple-blind/repor
 ```
 
 - Without `--out`, a new temporary directory is used. It contains an unpublished statement, so delete it after saving the report.
+- The English name of a problem may give away the approach. Images and attachments are therefore renamed by number, and the name is replaced with `problem` in input and output file names, in paths inside zip files, and in the statement.
+  A name that is a single word may also be ordinary text, so it is not replaced in running text and you are asked to check it. Check URLs and text inside images yourself.
 - Only a report for the latest export can be saved. If the statement, time limit, or judging method changes after the export, the result is marked as outdated.
 - Whether the reviewer can see other directories depends on the environment it runs in. The workbench cannot prevent it, nor confirm that the reviewer has never seen the problem.
 - Blind review is unrelated to `blind_review.py`, which checks wording and does not evaluate the problem.
@@ -327,7 +419,7 @@ algohone blind summary               # only print the summary table
 ```
 
 1. **Export**: each group is one directory for one reviewer. The text to give them is in `prompts.md` in the export directory. Paste the part for each group into a new session.
-   The order is shuffled and directories are only numbered, so no English names appear. The table that maps numbers to problems is shown only to you.
+   The order is shuffled and directories are only numbered. The table that maps numbers to problems is shown only to you.
 2. **Save**: reads `report.json` from the export directory of each problem. Invalid reports are listed with the reason and do not affect other problems.
 3. **Summary**: lists the estimated and current difficulty of every problem. It also lists separately the problems whose difficulty differs by 2 or more, that the reviewer could not fully solve, whose statement needs changes, whose tags differ,
    that are still waiting for a report, and whose result is outdated. The table is saved to `.aho/blind.md` in the library.

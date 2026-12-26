@@ -41,6 +41,10 @@ const GROUP = '算砚 AlgoHone'
 const LISTED = 6
 /** agent 连续调用工具时，两次读取进度的最短间隔。 */
 const REFRESH_MS = 2_000
+/** 查看当前打开的是不是同一个会话的间隔。 */
+const WATCH_MS = 1_000
+/** 接收命令出错后，过多久再试。 */
+const RETRY_MS = 60_000
 
 const { aho } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { readonly aho: readonly string[] }
 
@@ -180,6 +184,31 @@ class Workbench {
     })
   }
 
+  /**
+   * 等待用户在管理面板中发送的指令。`keep` 变为 false 时停止，避免取走后没有对话可以执行。
+   * 停止或到时间时返回 `undefined`。
+   */
+  async receive(keep: () => boolean): Promise<{ readonly id: string; readonly text: string } | undefined> {
+    const child = this.start(['inbox', 'wait', '--agent', 'OpenCode', '--json'])
+    const watch = setInterval(() => { if (!keep()) child.kill() }, WATCH_MS)
+    try {
+      const { code, stdout, stderr } = await this.collect(child)
+      if (stdout.trim() === '') {
+        if (code !== null && code !== 0) throw new Error(stderr.trim() || `algohone 退出码 ${code}`)
+        return undefined
+      }
+      const found = JSON.parse(stdout) as { readonly id: string | null; readonly text: string }
+      return found.id === null ? undefined : { id: found.id, text: found.text }
+    } finally {
+      clearInterval(watch)
+    }
+  }
+
+  /** 指令没有送进对话时告诉面板。 */
+  async reject(id: string, reason: string): Promise<void> {
+    await this.run(['inbox', 'done', id, '--failed', '--summary', reason]).catch(() => undefined)
+  }
+
   dispose(): void {
     this.closed = true
     clearTimeout(this.timer)
@@ -198,8 +227,11 @@ class Workbench {
   }
 
   private run(args: readonly string[]): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
+    return this.collect(this.start(args))
+  }
+
+  private collect(child: ChildProcess): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
     return new Promise((done, fail) => {
-      const child = this.start(args)
       const stdout: Buffer[] = []
       const stderr: Buffer[] = []
       child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk))
@@ -257,7 +289,38 @@ export default Plugin.define({
       ],
     }))
 
+    // 打开着会话时接收面板发送的指令，直接放进这个会话；回复与权限确认都照常在会话中。
+    let closed = false
+    const openSession = (): string | undefined => {
+      const route = context.ui.router.current()
+      return !closed && route.type === 'session' ? route.sessionID : undefined
+    }
+    const receive = async (): Promise<void> => {
+      while (!closed) {
+        const sessionID = openSession()
+        const bench = sessionID === undefined ? undefined : benchOf(sessionRoot(sessionID))
+        if (bench === undefined || bench.problems().length === 0) {
+          await new Promise((done) => setTimeout(done, WATCH_MS))
+          continue
+        }
+        try {
+          const found = await bench.receive(() => openSession() === sessionID)
+          if (found === undefined) continue
+          try {
+            await context.client.session.prompt({ sessionID: sessionID!, text: found.text })
+          } catch (error) {
+            await bench.reject(found.id, `没有送进 OpenCode 的会话：${errorText(error)}`)
+          }
+        } catch {
+          // 接收不可用时不影响面板的其他功能。
+          await new Promise((done) => setTimeout(done, RETRY_MS))
+        }
+      }
+    }
+    void receive()
+
     return () => {
+      closed = true
       for (const stop of stops) stop()
       for (const bench of benches.values()) bench.dispose()
     }

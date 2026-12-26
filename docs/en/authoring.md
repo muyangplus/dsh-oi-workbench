@@ -31,6 +31,8 @@ The agent follows the workflow in [SKILL.md](../../skills/algohone/SKILL.md) (Ch
 After each stage, the session shows the progress once, for example `apple  ■■■■□□ 4/6  待完成：题解、打包`.
 Progress only means that the files exist. It does not mean that judging and data checks have passed, so also [check and judge](checking.md) the problem.
 
+You can also [create a problem](panel.md#create-a-problem) in the panel. It generates the configuration, templates, and a skeleton of the model solution, which you then complete yourself or [send to an agent](panel.md#send-instructions-to-an-agent).
+
 ## Problem directory
 
 Each problem is a directory that contains a `spec.json`:
@@ -84,14 +86,14 @@ If scores are omitted, 100 points are divided evenly. For difficulty, file I/O, 
 The description, input format, output format, samples, and data ranges are always kept. You can choose the rest: background, sample explanations, large samples, the test table,
 time and memory limits, notes and hints, and any sections you added.
 
-- **Existing problems**: open Preview statement (预览题面) in the panel and tick the parts to include. The preview below changes accordingly. Parts you clear are left out of the contest PDF and packages, but `problem.md` keeps the original text, so you can restore them at any time.
+- **Existing problems**: open the problem in the panel and tick the parts to include above the statement preview. The preview changes accordingly. Parts you clear are left out of the contest PDF and packages, but `problem.md` keeps the original text, so you can restore them at any time.
 - **New problems**: choose under Parts of the statement (题面包含的部分) in a [template preset](presets.md). The choice changes when you switch presets.
 
 The setting is saved in [`statement` in `spec.json`](spec.md#statement). If you change it for a published problem, you are reminded to update the judge.
 
 ### Misleading sample explanations
 
-A sample explanation can follow a natural but wrong approach. For example, if a sample happens to fit some greedy strategy, it can be explained by the steps of that strategy. This is off by default, and you can turn it on in a preset or in Preview statement.
+A sample explanation can follow a natural but wrong approach. For example, if a sample happens to fit some greedy strategy, it can be explained by the steps of that strategy. This is off by default, and you can turn it on in a preset or above the statement preview.
 The switch does not rewrite an existing explanation. Give the agent the prompt shown in the panel. How the explanation is written is decided by the misleading prompt (误导向提示词) in the preset, which you can edit.
 
 - Only the approach is misleading: every sentence is true, and the meaning of the problem stays unambiguous. If there is no natural wrong solution, the agent says that this does not apply.

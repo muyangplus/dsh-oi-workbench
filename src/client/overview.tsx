@@ -11,6 +11,7 @@ import { missingFiles, nextStep, problemStatus, progressOf, STEP_LINKS } from '.
 import type { Step } from './flow.js'
 import { Dot, Ring } from './layout.js'
 import { presetOf } from './presets.js'
+import { InboxCard } from './send.js'
 import { contestStatus, splitName } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
 
@@ -23,6 +24,9 @@ export function OverviewTab(props: {
   readonly busy: string | null
   readonly run: RunAction
   readonly onNavigate: (tab: TabKey) => void
+  readonly onCreate: () => void
+  readonly onGuide: () => void
+  readonly onGuideDone: () => void
   readonly onOpenProblem: (name: string) => void
 }): ReactElement {
   const { state } = props
@@ -64,14 +68,21 @@ export function OverviewTab(props: {
           </span>
         </div>
       )}
+      {state.guide.status !== 'news' ? null : (
+        <div className="aho-banner">
+          <span>可以比对这台电脑与内置标准环境的速度，看看标程会不会因为电脑较慢而超时。</span>
+          <button type="button" className="aho-btn" onClick={props.onGuide}>打开引导</button>
+          <button type="button" className="aho-btn ghost is-next" onClick={props.onGuideDone}>不再提示</button>
+        </div>
+      )}
       <section className="aho-hero">
         <Ring value={done} total={stages.length} text={`${stages.length === 0 ? 0 : Math.floor((done / stages.length) * 100)}%`} />
         <div>
           <h2>{problems.length === 0 ? '还没有题目' : summary.map(([label, number]) => `${number} ${label}`).join('，')}</h2>
-          <p>{problems.length === 0 ? '在工作台根目录下创建含 spec.json 的题目目录，或让 agent 出一道题。' : `共 ${problems.length} 道题目，${cases} 个测试点`}</p>
+          <p>{problems.length === 0 ? '在这里新建一道题，或让 agent 出题。' : `共 ${problems.length} 道题目，${cases} 个测试点`}</p>
         </div>
-        <button type="button" className="aho-btn primary" onClick={() => props.onNavigate(problems.length === 0 ? 'help' : 'problems')}>
-          {problems.length === 0 ? '使用帮助' : '查看题目'}
+        <button type="button" className="aho-btn primary" onClick={() => (problems.length === 0 ? props.onCreate() : props.onNavigate('problems'))}>
+          {problems.length === 0 ? '新建题目' : '查看题目'}
         </button>
       </section>
       <div className="aho-overview">
@@ -114,7 +125,7 @@ export function OverviewTab(props: {
             )}
           </section>
           <section className="aho-card">
-            <h2 className="aho-card-title">工作台</h2>
+            <h2 className="aho-card-title">工作台<button type="button" className="aho-btn small aho-title-btn" onClick={props.onGuide}>重新引导</button></h2>
             <dl className="aho-kv">
               <dt>根目录</dt>
               <dd><code className="aho-code">{state.root === '' ? '（未配置）' : state.root}</code></dd>
@@ -128,6 +139,7 @@ export function OverviewTab(props: {
           </section>
         </div>
         <div className="aho-stack">
+          <InboxCard />
           {stageCounts.length === 0 ? null : (
             <section className="aho-card">
               <h2 className="aho-card-title">各阶段完成情况</h2>
@@ -151,12 +163,12 @@ export function OverviewTab(props: {
             {profiles.length === 0 ? <p className="aho-hint">还没有 OJ 连接，添加后可以直接发布题目。</p> : (
               <ul className="aho-rows">
                 {profiles.map((profile) => {
-                  const configured = state.credentials[profile.credentialEnv]?.configured === true
+                  const configured = state.credentials[profile.id]?.configured === true
                   return (
                     <li key={profile.id}>
                       <Dot tone={configured ? 'ok' : 'warn'} />
                       <strong title={profile.name}>{profile.name}</strong>
-                      <span className="aho-hint is-end">{configured ? '凭据就绪' : '缺少凭据'}</span>
+                      <span className="aho-hint is-end">{configured ? '已登录' : '尚未登录'}</span>
                     </li>
                   )
                 })}

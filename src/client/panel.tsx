@@ -13,21 +13,24 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState } from 're
 import type { ErrorInfo, ReactElement, ReactNode } from 'react'
 
 import type { PublishJob, WorkbenchState } from '../api/contract.js'
+import { BatchJobBar, isActive, useBatch } from './batch.js'
 import { fetchPublishJob, fetchState, importPackage, runAction } from './api.js'
 import { ContestsTab } from './contests.js'
 import { EnvironmentsTab, isConnected } from './environments.js'
 import { GitPage, useGit } from './git.js'
+import { Guide } from './guide.js'
 import { HelpTab } from './help.js'
 import { BranchIcon, DashboardIcon, DownloadIcon, HelpIcon, HomeIcon, ListIcon, PlugIcon, RefreshIcon, TemplateIcon, TrophyIcon } from './icons.js'
 import type { GlyphProps } from './icons.js'
-import { Highlight } from './layout.js'
+import { Highlight, useTicks } from './layout.js'
 import { LogDrawer, publishLog } from './log.js'
 import type { LogEntry } from './log.js'
 import { OjTab } from './oj.js'
 import { OverviewTab } from './overview.js'
 import { PresetsTab } from './presets.js'
-import { ProblemsTab } from './problems.js'
+import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
+import { SendProvider } from './send.js'
 import { toMessage } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
 import { STYLES } from './styles.js'
@@ -137,14 +140,26 @@ function Workbench(): ReactElement {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<TabKey>('overview')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [own, setBusy] = useState<string | null>(null)
   const [log, setLog] = useState<LogEntry | null>(null)
+  /** Ticked problems; kept while other pages are open. */
+  const ticks = useTicks()
   const [problemName, setProblemName] = useState<string | null>(null)
   // `null` opens the tools of the next step.
   const [problemView, setProblemView] = useState<ProblemView | null>(null)
+  const [creating, setCreating] = useState(false)
   /** Page that asked for a new OJ connection. */
   const [connecting, setConnecting] = useState<TabKey | null>(null)
   const refreshedAt = useRef(0)
+  const [guiding, setGuiding] = useState(false)
+  // Opens by itself once, on a computer that has not used the workbench.
+  const welcomed = useRef(false)
+  const guideStatus = state?.guide.status
+  useEffect(() => {
+    if (guideStatus !== 'new' || welcomed.current) return
+    welcomed.current = true
+    setGuiding(true)
+  }, [guideStatus])
 
   const refresh = useCallback(async (): Promise<void> => {
     refreshedAt.current = Date.now()
@@ -166,6 +181,10 @@ function Workbench(): ReactElement {
       if (alive.current) setLoading(false)
     }
   }, [setState])
+
+  const batch = useBatch(() => void refresh())
+  const followBatch = batch.follow
+  const busy = own ?? (isActive(batch.job) ? 'batch' : null)
 
   /** Follow a publication to its end; the host keeps running it even when the panel closes. */
   const follow = useCallback(async (first: PublishJob): Promise<boolean> => {
@@ -200,9 +219,9 @@ function Workbench(): ReactElement {
   const run = useCallback<RunAction>(async (key, title, action, onOutcome) => {
     const problem = 'dir' in action && action.dir !== undefined ? { problem: action.dir } : {}
     // The preview shows a changed statement at once, and scrolling to a log would hide the checkboxes.
-    const quiet = action.kind === 'statement-save' || /^(?:scores|people)-/.test(action.kind)
+    const quiet = ['statement-save', 'batch-stop', 'batch-view', 'batch-jobs'].includes(action.kind) || /^(?:scores|people)-/.test(action.kind)
     setBusy(key)
-    setLog(quiet ? null : { title, tone: 'running', ...problem })
+    setLog(quiet || action.kind.startsWith('batch-') ? null : { title, tone: 'running', ...problem })
     try {
       const result = await runAction(action)
       if (!alive.current) return false
@@ -212,8 +231,12 @@ function Workbench(): ReactElement {
       }
       const outcome = result.value
       onOutcome?.(outcome)
+      if (outcome.batch !== undefined) {
+        followBatch(outcome.batch)
+        return true
+      }
       if (outcome.job !== undefined) return await follow(outcome.job)
-      if (outcome.picked !== undefined || outcome.ok && (outcome.preview !== undefined || outcome.contests !== undefined || outcome.comparison !== undefined || outcome.push !== undefined)) {
+      if (outcome.picked !== undefined || outcome.edits !== undefined && outcome.state === undefined || outcome.ok && (outcome.preview !== undefined || outcome.contests !== undefined || outcome.comparison !== undefined || outcome.push !== undefined)) {
         // The form shows the answer itself, and an open log would cover its confirmations.
         setLog(null)
         if (outcome.comparison !== undefined) void refresh()
@@ -241,7 +264,7 @@ function Workbench(): ReactElement {
     } finally {
       if (alive.current) setBusy(null)
     }
-  }, [follow, refresh, setState])
+  }, [follow, followBatch, refresh, setState])
 
   // Agents and editors change the files while the panel is in the background.
   useEffect(() => {
@@ -289,12 +312,32 @@ function Workbench(): ReactElement {
   const problem = problems.find((entry) => entry.name === problemName) ?? problems[0]
   const openTab = (next: TabKey): void => {
     setConnecting(null)
+    setCreating(false)
     setTab(next)
   }
+  /** Kept the same between renders, so that the rows of a long list are not drawn again. */
+  const selectProblem = useCallback((name: string): void => {
+    setProblemView(null)
+    setCreating(false)
+    setProblemName(name)
+  }, [])
   const openProblem = (name: string, view: ProblemView | null = null): void => {
     setProblemView(view)
     setProblemName(name)
     openTab('problems')
+  }
+  /** Open a problem on the tools of its next step, for the buttons that name that step. */
+  const openStep = (name: string): void => {
+    const entry = problems.find((candidate) => candidate.name === name)
+    openProblem(name, entry === undefined ? null : viewOf(entry, state?.oj?.profiles ?? []))
+  }
+  const create = (): void => {
+    openTab('problems')
+    setCreating(true)
+  }
+  /** Remember that the guide was seen; failing to do so only shows it again. */
+  const finishGuide = (): void => {
+    void runAction({ kind: 'guide-done' }).then((result) => { if (alive.current && result.ok && result.value.state !== undefined) setState(result.value.state) })
   }
   /** Add an OJ connection, then come back to the page that needs it. */
   const connect = (): void => {
@@ -327,7 +370,13 @@ function Workbench(): ReactElement {
         view={problemView}
         onView={setProblemView}
         startOpen={problemName !== null}
-        onSelect={setProblemName}
+        creating={creating}
+        onCreating={setCreating}
+        onSelect={selectProblem}
+        ticks={ticks}
+        job={batch.job}
+        onDismiss={batch.dismiss}
+        onOpen={openProblem}
         onImport={(file) => void importFile(file)}
         onConnect={connect}
         output={inlineLog ? logPanel : null}
@@ -336,7 +385,7 @@ function Workbench(): ReactElement {
   } else if (tab === 'oj') {
     body = <OjTab state={state} busy={busy} run={run} startNew={connecting !== null} onConnected={() => { if (connecting !== null) openTab(connecting) }} />
   } else if (tab === 'contests') {
-    body = <ContestsTab state={state} busy={busy} run={run} onConnect={connect} onOpenProblem={openProblem} />
+    body = <ContestsTab state={state} busy={busy} run={run} onConnect={connect} onOpenProblem={openStep} />
   } else if (tab === 'templates') {
     body = <PresetsTab state={state} busy={busy} run={run} />
   } else if (tab === 'git') {
@@ -346,7 +395,7 @@ function Workbench(): ReactElement {
   } else if (tab === 'update') {
     body = <UpdateTab state={state} busy={busy} run={run} />
   } else if (tab === 'help') {
-    body = <HelpTab state={state} />
+    body = <HelpTab state={state} onGuide={() => setGuiding(true)} />
   } else {
     body = (
       <OverviewTab
@@ -354,7 +403,10 @@ function Workbench(): ReactElement {
         busy={busy}
         run={run}
         onNavigate={openTab}
-        onOpenProblem={openProblem}
+        onOpenProblem={openStep}
+        onCreate={create}
+        onGuide={() => setGuiding(true)}
+        onGuideDone={finishGuide}
       />
     )
   }
@@ -362,48 +414,65 @@ function Workbench(): ReactElement {
   return (
     <section className="aho" data-aho-view="">
       <style>{STYLES}</style>
-      <div className="aho-shell">
-        <header className="aho-head">
-          <h1 className="aho-title">算砚 AlgoHone</h1>
-          <nav className="aho-tabs" aria-label="算砚导航">
-            {TABS.map((entry) => {
-              const badge = state === null ? undefined : tabBadge(entry.key, counts)
-              const Icon = entry.icon
-              return (
-                <button
-                  key={entry.key}
-                  type="button"
-                  className={entry.key === tab ? 'aho-tab is-active' : 'aho-tab'}
-                  title={entry.label}
-                  onClick={() => openTab(entry.key)}
-                  aria-current={entry.key === tab ? 'page' : undefined}
-                >
-                  <Icon size={16} /><span className="aho-tab-label">{entry.label}</span>
-                  {badge === undefined ? null : <span className="aho-tab-count">{badge}</span>}
-                  {entry.key === 'update' && state?.update?.available ? <span className="aho-tab-new">新</span> : null}
-                </button>
-              )
-            })}
-            <Highlight />
-          </nav>
-          <button type="button" className={loading ? 'aho-btn ghost aho-refresh is-loading' : 'aho-btn ghost aho-refresh'} title="刷新" aria-label="刷新" onClick={() => void refresh()} disabled={loading}>
-            <RefreshIcon size={16} /><span className="aho-tab-label">刷新</span>
-          </button>
-        </header>
-        <div className="aho-main">
-          {busy === null ? null : <span className="aho-activity" aria-hidden="true" />}
-          <div className="aho-body">
-            {loadError !== null ? (
-              <div className="aho-banner is-error is-top" role="alert">
-                <span>刷新失败：{loadError}</span>
-                <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
-              </div>
-            ) : null}
-            {body}
+      <SendProvider state={state} onFinished={refresh}>
+        <div className="aho-shell">
+          <header className="aho-head">
+            <h1 className="aho-title">算砚 AlgoHone</h1>
+            <nav className="aho-tabs" aria-label="算砚导航">
+              {TABS.map((entry) => {
+                const badge = state === null ? undefined : tabBadge(entry.key, counts)
+                const Icon = entry.icon
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    className={entry.key === tab ? 'aho-tab is-active' : 'aho-tab'}
+                    title={entry.label}
+                    onClick={() => openTab(entry.key)}
+                    aria-current={entry.key === tab ? 'page' : undefined}
+                  >
+                    <Icon size={16} /><span className="aho-tab-label">{entry.label}</span>
+                    {badge === undefined ? null : <span className="aho-tab-count">{badge}</span>}
+                    {entry.key === 'update' && state?.update?.available ? <span className="aho-tab-new">新</span> : null}
+                  </button>
+                )
+              })}
+              <Highlight />
+            </nav>
+            <button type="button" className={loading ? 'aho-btn ghost aho-refresh is-loading' : 'aho-btn ghost aho-refresh'} title="刷新" aria-label="刷新" onClick={() => void refresh()} disabled={loading}>
+              <RefreshIcon size={16} /><span className="aho-tab-label">刷新</span>
+            </button>
+          </header>
+          <div className="aho-main">
+            {busy === null ? null : <span className="aho-activity" aria-hidden="true" />}
+            <div className="aho-body">
+              {loadError !== null ? (
+                <div className="aho-banner is-error is-top" role="alert">
+                  <span>刷新失败：{loadError}</span>
+                  <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
+                </div>
+              ) : null}
+              {body}
+            </div>
+            {inlineLog ? null : logPanel}
+            {state === null || batch.job === null || tab === 'problems' && state.batchView === 'page' ? null : (
+              <BatchJobBar job={batch.job} state={state} disabled={busy !== null} run={run} onDismiss={batch.dismiss} onOpenProblem={openProblem} />
+            )}
           </div>
-          {inlineLog ? null : logPanel}
         </div>
-      </div>
+        {!guiding || state === null ? null : (
+          <Guide
+            state={state}
+            onState={setState}
+            onClose={(next) => {
+              setGuiding(false)
+              if (state.guide.status !== 'done') finishGuide()
+              if (next === 'create') create()
+              else if (next !== undefined) openTab(next)
+            }}
+          />
+        )}
+      </SendProvider>
     </section>
   )
 }

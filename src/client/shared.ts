@@ -3,8 +3,7 @@
  *
  * @module @muyangplus/algohone/client/shared
  */
-import { PACKAGE_LABELS } from '../api/contract.js'
-import type { ActionOutcome, BuildTarget, ContestEntry, ProblemEntry, WorkbenchAction } from '../api/contract.js'
+import type { ActionOutcome, ContestEntry, ProblemEntry, WorkbenchAction } from '../api/contract.js'
 
 /** Tabs of the workbench page. */
 export type TabKey = 'overview' | 'problems' | 'oj' | 'contests' | 'templates' | 'git' | 'environments' | 'update' | 'help'
@@ -24,15 +23,16 @@ export function formatTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('zh-CN', { hour12: false })
 }
 
-/** `BuildTarget` → display label. */
-export function targetLabel(target: BuildTarget): string {
-  return target === 'both' ? 'Hydro 与 HOJ' : PACKAGE_LABELS[target]
-}
-
 /** Folder part and last part of a problem path. */
 export function splitName(name: string): { readonly folder: string; readonly title: string } {
   const at = name.lastIndexOf('/')
   return { folder: at < 0 ? '根目录' : name.slice(0, at), title: name.slice(at + 1) }
+}
+
+/** Title of a problem from `spec.json`, unless it only repeats the English name. */
+export function localTitle(problem: ProblemEntry): string | undefined {
+  const { title } = problem.badges
+  return title === splitName(problem.name).title ? undefined : title
 }
 
 /** Problem count of a contest and how many of them are packaged. */

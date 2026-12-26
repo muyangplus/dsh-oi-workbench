@@ -12,6 +12,7 @@
 ## 使用
 
 密码只用环境变量提供：`DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD` 或 `UOJ_PASSWORD`。
+也可以改用网页登录后的 Cookie：`DOMJUDGE_COOKIE`、`QDUOJ_COOKIE` 或 `UOJ_COOKIE`，这时不需要 `--user`。DOMjudge 的 Cookie 约半小时不用就会失效。
 
 ```bash
 export QDUOJ_PASSWORD='你的密码'
@@ -56,7 +57,7 @@ python oj-bridge/publish_contest.py --oj qduoj --base https://oj.example.com --u
 
 | 情况 | 处理 |
 |---|---|
-| QDUOJ 账号开启了两步验证 | 换用没有开启的管理员账号 |
+| QDUOJ 账号开启了两步验证 | 改用网页登录后的 Cookie |
 | UOJ 提示没有接受某一批数据 | 数据会分成约 1.8 MB 的几批上传；单个文件更大时，需要调大服务器 `php.ini` 的 `upload_max_filesize` 与 `post_max_size` |
 | UOJ 提示已经新建了某个编号，但内容不完整 | 那道题是隐藏的。处理好原因后，用 `update_problem.py --problem-id <编号>` 继续 |
 | 提示比赛已创建，但题目没有全部加入 | 按错误信息中的地址到网页补齐，不要直接重试，否则会多出一场比赛 |

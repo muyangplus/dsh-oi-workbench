@@ -46,7 +46,7 @@ struct Task {
 
 struct Result {
     int error = 0, code = 0;
-    double milliseconds = 0, megabytes = 0;
+    double milliseconds = 0, megabytes = 0, cpu = 0;
     bool expired = false;
 };
 
@@ -130,6 +130,7 @@ Result execute(const Task &task) {
 #else
     result.megabytes = usage.ru_maxrss / 1024.0;
 #endif
+    result.cpu = (usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000.0 + (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000.0;
     result.expired = expired != 0;
     return result;
 }
@@ -147,8 +148,8 @@ int runOnce(int argc, char *argv[]) {
     }
     FILE *file = fopen(argv[2], "w");
     if (file == nullptr) return 1;
-    fprintf(file, "{\"returncode\": %d, \"elapsed_ms\": %.6f, \"peak_mb\": %.6f, \"timeout\": %s}",
-            result.code, result.milliseconds, result.megabytes, result.expired ? "true" : "false");
+    fprintf(file, "{\"returncode\": %d, \"elapsed_ms\": %.6f, \"peak_mb\": %.6f, \"timeout\": %s, \"cpu_ms\": %.6f}",
+            result.code, result.milliseconds, result.megabytes, result.expired ? "true" : "false", result.cpu);
     return fclose(file) == 0 ? 0 : 1;
 }
 

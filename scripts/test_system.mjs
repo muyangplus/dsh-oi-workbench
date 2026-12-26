@@ -135,6 +135,43 @@ test('环境体检：逐项实际运行，缺少程序时给出修复方法', po
   assert.match(missing.out, /不能运行 Python.*AHO_PYTHON/)
 })
 
+test('引导与速度比对：只在第一次显示，给出倍数的建议', posix, async (t) => {
+  const { home, run } = sandbox(t)
+  const [{ WorkbenchService }, { speedAdvice }] = await Promise.all([import(pathToFileURL(join(ROOT, 'lib/api/service.js'))), import(pathToFileURL(join(ROOT, 'lib/api/speed.js')))])
+  const make = (rootDir) => new WorkbenchService({ rootDir, homeDir: join(home, '.algohone'), python: 'python3', host: 'standalone' })
+  const root = join(home, 'empty')
+  mkdirSync(root)
+  const service = make(root)
+  assert.deepEqual((await service.state()).guide, { status: 'new' })
+  cpSync(DEMO, join(home, 'set/demo'), { recursive: true })
+  assert.equal((await make(join(home, 'set')).state()).guide.status, 'news', '已经有题目时只提示')
+
+  const { ok, checks } = await service.act({ kind: 'doctor' })
+  assert.equal(ok, true)
+  assert.deepEqual(checks.map((check) => check.name), ['Python', 'g++', '静态编译', 'testlib', '解法语言', 'XeLaTeX'])
+
+  const measured = JSON.parse(run('speed', '--json').out)
+  assert.equal(measured.ok, true, measured.message)
+  assert.deepEqual(measured.speed.parts.map((part) => part.name), ['compute', 'memory', 'containers', 'transfer'])
+  assert.ok(measured.speed.low <= measured.speed.ratio && measured.speed.ratio <= measured.speed.high)
+  assert.deepEqual((await service.state()).guide, { status: 'new', speed: measured.speed }, '测速不算走完引导')
+  assert.equal((await service.act({ kind: 'guide-done' })).state.guide.status, 'done')
+  assert.deepEqual((await make(join(home, 'set')).state()).guide, { status: 'done', speed: measured.speed })
+
+  const speed = (ratio, busy = null) => ({ ratio, low: ratio, high: ratio, parts: [], busy, standard: '' })
+  const advise = (ratio, rule = {}, busy = null) => speedAdvice(speed(ratio, busy), { limitFactor: 1.2, onTimeout: 'strict', wideFactor: 3, standardMs: null, ...rule })
+  const wide = (ratio, wideFactor = 3) => advise(ratio, { onTimeout: 'wide', wideFactor })
+  assert.deepEqual([0.6, 0.7, 1, 1.2, 2.3, 3, 3.1].map((ratio) => advise(ratio).tone), ['warn', 'ok', 'ok', 'ok', 'ok', 'ok', 'warn'])
+  assert.deepEqual([0.6, 1, 2.3].map((ratio) => advise(ratio).change), [undefined, undefined, undefined])
+  assert.match(advise(2.3).text, /约 43%/)
+  assert.deepEqual([advise(4.5), advise(9), advise(60)].map(({ change }) => change.settings), [3, 3.6, 10].map((wideFactor) => ({ onTimeout: 'wide', wideFactor })), '只放宽不该超时的解法')
+  assert.deepEqual(advise(4.5, { onTimeout: 'accept' }).change.settings, { onTimeout: 'wide', wideFactor: 3 })
+  assert.deepEqual([wide(4.5).tone, wide(12).tone, wide(12, 4.8).tone], ['ok', 'warn', 'ok'], '按建议调整后不再提醒')
+  assert.deepEqual([wide(60, 10).tone, wide(60, 10).change], ['warn', undefined], '已经放宽到上限')
+  assert.equal(advise(9, { standardMs: 1450 }).tone, 'ok')
+  assert.deepEqual([advise(9, {}, '忙').tone, advise(9, {}, '忙').change], ['warn', undefined])
+})
+
 test('代码模板与题解模板：设置、编译检查、状态中返回位置与清除', posix, async (t) => {
   const { home, env, run } = sandbox(t)
   const saved = join(home, '.algohone/templates/solution.cpp')
@@ -189,7 +226,7 @@ test('模板预设：复制、切换、沿用内置、改名与删除，内置�
   }
   // 预设出现之前保存的模板就是「我的预设」的一部分。
   put(join(data, 'templates/solution.md'), '# {{题名}}\n\n## 思路\n')
-  assert.deepEqual([list().current, list().list.map(({ id }) => id)], ['mine', ['mine', 'noi', 'xcpc']])
+  assert.deepEqual([list().current, list().list.map(({ id }) => id)], ['mine', ['mine', 'noi', 'xcpc', 'ioi']])
   assert.deepEqual(list().list[0].changed, ['editorial'])
 
   assert.equal(run('preset', 'copy', 'XCPC', '校赛').code, 0)
@@ -230,6 +267,111 @@ test('模板预设：复制、切换、沿用内置、改名与删除，内置�
   assert.equal(list().current, 'mine')
   assert.equal(run('preset', 'use', 'xcpc').code, 0)
   assert.equal(readFileSync(join(data, 'presets.json.bak'), 'utf8'), '{')
+})
+
+test('赛事系列：默认值跟着换，改过的保留，已有的题目不变', posix, async (t) => {
+  const { home, env, run } = sandbox(t)
+  const [{ presetSummary, WorkbenchService }, { SERIES }] = await Promise.all([import(pathToFileURL(join(ROOT, 'lib/api/service.js'))), import(pathToFileURL(join(ROOT, 'lib/api/contract.js')))])
+  const data = join(home, '.algohone')
+  const service = new WorkbenchService({ rootDir: join(home, 'bank'), homeDir: data, python: 'python3', env, host: 'standalone' })
+  bankProblem(home, 'a', {})
+  const spec = readFileSync(join(home, 'bank/a/spec.json'), 'utf8')
+  const use = async (series, preview) => (await service.act({ kind: 'series-use', series, ...(preview ? { preview } : {}) })).seriesPlan
+  const python = (...args) => JSON.parse(spawnSync('python3', [join(ROOT, 'skills/algohone/generator/presets.py'), '--json', ...args], { encoding: 'utf8', env: { ...env, AHO_HOME: data } }).stdout)
+  const noi = await service.preset()
+  assert.deepEqual([noi.series, (await service.state()).machines.current], ['noi', 'csp-2025'])
+
+  // 0.8.0 之前保存的是全部字段，只有与内置不同的才算改过；与内置相同的文字也不算。
+  const { languages, timeMs, memoryMb, hours, ...old } = noi.rules
+  put(join(data, 'templates/preset.json'), JSON.stringify({ rules: { ...old, cppStandard: 'c++17' }, parts: noi.parts }))
+  put(join(data, 'templates/statement.md'), noi.texts.statement.text)
+  put(join(data, 'templates/requirements.md'), '- 我的要求\n')
+  const planned = await use('xcpc', true)
+  assert.deepEqual(planned.kept, ['赛制与评测', '出题要求'])
+  assert.ok(['计分', '读写方式', '可用语言', '参考环境'].every((label) => planned.changes.some((change) => change.label === label)))
+  assert.ok(!planned.changes.some((change) => change.label === 'C++ 编译选项'))
+  assert.equal((await service.preset()).series, 'noi', '只预览时不改变')
+  assert.ok(existsSync(join(data, 'templates/statement.md')))
+
+  assert.deepEqual(await use('xcpc'), planned)
+  const xcpc = await service.preset()
+  assert.deepEqual([xcpc.id, xcpc.series, xcpc.rules.scoring, xcpc.rules.cppStandard, xcpc.changed], ['mine', 'xcpc', 'all', 'c++17', ['rules', 'requirements']])
+  assert.match(xcpc.texts.requirements.text, /我的要求/)
+  assert.ok(!xcpc.texts.statement.text.includes('测试点'))
+  assert.equal(presetSummary(xcpc).preset.languages, 'C++、C、Java、Kotlin、Python')
+  assert.equal((await service.state()).machines.current, 'builtin')
+
+  // 停用的知识点来自系列，可以单独启用；脚本与系统一致。
+  await use('ioi')
+  const included = async (name) => (await service.preset()).topics.find((topic) => topic.id === name).included
+  assert.equal(await included('KMP'), false)
+  await service.act({ kind: 'topics-include', preset: 'mine', topics: ['KMP'], included: true })
+  await service.act({ kind: 'topics-include', preset: 'mine', topics: ['贪心'], included: false })
+  assert.deepEqual([await included('KMP'), await included('贪心')], [true, false])
+  const ioi = await service.preset()
+  const names = ioi.topics.filter((topic) => topic.included).map((topic) => topic.name)
+  assert.deepEqual(python('--topics').map((topic) => topic.name), names)
+  assert.deepEqual([python().series, python().rules], ['ioi', ioi.rules])
+  await service.act({ kind: 'topics-include', preset: 'mine', topics: ['KMP'], included: false })
+  assert.equal(await included('KMP'), false)
+
+  // 自定义不改默认值，参考环境用自己的 OJ。
+  const custom = await use('custom')
+  assert.deepEqual(custom.changes.map((change) => change.label), ['参考环境'])
+  assert.deepEqual([(await service.preset()).rules, (await service.preset()).series, python().series], [ioi.rules, 'custom', 'custom'])
+  await use('noi')
+  assert.deepEqual([(await service.preset()).rules, (await service.preset()).series], [{ ...noi.rules, cppStandard: 'c++17' }, 'noi'])
+
+  // 内置预设不能修改，换成对应的一套。
+  await service.act({ kind: 'preset-use', id: 'noi' })
+  await use('ioi')
+  assert.equal((await service.state()).presets.current, 'ioi')
+  assert.equal((await service.act({ kind: 'problem-create', dir: 'b', title: 'B', type: 'traditional', tags: [], timeMs: 1000, memoryMb: 512 })).ok, true)
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'bank/b/spec.json'), 'utf8')).judge, { mode: 'subtask' })
+  assert.equal(readFileSync(join(home, 'bank/a/spec.json'), 'utf8'), spec)
+
+  await assert.rejects(service.act({ kind: 'series-use', series: 'nope' }), /赛事系列应为/)
+  assert.equal(run('series', 'nope').code, 2)
+  assert.deepEqual(Object.keys(JSON.parse(run('series', '--json').out).list), Object.keys(SERIES))
+  const cli = run('series', 'xcpc', '--dry-run')
+  assert.match(cli.out, /计分：按子任务给分 -> 全部通过才算通过/)
+  assert.equal(JSON.parse(run('series', '--json').out).current, 'ioi')
+})
+
+test('参考环境：估计值写明范围，实测结果可以由别人发来', posix, async (t) => {
+  const { home, run } = sandbox(t)
+  const [{ WorkbenchService }, { compareWith }] = await Promise.all([import(pathToFileURL(join(ROOT, 'lib/api/service.js'))), import(pathToFileURL(join(ROOT, 'lib/api/speed.js')))])
+  const service = new WorkbenchService({ rootDir: home, homeDir: join(home, '.algohone'), python: 'python3', host: 'standalone' })
+  const { list } = (await service.state()).machines
+  for (const machine of list) {
+    assert.equal(machine.kind === 'estimate', machine.ratio !== undefined, machine.id)
+    if (machine.kind === 'estimate') assert.ok(machine.low < machine.ratio && machine.ratio < machine.high && machine.source.startsWith('https://') && machine.note !== '')
+  }
+  const speed = { ratio: 3, low: 2, high: 4, parts: [{ name: 'compute', label: '整数运算', ratio: 2 }], busy: null, standard: '' }
+  const against = compareWith(speed, { id: 'x', name: '甲', kind: 'estimate', ratio: 1.5, low: 1.2, high: 2, detail: '', note: '' })
+  assert.deepEqual([against.ratio, against.low, against.high, against.parts[0].ratio, against.estimate, against.machine], [2, 1.33, 2.67, 1.33, { low: 1.5, high: 2.5 }, '甲'])
+  assert.deepEqual([compareWith(speed, list.find((machine) => machine.id === 'ioi-2026')).ratio, compareWith(speed, undefined).machine], [3, '内置标准环境'])
+
+  // 本机输出的一行，与直接运行源码输出的一行，都能读回来。
+  const line = run('speed', '--share').out.trim()
+  assert.match(line, /^aho-speed\/1 compute=\S+ memory=\S+ containers=\S+ transfer=\S+/)
+  const exe = join(home, 'speed')
+  assert.equal(spawnSync('g++', ['-O2', '-std=c++14', join(ROOT, 'skills/algohone/generator/speed_check.cpp'), '-o', exe]).status, 0)
+  const printed = spawnSync(exe, { encoding: 'utf8' })
+  assert.equal(printed.status, 0)
+  const add = (name, result) => service.act({ kind: 'machine-add', name, result })
+  const { id, state } = await add('云端', `他发来的：\n${line}`)
+  assert.deepEqual([state.machines.current, state.machines.list[0].kind, state.machines.list[0].name], [id, 'measured', '云端'])
+  await add('OJ', printed.stdout)
+  await assert.rejects(add('OJ', printed.stdout), /已经有/)
+  for (const [bad, reason] of [['你好', /没有找到/], ['aho-speed/9 compute=1', /另一个版本/], ['aho-speed/1 compute=27', /不完整/], ['aho-speed/1 compute=x memory=1 containers=1', /不完整/], ['aho-speed/1 compute=0 memory=1 containers=1', /不完整/]]) await assert.rejects(add('坏', bad), reason)
+  await assert.rejects(add(' ', line), /名称/)
+  const partial = await add('没有文件', 'aho-speed/1 compute=55.6 memory=71.6 containers=64.4 busy=1 cpu=X')
+  assert.deepEqual([partial.state.machines.list[2].ratio, partial.state.machines.list[2].detail], [2, 'X'])
+  assert.equal((await service.act({ kind: 'machine-remove', id: partial.id })).state.machines.current, 'csp-2025')
+  await assert.rejects(service.act({ kind: 'machine-remove', id: 'luogu' }), /不能删除/)
+  await assert.rejects(service.act({ kind: 'machine-use', id: 'nope' }), /没有这台/)
+  assert.equal((await service.act({ kind: 'machine-use', id: 'luogu' })).state.machines.current, 'luogu')
 })
 
 test('题面包含的部分：预设决定新题，单题可以单独选择，不改 problem.md', posix, async (t) => {
@@ -278,6 +420,39 @@ test('题面包含的部分：预设决定新题，单题可以单独选择，�
   await act('parts', null, id)
   assert.deepEqual((await service.preset(id)).parts, { hide: [], misleading: false })
   for (const value of [{ hide: ['输入格式'], misleading: false }, { hide: ['explanation'], misleading: true }, { hide: [] }]) await assert.rejects(act('parts', value), /题面|样例解释/)
+})
+
+test('题目文件：按用途列出，只读取题目目录中的文本，大文件只给开头', posix, async (t) => {
+  const { home } = sandbox(t)
+  const root = join(home, 'bank')
+  bankProblem(home, 'a', { solutions: [{ source: 'greedy.cpp', expect: 'WA' }, { source: 'alt.cpp', expect: 'AC' }] })
+  bankProblem(home, 'b', {})
+  const texts = {
+    'greedy.cpp': 'g', 'alt.cpp': 'a', 'brute.cpp': 'b', 'wrong_int.cpp': 'w', 'validator.cpp': 'v', 'generator/gen.py': 'p', 'solution/solution.md': '# 题解\n\n$x$\n',
+    'sample/1.in': '1', 'data/10.in': '1', 'data/2.in': '1', '.aho/x.json': '{}', '__pycache__/x.pyc': 'x', 'big.txt': '汉'.repeat(30000), 'image.bin': 'a\0b', 'long.md': '字'.repeat(400000),
+  }
+  for (const [name, text] of Object.entries(texts)) put(join(root, 'a', name), text)
+  symlinkSync(join(root, 'b/spec.json'), join(root, 'a/link.json'))
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
+
+  const { files, more } = await service.files('a')
+  assert.equal(more, false)
+  assert.deepEqual(files.map(({ path, note }) => (note === undefined ? path : `${path} ${note}`)), [
+    'problem.md', 'std/std.cpp 标程', 'brute.cpp 暴力', 'alt.cpp 解法', 'greedy.cpp 错解', 'wrong_int.cpp 错解',
+    'sample/1.in', 'data/1.in', 'data/1.out', 'data/2.in', 'data/10.in', 'validator.cpp', 'generator/gen.py',
+    'solution/solution.md 题解', 'spec.json 配置', 'big.txt', 'image.bin', 'long.md',
+  ])
+  assert.deepEqual([...new Set(files.map((file) => file.folder))], [undefined, 'sample', 'data'])
+
+  assert.deepEqual(await service.fileText('a', 'brute.cpp'), { size: 1, text: 'b', truncated: false })
+  assert.match((await service.fileText('a', 'solution/solution.md')).html, /<h1>题解<\/h1>[\s\S]*katex/)
+  const big = await service.fileText('a', 'big.txt')
+  assert.deepEqual([big.size, big.truncated, /^汉+$/.test(big.text)], [90000, true, true], '截断处不出现乱码')
+  const long = await service.fileText('a', 'long.md')
+  assert.deepEqual([long.truncated, long.html], [true, undefined])
+  assert.equal((await service.fileText('a', 'image.bin')).text, null)
+  for (const name of ['link.json', '../b/spec.json', join(root, 'b/spec.json'), 'data', 'none', '']) await assert.rejects(service.fileText('a', name), /不是题目目录中的文件|文件不存在|path/, name)
 })
 
 test('知识点：改名与合并后组卷两种写法都认得，题目标签只改选中的', posix, async (t) => {
@@ -342,18 +517,134 @@ test('知识点：改名与合并后组卷两种写法都认得，题目标签�
   await assert.rejects(act({ kind: 'preset-save', id: 'mine', item: 'levels', value: [...levels, { name: '中', min: 5, max: 7 }] }), /重叠/)
 })
 
+test('知识点大类：新增、改名、换颜色、归类、删除与恢复默认，所有预设共用', posix, async (t) => {
+  const { home, env } = sandbox(t)
+  const data = join(home, 'data')
+  bankProblem(home, 'a', { difficulty: 6, tags: ['线段树'] })
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const service = new WorkbenchService({ rootDir: join(home, 'bank'), homeDir: data })
+  const act = (action) => service.act(action)
+  const group = async (id, preset) => (await service.preset(preset)).groups.find((entry) => entry.id === id)
+  const groupOf = async (name, preset) => (await service.preset(preset)).topics.find((topic) => topic.name === name).group
+  // 脚本与面板读到的归类要一致。
+  const agree = async () => {
+    const script = spawnSync('python3', [join(ROOT, 'skills/algohone/generator/presets.py'), '--topics', '--json'], { encoding: 'utf8', env: { ...env, AHO_HOME: data } })
+    assert.deepEqual(JSON.parse(script.stdout).map(({ name, group: own }) => [name, own]), (await service.preset()).topics.filter((topic) => topic.included).map((topic) => [topic.name, topic.group]))
+  }
+  const move = async (name, to) => {
+    const { id, aliases, difficulty } = (await service.preset('noi')).topics.find((topic) => topic.name === name)
+    return act({ kind: 'topic-save', preset: 'noi', topic: id, name, aliases, difficulty, group: to })
+  }
+  const standard = (await service.preset()).groups
+
+  await act({ kind: 'topic-group-save', group: '数据结构', name: '树状结构', color: 'rose' })
+  assert.deepEqual([await groupOf('线段树'), (await group('数据结构', 'xcpc')).color], ['树状结构', 'rose'], '改名后知识点跟着走')
+  const { id } = await act({ kind: 'topic-group-save', name: '区间问题', color: 'sky' })
+  await move('线段树', id)
+  assert.deepEqual([await groupOf('线段树'), await groupOf('线段树', 'xcpc')], ['区间问题', '区间问题'])
+  await act({ kind: 'topic-save', preset: 'mine', name: '倍增优化', aliases: [], difficulty: 8 })
+  assert.equal(await groupOf('倍增优化'), '自己添加')
+  await move('倍增优化', id)
+  await agree()
+  // 不写大类时保持原来的归类，合并后也保持。
+  const { aliases, difficulty } = (await service.preset()).topics.find((topic) => topic.name === '线段树')
+  await act({ kind: 'topic-save', preset: 'mine', topic: '线段树', name: '线段树', aliases, difficulty })
+  await act({ kind: 'topic-merge', from: ['树状数组'], into: '线段树' })
+  assert.equal(await groupOf('线段树'), '区间问题')
+
+  await act({ kind: 'topic-group-delete', group: id })
+  assert.deepEqual([await groupOf('线段树'), await groupOf('倍增优化')], ['树状结构', '自己添加'], '回到原来的大类')
+  await act({ kind: 'topic-group-save', name: '区间问题', color: 'sky' })
+  assert.equal(await groupOf('线段树'), '树状结构', '同名的新大类不带回旧的归类')
+  await act({ kind: 'topic-group-delete', group: '数据结构' })
+  assert.equal(await groupOf('线段树'), '其他')
+  const again = await act({ kind: 'topic-group-save', name: '数据结构', color: 'blue' })
+  assert.notEqual(again.id, '数据结构')
+  assert.equal(await groupOf('线段树'), '其他', '与删除的内置大类同名也不带回')
+  await agree()
+
+  for (const action of [
+    { kind: 'topic-group-save', name: '树与图', color: 'blue' }, { kind: 'topic-group-save', name: '新的', color: 'url(x)' },
+    { kind: 'topic-group-save', name: ' ', color: 'blue' }, { kind: 'topic-group-save', group: 'constructor', name: '新的', color: 'blue' },
+    { kind: 'topic-group-delete', group: '其他' }, { kind: 'topic-group-delete', group: '没有' },
+  ]) await assert.rejects(act(action), { name: 'BadRequestError' }, JSON.stringify(action))
+  await assert.rejects(move('线段树', '没有'), /没有找到这个大类/)
+
+  await move('线段树', '搜索')
+  await act({ kind: 'topic-group-reset' })
+  assert.deepEqual((await service.preset()).groups, standard)
+  assert.equal(await groupOf('线段树'), '数据结构')
+  assert.equal(await groupOf('倍增优化'), '自己添加', '自己的知识点还在')
+  await agree()
+})
+
 test('内置知识点表：名称与别名不重复，参考题的标签都能找到', () => {
   const skill = join(ROOT, 'skills/algohone')
   const fold = (text) => text.replace(/\s+/g, '').toLowerCase()
   const topics = json(join(skill, 'knowledge-base/topics.json'))
   const names = topics.flatMap(({ name, aliases }) => [name, ...aliases]).map(fold)
   assert.equal(new Set(names).size, names.length)
+  const groups = json(join(skill, 'knowledge-base/topic-groups.json'))
+  assert.equal(new Set(groups.map(({ color }) => color)).size, groups.length, '每个内置大类一种颜色')
+  for (const { name, group } of topics) assert.ok(groups.some((entry) => entry.name === group), name)
   for (const { name, difficulty } of topics) assert.ok(Number.isInteger(difficulty) && difficulty >= 1 && difficulty <= 10, name)
   for (const level of ['entry', 'intermediate']) {
     for (const name of readdirSync(join(skill, 'reference', level))) {
       for (const tag of json(join(skill, 'reference', level, name, 'spec.json')).tags ?? []) assert.ok(names.includes(fold(tag)), `${name}: ${tag}`)
     }
   }
+})
+
+test('在面板新建题目：按预设生成初始文件，没有改过的模板不算完成', async (t) => {
+  const { home } = sandbox(t)
+  const root = join(home, 'bank')
+  mkdirSync(root)
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
+  const create = (dir, rest = {}) => service.act({ kind: 'problem-create', dir, title: '末班地铁 $&', type: 'traditional', difficulty: 6, tags: ['最短路', '最短路', '二分'], timeMs: 1500, memoryMb: 512, ...rest })
+  const stages = async (name) => Object.fromEntries((await service.problems()).find((problem) => problem.name === name).stages.map(({ label, done }) => [label, done]))
+
+  // 内置的 NOI 预设：逐点计分，文件读写。
+  const made = await create('graph/Last-Metro')
+  assert.equal(made.id, 'graph/Last-Metro')
+  assert.equal(made.state.problems.length, 1)
+  const dir = join(root, 'graph/Last-Metro')
+  const spec = json(join(dir, 'spec.json'))
+  assert.deepEqual([spec.title, spec.time, spec.memory, spec.difficulty, spec.tags], ['末班地铁 $&', '1500ms', '512m', 6, ['最短路', '二分']])
+  assert.deepEqual(spec.io, { type: 'file', input: 'last-metro.in', output: 'last-metro.out' })
+  assert.deepEqual([spec.judge, spec.compile.cpp, spec.timeFactors.python], [undefined, '-O2 -std=c++14 -static', 2])
+  const statement = readFileSync(join(dir, 'problem.md'), 'utf8')
+  assert.match(statement, /^# 末班地铁 \$&$/m)
+  assert.match(statement, /时间限制：1\.5s；空间限制：512MB。/)
+  assert.deepEqual(readdirSync(join(root, 'graph')), ['Last-Metro'])
+  assert.equal(readFileSync(join(dir, '.aho/.gitignore'), 'utf8'), '*\n')
+
+  assert.deepEqual(await stages('graph/Last-Metro'), { 题面: false, 标程: false, 数据: false, 样例: false, 题解: false, 打包: false })
+  writeFileSync(join(dir, 'problem.md'), '# 末班地铁\n')
+  writeFileSync(join(dir, 'std/std.cpp'), 'int main() { return 0; }\n')
+  const written = await stages('graph/Last-Metro')
+  assert.deepEqual([written.题面, written.标程, written.题解], [true, true, false])
+
+  // ACM 预设：全部通过才得分，标准读写；交互题始终用标准读写。
+  await create('p-interactive', { type: 'interactive', difficulty: undefined })
+  const interactive = json(join(root, 'p-interactive/spec.json'))
+  assert.deepEqual([interactive.io, interactive.judge, 'difficulty' in interactive], [undefined, { interactor: 'interactor.cpp' }, false])
+  await service.act({ kind: 'preset-use', id: 'xcpc' })
+  await create('p-spj', { type: 'spj' })
+  const spj = json(join(root, 'p-spj/spec.json'))
+  assert.deepEqual([spj.io, spj.judge], [undefined, { mode: 'acm', spj: true, checker: 'checker.cpp' }])
+
+  put(join(root, 'plain/notes.txt'), 'x')
+  symlinkSync(home, join(root, 'out'), 'dir')
+  for (const [bad, reason] of [
+    ['graph/Last-Metro', /已经有/], ['plain', /已经有/], ['p-spj/inner', /是一道题目/], ['../escape', /根目录/], ['out/escape', /根目录/], ['.', /英文名/],
+    ['graph/末班地铁', /英文名/], ['.hidden/p', /以点开头/], ['a/b/c/d/e', /最多 4 层/], ['plain/notes.txt/p', /不是目录/], ['a?/p', /不能使用的字符/],
+  ]) await assert.rejects(create(bad), reason, bad)
+  for (const [fields, reason] of [
+    [{ title: ' ' }, /题名/], [{ type: 'other' }, /类型/], [{ difficulty: 11 }, /难度/], [{ timeMs: 0 }, /时限/], [{ memoryMb: Number.NaN }, /空间/], [{ tags: 'dp' }, /知识点/],
+  ]) await assert.rejects(create('bad', fields), reason)
+  assert.deepEqual(readdirSync(root).sort(), ['graph', 'out', 'p-interactive', 'p-spj', 'plain'])
+  assert.ok(!existsSync(join(home, 'escape')))
 })
 
 test('同时保存多场比赛与多个 OJ 连接，一个也不丢', async (t) => {
@@ -381,6 +672,7 @@ test('比赛采用的预设：封面、发布说明与默认值，删除预设�
   const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
   const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
   assert.deepEqual((await service.problems()).map((problem) => [problem.name, problem.badges.partial]), [['acm', false], ['oi', true]])
+  assert.equal((await service.problems())[0].badges.title, JSON.parse(readFileSync(join(root, 'acm/spec.json'), 'utf8')).title)
   const { id: preset } = await service.act({ kind: 'preset-copy', id: 'xcpc', name: '校赛' })
   await service.act({ kind: 'preset-save', id: preset, item: 'contest', value: '{{比赛名称}}：{{赛制}}，{{题数}} 题，{{开始时间}} 至 {{结束时间}}，{{时长}}' })
   const plan = { id: 'spring', title: '春季赛', problems: ['acm', 'oi'] }
@@ -447,7 +739,7 @@ test('题解检查：小节、分档、证明、占位、空话、参考代码�
   const whole = good.replace(/## 部分分\n[^]*?(?=## 关键观察)/, '')
   assert.match(check(whole).out, /缺少「部分分」/)
   put(join(dir, 'spec.json'), JSON.stringify({ ...spec, judge: { mode: 'acm' } }))
-  for (const preset of ['noi', 'xcpc']) assert.equal(check(whole, '--preset', preset).code, 0, preset)
+  for (const preset of ['noi', 'xcpc', 'ioi']) assert.equal(check(whole, '--preset', preset).code, 0, preset)
   assert.match(check(good).out, /按题通过，没有部分分/)
   put(join(dir, 'spec.json'), JSON.stringify(spec))
   // 用户的模板代替内置模板；代码模板用来核对标程。
@@ -560,7 +852,7 @@ test('盲审：导出的内容不含结论，报告要对应最近一次导出�
   assert.doesNotMatch(plan.text, /网络流|## 难度评估/)
   const folder = /题面目录：(.+)/.exec(plan.text)[1]
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  assert.deepEqual(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).sort(), ['1.in', 'README.md', 'big.zip', 'pic.png', 'problem.md'])
+  assert.deepEqual(readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).sort(), ['1.in', 'README.md', 'attachment-2.zip', 'image-1.png', 'problem.md'])
   const [statement, guide] = ['problem.md', 'README.md'].map((name) => readFileSync(join(folder, name), 'utf8'))
   assert.doesNotMatch(statement, /秘密提示/)
   assert.match(statement, /样例内容/, '代码块中的内容原样保留')
@@ -962,7 +1254,7 @@ test('错误输入给出提示并以 2 退出', (t) => {
 })
 
 /** 不经 SDK 直接按 stdio 协议通信，确认服务端不依赖同一份 SDK 的宽容行为。 */
-function mcpClient(t, { cwd, env, args = [], roots }) {
+function mcpClient(t, { cwd, env, args = [], roots, name: clientName = 'test' }) {
   const child = spawn(process.execPath, [CLI, 'mcp', ...args], { cwd, env, stdio: ['pipe', 'pipe', 'inherit'] })
   t.after(() => child.kill())
   const pending = new Map()
@@ -985,7 +1277,7 @@ function mcpClient(t, { cwd, env, args = [], roots }) {
       const reply = await send('initialize', {
         protocolVersion: '2025-06-18',
         capabilities: roots === undefined ? {} : { roots: {} },
-        clientInfo: { name: 'test', version: '0' },
+        clientInfo: { name: clientName, version: '0' },
       })
       write({ method: 'notifications/initialized' })
       return reply.result
@@ -1107,7 +1399,7 @@ test('整卷 PDF：特殊字符、文件读写与空白的封面字段', { skip:
   const spec = join(root, 'apple/spec.json')
   writeFileSync(spec, JSON.stringify({ ...JSON.parse(readFileSync(spec, 'utf8')), title: 'A_B & {C} 100% ~^\\' }))
   put(join(home, '.algohone/templates/preset.json'), JSON.stringify({ cover: { subtitle: '', level: '', notes: ['含 #pragma 100% $5 {x} ~^\\ 的代码按 0 分处理。'] } }))
-  for (const preset of ['mine', 'xcpc']) {
+  for (const preset of ['mine', 'xcpc', 'ioi']) {
     const result = spawnSync('python3', [join(ROOT, 'skills/algohone/generator/build_statement_pdf.py'), '--contest', '#1_赛 & $5', '--problems', 'apple', '--preset', preset, '--out', `${preset}.pdf`], { cwd: root, encoding: 'utf8', env })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.ok(existsSync(join(root, `${preset}.pdf`)) && !existsSync(join(root, 'exam.tex')))
@@ -1183,6 +1475,57 @@ test('按条件组卷：难度、知识点、分组、是否允许重复与保�
   for (const args of [[], ['x'], ['0'], ['1:9-2'], ['1:11'], ['1', '--save', ' ']]) assert.equal(run('pick', ...args).code, 2, args.join(' '))
 })
 
+test('题目列表：按题名、难度与知识点搜索和筛选', async () => {
+  const { chosenTopics, countGroups, fittingTags, indexProblems, levelOf, matches, sameName, UNLEVELED, UNRATED } = await import(pathToFileURL(join(ROOT, 'lib/api/filter.js')))
+  const levels = [{ name: '入门级', min: 0, max: 5 }, { name: '提高级', min: 6, max: 8 }]
+  const known = [{ name: '背包 DP', aliases: ['背包问题', 'knapsack'], group: '动态规划' }, { name: '最短路', aliases: ['Dijkstra'], group: '树与图' }]
+  const groups = ['树与图', '搜索', '动态规划'].map((name) => ({ id: name, name, color: 'blue', custom: false, fallback: false }))
+  const problem = (name, tags, difficulty, title) => ({ name, badges: { tags, ...(difficulty === undefined ? {} : { difficulty }), ...(title === undefined ? {} : { title }) } })
+  const index = indexProblems([
+    problem('dp/bags', ['背包问题', '背包 DP'], 5), problem('graph/road', ['最短路'], 7, '末班 地铁'), problem('misc/road-bag', ['自定标签', '背包 DP'], 9), problem('empty', []),
+  ], levels, known, groups)
+  const find = (query) => index.filter((entry) => matches(entry, { text: '', levels: new Set(), topics: new Set(), ...query })).map((entry) => entry.problem.name)
+  const all = ['dp/bags', 'graph/road', 'misc/road-bag', 'empty']
+
+  assert.deepEqual(find({}), all)
+  assert.deepEqual(find({ text: '  ' }), all)
+  assert.deepEqual(find({ text: 'ROAD' }), ['graph/road', 'misc/road-bag'])
+  // 正式名称、别名与题目里的写法都能搜到，不区分大小写与空格。
+  for (const text of ['背包dp', '背包 DP', 'Knapsack', '背包问题']) assert.deepEqual(find({ text }), ['dp/bags', 'misc/road-bag'], text)
+  assert.deepEqual(find({ text: 'road 背包' }), ['misc/road-bag'])
+  assert.deepEqual(find({ text: '提高' }), ['graph/road'])
+  assert.deepEqual(find({ text: '动态规划' }), ['dp/bags', 'misc/road-bag'], '大类也能搜到')
+  assert.deepEqual(find({ text: '没有这个' }), [])
+  for (const text of ['地铁', '末班地铁', '地铁 road']) assert.deepEqual(find({ text }), ['graph/road'], `中文题名：${text}`)
+
+  // 新建时的英文名：同一目录不能用，别处同名只提醒，不区分大小写。
+  const same = (dir) => sameName(dir, index.map((entry) => entry.problem))
+  assert.deepEqual(same('graph/Road'), { taken: 'graph/road', others: [] })
+  assert.deepEqual(same('road'), { taken: undefined, others: ['graph/road'] })
+  assert.deepEqual(same('graph'), { taken: undefined, others: [] })
+  assert.deepEqual([same(''), same('graph/')], Array(2).fill({ taken: undefined, others: [] }))
+
+  assert.deepEqual(index.map((entry) => entry.level), ['入门级', '提高级', UNLEVELED, UNRATED])
+  assert.equal(levelOf(5.5, levels), UNLEVELED)
+  assert.deepEqual(find({ levels: new Set(['入门级', UNRATED]) }), ['dp/bags', 'empty'])
+  assert.deepEqual(find({ topics: new Set(['背包 DP', '最短路']) }), ['dp/bags', 'graph/road', 'misc/road-bag'])
+  assert.deepEqual(find({ text: 'road', levels: new Set([UNLEVELED]), topics: new Set(['背包 DP']) }), ['misc/road-bag'])
+  // 同一道题的两种写法只算一次。
+  const counts = countGroups(index, groups)
+  assert.deepEqual(counts.map(({ key, count, topics }) => [key, count, topics.map((topic) => `${topic.name} ${topic.count}`)]),
+    [['树与图', 1, ['最短路 1']], ['动态规划', 2, ['背包 DP 2']], ['', 1, ['自定标签 1']]])
+  // 只选大类时算其中全部知识点，再选知识点后只算选中的。
+  const chosen = (keys, topics = []) => [...chosenTopics(counts, new Set(keys), new Set(topics))]
+  assert.deepEqual(chosen(['树与图', '动态规划']), ['最短路', '背包 DP'])
+  assert.deepEqual(chosen([''], ['背包 DP']), ['自定标签'])
+  assert.deepEqual(chosen([]), [])
+
+  assert.equal(fittingTags([], 100), 0)
+  assert.equal(fittingTags(['贪心', '最短路'], 140), 2)
+  assert.equal(fittingTags(['贪心', '最短路', '线段树'], 120), 2)
+  assert.equal(fittingTags(['单调队列优化动态规划', '贪心'], 60), 1)
+})
+
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   const { home, env } = sandbox(t)
   const root = workspace(home)
@@ -1193,7 +1536,7 @@ test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   assert.equal(info.serverInfo.version, version)
   const { result } = await client.send('tools/list')
   assert.deepEqual(result.tools.map((tool) => tool.name).sort(), [
-    'algohone_build', 'algohone_check', 'algohone_contest_build', 'algohone_contest_pick', 'algohone_contest_save', 'algohone_contest_solutions', 'algohone_doctor', 'algohone_generate', 'algohone_import', 'algohone_judge',
+    'algohone_build', 'algohone_check', 'algohone_contest_build', 'algohone_contest_pick', 'algohone_contest_save', 'algohone_contest_solutions', 'algohone_doctor', 'algohone_generate', 'algohone_import', 'algohone_inbox', 'algohone_inbox_done', 'algohone_judge',
     'algohone_oj_test', 'algohone_preset', 'algohone_review', 'algohone_similar', 'algohone_status', 'algohone_stress', 'algohone_validate', 'algohone_verify',
   ])
   const status = JSON.parse((await client.call('algohone_status')).text)
@@ -1338,6 +1681,9 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   const statement = (headers) => hit(`/algohone/api/statement?dir=${encodeURIComponent(problem.path)}`, { headers })
   assert.equal((await statement({})).status, 403)
   assert.ok(JSON.parse((await statement({ cookie })).text).value.html.includes('<h1>'))
+  const spec = (headers) => hit(`/algohone/api/file?${new URLSearchParams({ dir: problem.path, path: 'spec.json' })}`, { headers })
+  assert.equal((await spec({})).status, 403)
+  assert.equal(JSON.parse((await spec({ cookie })).text).value.text, readFileSync(join(problem.path, 'spec.json'), 'utf8'))
   const css = await hit('/algohone/api/katex/katex.css', { headers: { cookie } })
   assert.match(css.headers['content-type'], /^text\/css/)
   const font = /url\(([^)]+)\)/.exec(css.text)[1]
@@ -1362,6 +1708,8 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   const [job] = JSON.parse((await hit('/algohone/api/verify', { headers: { cookie } })).text).value
   assert.deepEqual([job.problem, job.status, job.step, job.steps], ['tiny', 'ok', 2, 2])
   assert.deepEqual(job.report.solutions.map((entry) => entry.cases['2.in'].verdict), ['AC', 'WA'])
+  const group = await hit('/algohone/api/action', { ...post, body: JSON.stringify({ kind: 'topic-group-save', name: '构造技巧', color: 'sky' }) })
+  assert.equal(JSON.parse(group.text).value?.ok, true, group.text)
   const body = JSON.stringify({ kind: 'env-install', agent: 'cursor', scope: 'user' })
   const action = (headers) => hit('/algohone/api/action', { method: 'POST', headers: { cookie, ...headers }, body })
   assert.equal((await action({})).status, 403)
@@ -1372,6 +1720,111 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   const installed = JSON.parse((await action({ origin: url.origin, 'content-type': 'application/json' })).text).value
   assert.equal(installed.ok, true, installed.message)
   assert.equal(installed.state.environments.find((entry) => entry.agent === 'cursor' && entry.scope === 'user').mcp.state, 'current')
+})
+
+test('面板发送指令：排队、只被取走一次、报告结果与撤回', async (t) => {
+  const { home, env } = sandbox(t)
+  const root = workspace(home)
+  const data = join(home, 'data')
+  const { WorkbenchService } = await import('../lib/api/service.js')
+  const service = new WorkbenchService({ rootDir: root, homeDir: data, python: 'python3' })
+  const act = (action) => service.act(action)
+  const send = (extra = {}) => act({ kind: 'inbox-send', label: '检查 apple', text: '检查 $(touch x) 题目', about: 'apple', ...extra })
+  const latest = () => service.inbox.state().items[0]
+
+  assert.deepEqual((await service.state()).inbox, { confirm: true, listeners: [], items: [] }, '默认发送前确认')
+  assert.equal((await act({ kind: 'inbox-confirm', confirm: false })).inbox.confirm, false)
+  assert.equal((await act({ kind: 'inbox-confirm', confirm: true })).inbox.confirm, true)
+  for (const bad of [{ text: ' ' }, { text: 'x'.repeat(20_001) }, { label: '' }, { about: 1 }, { to: {} }]) await assert.rejects(send(bad), /指令/)
+  await assert.rejects(act({ kind: 'inbox-confirm', confirm: 'no' }), /布尔值/)
+
+  // 同一条指令只交给一个 agent；指定了接收者的，其他 agent 取不到。
+  const { id } = await send({ to: 'Codex' })
+  assert.equal(latest().status, 'waiting')
+  assert.equal(service.inbox.take('Claude Code'), undefined)
+  const other = new WorkbenchService({ rootDir: join(root, 'apple'), homeDir: data, python: 'python3' })
+  const taken = [service.inbox.take('Codex'), other.inbox.take('Codex')]
+  assert.equal(taken.filter((entry) => entry !== undefined).length, 1)
+  assert.ok(taken[0].text.startsWith('检查 $(touch x) 题目') && taken[0].text.includes(id))
+  assert.deepEqual([latest().status, latest().agent], ['running', 'Codex'])
+  const elsewhere = new WorkbenchService({ rootDir: join(home, 'other'), homeDir: data, python: 'python3' })
+  assert.deepEqual([elsewhere.inbox.state().items.length, elsewhere.inbox.finish(id, true, '')], [0, false], '其他工作台看不到，也不能改')
+  assert.ok(service.inbox.finish(id, false, '缺少标程'))
+  assert.deepEqual([latest().status, latest().summary], ['failed', '缺少标程'])
+  for (const name of ['../oj', 'x', '']) assert.equal(service.inbox.finish(name, true, ''), false)
+
+  // 撤回以后不会再被取走。
+  const second = await send()
+  assert.match((await act({ kind: 'inbox-remove', id: second.id })).message, /已撤回/)
+  assert.equal(service.inbox.take('Codex'), undefined)
+  assert.match((await act({ kind: 'inbox-remove', id })).message, /已移除/)
+  assert.match((await act({ kind: 'inbox-remove', id })).message, /不在了/)
+
+  // 直接送进对话的指令不再排队，只等结果。
+  const direct = await send({ to: 'DeepSeek Harness', direct: true })
+  assert.ok(direct.delivery.includes(direct.id))
+  assert.equal(latest().status, 'running')
+  assert.equal(service.inbox.take('DeepSeek Harness'), undefined)
+  if (process.platform !== 'win32') assert.equal(lstatSync(join(data, 'inbox', `${direct.id}.json`)).mode & 0o077, 0, '只有当前用户能读')
+
+  // 命令行：等待时面板能看到它，收到后结束；--json 供插件读取。
+  const cli = (...args) => {
+    const child = spawn(process.execPath, [CLI, 'inbox', ...args, '--root', root], { cwd: root, env: { ...env, AHO_HOME: data }, stdio: ['ignore', 'pipe', 'inherit'] })
+    t.after(() => child.kill())
+    let out = ''
+    child.stdout.on('data', (chunk) => { out += chunk })
+    return { child, done: new Promise((done) => child.on('close', (code) => done({ code, out }))) }
+  }
+  const until = async (check) => { for (let left = 100; left > 0 && !check(); left -= 1) await new Promise((done) => setTimeout(done, 100)); assert.ok(check()) }
+  const waiting = cli('wait', '--agent', 'OpenCode', '--json')
+  await until(() => service.inbox.state().listeners.includes('OpenCode'))
+  const third = await send()
+  assert.equal(JSON.parse((await waiting.done).out).id, third.id)
+  assert.deepEqual(service.inbox.state().listeners, [])
+  assert.equal((await cli('done', third.id, '--summary', '通过').done).code, 0)
+  assert.deepEqual([latest().status, latest().agent, latest().summary], ['done', 'OpenCode', '通过'])
+  assert.deepEqual(JSON.parse((await cli('wait', '--timeout', '0', '--json').done).out), { id: null })
+  if (process.platform !== 'win32') {
+    const stopped = cli('wait', '--agent', 'OpenCode')
+    await until(() => service.inbox.state().listeners.length === 1)
+    stopped.child.kill()
+    await stopped.done
+    assert.deepEqual(service.inbox.state().listeners, [], '停止等待后不再显示为正在接收')
+  }
+})
+
+test('MCP：接收面板的指令，Claude Code 改用后台命令等待', async (t) => {
+  const { home, env } = sandbox(t)
+  const root = workspace(home)
+  const data = join(home, "da'ta")
+  const { Inbox } = await import('../lib/api/inbox.js')
+  const inbox = new Inbox(data, root)
+  const open = async (name) => {
+    const client = mcpClient(t, { cwd: root, env: { ...env, AHO_HOME: data }, name })
+    await client.open()
+    return client
+  }
+  const [codex, claude] = await Promise.all([open('codex-mcp-client'), open('claude-code')])
+  assert.match((await codex.call('algohone_inbox', { wait: false })).text, /没有等待处理的指令/)
+  const waiting = codex.call('algohone_inbox')
+  for (let left = 100; left > 0 && inbox.state().listeners.length === 0; left -= 1) await new Promise((done) => setTimeout(done, 100))
+  assert.deepEqual(inbox.state().listeners, ['Codex'])
+  const { id } = inbox.send({ label: '检查', text: '检查 apple' })
+  const received = await waiting
+  assert.ok(received.text.startsWith('检查 apple') && received.text.includes('再次调用 algohone_inbox'), received.text)
+  assert.equal((await codex.call('algohone_inbox_done', { id, ok: true, summary: '通过' })).isError, false)
+  assert.equal(inbox.state().items[0].status, 'done')
+  assert.equal((await codex.call('algohone_inbox_done', { id: 'nope', ok: true, summary: '' })).isError, true)
+
+  // 命令要带上数据目录，后台命令不继承 MCP 配置中的环境变量。
+  const { text } = await claude.call('algohone_inbox')
+  assert.match(text, /run_in_background/)
+  const command = text.split('\n').find((line) => line.includes('inbox wait'))
+  if (process.platform === 'win32') return
+  const next = inbox.send({ label: '检查', text: '再检查一次' })
+  const result = spawnSync('sh', ['-c', command], { cwd: home, env, encoding: 'utf8' })
+  assert.ok(result.status === 0 && result.stdout.startsWith('再检查一次') && result.stdout.includes(next.id), result.stdout + result.stderr)
+  assert.equal(inbox.state().items[0].agent, 'Claude Code')
 })
 
 test('题面预览：渲染公式与图片，不可信内容只显示为文字', async (t) => {
@@ -1626,6 +2079,52 @@ test('检查：题库中英文名相同的题目只提醒，不区分大小写�
   assert.deepEqual(alone(join(home, 'new/apple'), '--root', home), [['apple', 'old/Apple']])
 })
 
+test('盲审：附件、压缩包、读写文件名与题面都不露出英文题名', (t) => {
+  const { home, env, run } = sandbox(t)
+  const pack = (name, spec, statement, files = {}) => {
+    const dir = join(home, 'lib', name)
+    put(join(dir, 'spec.json'), JSON.stringify({ title: '题', ...spec }))
+    put(join(dir, 'problem.md'), statement)
+    for (const [file, text] of Object.entries(files)) put(join(dir, file), text)
+    return dir
+  }
+  const dir = pack('p01-segment-tree', { io: { type: 'file', input: 'segtree.in', output: 'segtree.out' } }, [
+    '# 维护序列（Segment Tree）', '从文件 segtree.in 读取，输出到 segtree.out。维护 segment_tree 时 $segtree_i$ 不变。',
+    '下载 [segtree_samples.zip](file://segtree_samples.zip)，![segtree 示意](file://segtree-fig.png)，再看一次 ![](file://segtree-fig.png)。',
+    '见选手目录下的 seg/3.in 与 seg/3.out。', '```text', 'segtree 1', '```', ''].join('\n\n'),
+  { 'additional_file/segtree-fig.png': 'x', 'sample/segtree1.in': '1' })
+  const zip = (code, ...args) => {
+    const result = spawnSync('python3', ['-c', `import sys, zipfile\n${code}`, ...args], { encoding: 'utf8', env })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  zip("z = zipfile.ZipFile(sys.argv[1], 'w'); z.writestr('segtree/3.in', 'abc'); z.writestr('segtree/', ''); z.close()", join(dir, 'additional_file/segtree_samples.zip'))
+  // 恰好也是普通单词的题名：公式与正文不动，只换文件名，并提醒出题人。
+  pack('max', {}, '# 最大\n\n求 $\\max a_i$，记为 max。见 a/b，见选手目录下的 max/3.in。\n')
+  pack('broken', {}, '# 坏包\n\n[样例](file://broken.zip)\n', { 'additional_file/broken.zip': '不是压缩包' })
+
+  const folder = join(home, 'packs')
+  const { code, out } = run('blind', 'export', join(home, 'lib'), '--out', folder)
+  assert.equal(code, 0, out)
+  assert.match(out, /broken：压缩包 broken\.zip 不能改名/)
+  assert.match(out, /max：题面正文中还有英文题名 max/)
+  assert.doesNotMatch(out, /segment-tree：题面正文/)
+  const place = (name) => join(folder, new RegExp(`(\\d+/\\d+) +\\| ${name}`).exec(out)[1])
+  const read = (name) => readFileSync(join(place(name), 'problem.md'), 'utf8')
+
+  const text = read('p01-segment-tree')
+  assert.match(text, /^# 维护序列（problem）\n\n从文件 problem\.in 读取，输出到 problem\.out。维护 problem 时 \$segtree_i\$ 不变。/)
+  assert.match(text, /\[attachment-1\.zip\]\(files\/attachment-1\.zip\)，!\[problem 示意\]\(files\/image-2\.png\)，再看一次 !\[\]\(files\/image-2\.png\)/)
+  assert.match(text, /目录下的 problem\/3\.in 与 problem\/3\.out/)
+  assert.match(text, /```text\n\nsegtree 1/, '样例数据不改')
+  const root = place('p01-segment-tree')
+  const names = readdirSync(root, { recursive: true }).map(String)
+  assert.ok(names.every((name) => !/seg/i.test(name)), names.join())
+  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /文件 problem\.in 与 problem\.out/)
+  assert.equal(zip("z = zipfile.ZipFile(sys.argv[1]); print(z.namelist(), z.read('problem/3.in'))", join(root, 'files/attachment-1.zip')).trim(), "['problem/3.in', 'problem/'] b'abc'")
+  assert.equal(read('max'), '# 最大\n\n求 $\\max a_i$，记为 max。见 a/b，见选手目录下的 problem/3.in。\n')
+})
+
 test('批量盲审：分组导出不泄露题目，陆续收回报告并汇总', (t) => {
   const { home, run } = sandbox(t)
   const library = join(home, 'lib')
@@ -1724,7 +2223,7 @@ test('批量检查：汇总、续跑与中断', posix, async (t) => {
   assert.match(partial.message, /^共 4 题：[12] 题全部通过，0 题没有通过，[23] 题这次通过，但有以前的结果没有通过或已过期$/)
   assert.match(partial.out, /这次没有做，但以前的结果需要处理：\n\n[^]*- old\/apple：最近一次验题没有通过/)
 
-  // 机器正忙时留下的测试点：不算失败也不算通过，下次只复测它们。
+  // 机器正忙时留下的测试点：不算失败也不算通过，下次只重跑它们。
   const pear = join(library, 'set/pear/.aho/verify.json')
   batch('--steps', 'verify')
   const record = json(pear)
@@ -1736,7 +2235,7 @@ test('批量检查：汇总、续跑与中断', posix, async (t) => {
   assert.match(batch('--steps', 'check').out, /- set\/pear：最近一次验题待复测/)
   const resumedVerify = python('verify_solutions.py', [join(library, 'set/pear')], env)
   assert.equal(resumedVerify.code, 0, resumedVerify.out)
-  assert.match(resumedVerify.out, /只复测 1 份解法的 1 个测试点/)
+  assert.match(resumedVerify.out, /只重跑 1 份解法的 1 个测试点/)
   assert.doesNotMatch(python('verify_solutions.py', [join(library, 'set/pear')], env).out, /复测/)
 
   // 第一题做完后中断：不留下进程与临时文件，再次运行时沿用做完的。
@@ -1963,11 +2462,12 @@ test('重造数据：成功才替换并备份，手工数据、旧写法与各�
   assert.equal(first.code, 0, first.out)
   assert.match(first.out, /变化 1 组，不变 1 组/)
   assert.equal(read('data/2.in') + read('data/2.out'), '2 3\n5\n')
-  const [stamp] = readdirSync(file('data-backup'))
+  const [, stamp] = readdirSync(file('data-backup')).sort()
   assert.deepEqual(readdirSync(file(`data-backup/${stamp}`)).sort(), ['2.in', '2.out'], '只备份有变化的文件')
   assert.equal(read(`data-backup/${stamp}/2.in`), '5 5\n')
   assert.match(make().out, /变化 0 组，不变 2 组/)
-  assert.equal(readdirSync(file('data-backup')).length, 1)
+  assert.deepEqual(readdirSync(file('data-backup')), ['.gitignore', stamp])
+  assert.equal(read('data-backup/.gitignore'), '*\n')
 
   put(file('data/3.in'), '7 7\n')
   put(file('data/3.out'), '14\n')

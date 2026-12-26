@@ -208,6 +208,7 @@ def main():
     ap.add_argument("--difficulty", type=int, default=0)
     ap.add_argument("--tag", default="", help="逗号分隔标签")
     ap.add_argument("--check-login", action="store_true", help="只确认能否登录，不发布")
+    ap.add_argument("--print-login", action="store_true", help="与 --check-login 一起使用，输出登录状态，供面板保存；不要在共享的终端中使用")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     if not args.check_login and bool(args.zip_path) == bool(args.problem_dir):
@@ -215,7 +216,9 @@ def main():
 
     try:
         if args.check_login:
-            connect(args)
+            oj = connect(args)
+            if args.print_login:
+                print("[login] " + json.dumps({"token": oj.session["Cookie"]}))
             return
         with tempfile.TemporaryDirectory(prefix="hydro-pub-") as tmp:
             publish(args, tmp)

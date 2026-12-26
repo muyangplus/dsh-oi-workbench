@@ -29,7 +29,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 - **语言时限**：`time` 是 C 与 C++ 的时限，其他语言按 `spec.json` 的 `timeFactors` 放宽，缺省都是 2 倍。
 - **新题必须写明这两项，以及输出中有的 `statement`**：把 `python generator/presets.py` 输出的“新题写进 spec.json”一行，或 `algohone_status` 返回的 `newProblem`，原样写进 `spec.json`；用户另有要求时按用户的。
 - **其他语言**：标程、暴力与错解也可以用 C、Java、Python、Kotlin，参数见 `generator/languages.py` 开头。默认写 C++，用户指定时才换；
-  checker、interactor、校验程序与函数交互题的解法只能用 C++。标程换了语言时，下文的 `std/std.cpp` 指对应的 `std/std.*`。
+  checker、interactor、校验程序与函数交互题的解法只能用 C++。选手可以用哪些语言看预设的“选手可用的语言”。标程换了语言时，下文的 `std/std.cpp` 指对应的 `std/std.*`。
 - **时限口径**：时限以目标评测机（Linux / Hydro / HOJ）为准，本机 Windows 计时仅作参考。
 - 输出比较：全文比较（过滤行末空格及文末换行）。
 - 源文件 ≤ 100 KiB；`main` 返回 `int` 且正常结束返回 0；栈空间与题目内存限制一致；
@@ -46,10 +46,11 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 # 1. 出题前置（每道题必做）
 
-**先读模板预设**：运行 `python generator/presets.py`，或看 `algohone_status` 返回的 `preset`。它给出计分方式、读写方式、赛制、难度等级，
+**先读模板预设**：运行 `python generator/presets.py`，或看 `algohone_status` 返回的 `preset`。它给出赛事系列、计分方式、读写方式、赛制、可用语言、默认时限与空间、难度等级，
 以及代码、题解、题面、出题要求与比赛说明的文件位置。为某场比赛出题而比赛计划写了 `preset` 时，加 `--preset <预设>` 读取那一套。
 - **出题要求**（`requirements`）动笔前必须读完，与本技能的规范冲突时以它为准；数据、答案与标程的正确性检查不受它影响。
-- 计分为“全部通过才得分”时，`spec.json` 写 `"judge": {"mode": "acm"}`；读写为“文件读写”时写 `io`，文件名用英文题名。
+- **预设优先于本技能的默认写法**：本技能的规范以 NOI 系列为例，测试点数量、分档、大样例、分值与级别名称和预设不一致时，都按预设。
+- 计分为“全部通过才得分”时，`spec.json` 写 `"judge": {"mode": "acm"}`；计分为“按子任务给分”时写 `"judge": {"mode": "subtask"}` 与 `subtasks`；读写为“文件读写”时写 `io`，文件名用英文题名。
 - 用户在当前对话中的要求优先于预设。预设只用于新内容，不要因为切换预设而改动已有的题目。
 
 0. **判断想法**：按 `specs/problem-ideas.md` 回答关键的一步是什么、是否拼凑、难点是否在思考上。
@@ -57,7 +58,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 1. **锁定知识点**：先并入**用户层知识库**（`~/.algohone/kb/`，直接维护卡片文件；同名 `topic` 以用户卡为准，可自定义层级）；
    再读取 `knowledge-base/level-1-basic.md` / `level-2-intermediate.md` /
    `level-3-expert.md` 中对应级别清单，
-   按 `knowledge-base/workflow.md` 确定：目标级别、难度系数区间、
+   按 `knowledge-base/workflow.md` 确定：目标级别（名称与范围取自预设的难度等级）、难度系数区间、
    主知识点 1 个、辅助知识点 ≤3 个、超纲检查结论。
 2. **填母题卡**：用 `templates/variation.md` 的母题卡模板记录。
 3. **写进 `spec.json`**：`difficulty` 填难度系数，1–10 的整数；`tags` 填主知识点与辅助知识点。
@@ -67,7 +68,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 **一次出多道题**：先列出每道题的题名、难度系数与主知识点，检查难度分布和知识点是否重复，再逐题走完整流程。
 每道题一个目录，不为赶数量省略对拍、验题与数据校验；中途停下时说明哪些题还没有完成。
 检查多道题时用 `python generator/batch_check.py <题库目录>`，不要自己写循环或同时验多道题，那样用时不准。它可能运行几小时，
-放在后台运行，中断后用同一条命令继续；修正后加 `--failed` 只重跑没有通过的。结果是“待复测”时机器正忙，不要改题目或时限，空闲后再运行一次；提醒“压线通过”时说明时限偏紧，和用户商量放宽时限或减小数据。结束后把 `<题库目录>/.aho/batch.md` 中没有通过与没有做的部分转告用户。
+放在后台运行，中断后用同一条命令继续；修正后加 `--failed` 只重跑没有通过的。结果是“待复测”时机器正忙，不要改题目或时限，空闲后再运行一次；汇总列出不该超时却超时的解法时，转告用户，由用户选择放宽或接受，不要替用户选。提醒“压线通过”时说明时限偏紧，和用户商量放宽时限或减小数据。结束后把 `<题库目录>/.aho/batch.md` 中没有通过与没有做的部分转告用户。
 检查提示英文名与其他题目相同时，和用户商定新名称后再改，不要自行改动已经发布过的题目。
 
 **从已有题目组卷**：先问清题数、各题难度与知识点，以及是否允许选用以前比赛出过的题；用户没有说明时不允许。
@@ -80,6 +81,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 # 2. 测试点与分数表设计（OI 评分方式）
 
 预设或用户要求按题通过、没有部分分时，跳过分档与特殊性质，题面只写总体数据范围；数据仍要覆盖边界、极限与每一种错解。
+按子任务给分时，第 1 条与分档的写法改为子任务：题面表格列出子任务编号、分值与限制，测试点数量按需要决定，见 `specs/score-table-design.md` 第 7 节。
 
 1. 读取 `specs/score-table-design.md`：**10-25 个等分/不等分测试点**（默认 25 点 × 4 分）。
 2. **灵活分档**（参考 `reference/` 自出题格式）：用"测试点编号区间表格"直接列出
@@ -118,7 +120,7 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 
 # 4. 数据构造与验证闭环
 
-1. 按 `specs/data-design.md` 构造数据：每个分档至少 4 个测试点（送分档可少），
+1. 按 `specs/data-design.md` 构造数据：每个分档至少 4 个测试点（送分档可少；不按测试点给分时没有这项要求），
    组成 = 边界 + 极限 + 定向击杀 + 少量随机。写生成器前读 `specs/data-patterns.md`，
    选用与本题有关的极端形态，并逐行对照其中的常见错解。
    有 checker 或 interactor 时按 `specs/checker-design.md` 编写并逐项试错误输出。
@@ -280,14 +282,14 @@ description: 当用户需要创作 OI 风格竞赛题目（入门级/提高级/�
 ## DOMjudge、QDUOJ 与 UOJ 社区版
 
 1. 预演：`python oj-bridge/publish_problem.py --oj <domjudge|qduoj|uoj> --base <实例> --user <管理员> --problem-dir <题目目录> --hidden --dry-run`，
-   把计划给用户看，确认后去掉 `--dry-run` 执行。密码由用户写入环境变量 `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD` 或 `UOJ_PASSWORD`。
+   把计划给用户看，确认后去掉 `--dry-run` 执行。密码由用户写入环境变量 `DOMJUDGE_PASSWORD`、`QDUOJ_PASSWORD` 或 `UOJ_PASSWORD`，也可以改用网页登录后的 Cookie（`DOMJUDGE_COOKIE` 等），这时不需要 `--user`。
 2. UOJ 的编号由它分配，发布后把输出中的编号告诉用户。
 3. 编号已存在时脚本会停止。要修改已有题目时，运行 `python oj-bridge/update_problem.py --oj … --problem-dir <题目目录> [--problem-id <编号>]`，把差异与提醒给用户看，
    得到用户明确同意后才能加 `--apply --expect <确认码>`。
 4. 创建比赛：`python oj-bridge/publish_contest.py --oj … --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号>... --dry-run`，确认后去掉 `--dry-run`。
    DOMjudge 只有 `acm`，QDUOJ 有 `oi` 与 `acm`，UOJ 有 `oi` 与 `ioi`。
 
-用户也可以在管理面板中自行发布：「OJ」页填写凭据并检查登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
+用户也可以在管理面板中自行发布：「OJ」页用账号密码或 Cookie/Token 登录，「题目」页先预演再确认发布，「比赛」页同样方式创建比赛。
 
 # 9. 管理面板与工具
 
@@ -327,6 +329,7 @@ DeepSeek Harness 的会话工具只有 `algohone_status`，其余操作使用脚
 | 原题查重 | `algohone_similar` | `python generator/find_similar.py <题目目录>`，只检查脱敏，不联网 |
 | 题目审查 | `algohone_review` | `python generator/review_problem.py <题目目录> [--plan --items <各项>] [--out <盲审导出目录>] [--save <报告.json>]`，可选 |
 | 环境体检 | `algohone_doctor` | `python tools/doctor.py` |
+| 接收面板的指令 | `algohone_inbox`、`algohone_inbox_done` | `npx @muyangplus/algohone inbox wait`、`inbox done <编号>`；用户说“开始接收算砚的指令”时使用 |
 | OJ 连接测试 | `algohone_oj_test` | 对档案 `base` 做 HTTP 可达性探测（只回显状态码与耗时，不发送凭据） |
 | 登录检查 | 无 | `python hydro-bridge/publish_problem.py ... --check-login`（HOJ 用 `hoj-bridge/`，SyncOJ 用 `syncoj-bridge/`，其余用 `oj-bridge/`） |
 | 发布 | 无 | 见第 8 节；面板必须先预演 |
