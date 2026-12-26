@@ -8,7 +8,8 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 
-import type { ActionOutcome, OjChange, OjComparison, OjProfile, ProblemEntry, WorkbenchAction } from '../api/contract.ts'
+import type { ActionOutcome, OjChange, OjComparison, OjProfile, ProblemEntry, TeamRef, WorkbenchAction } from '../api/contract.ts'
+import { placeName } from '../api/contract.js'
 import { UploadIcon } from './icons.js'
 
 const KIND_LABELS: Readonly<Record<OjChange['kind'], string>> = { changed: '修改', added: '新增', removed: '删除' }
@@ -43,19 +44,20 @@ function ChangeRow(props: { readonly change: OjChange }): ReactElement {
   )
 }
 
-/** Compare and update form of one published problem. Mount it with a key that changes with the connection, the problem and the id. */
+/** Compare and update form of one published problem. Mount it with a key that changes with the connection, the team, the problem and the id. */
 export function PublishedProblem(props: {
   readonly profile: OjProfile
+  readonly team: TeamRef | undefined
   readonly problem: ProblemEntry
   /** Problem id on the OJ; empty uses the `pid` of `spec.json`. */
   readonly pid: string
   readonly disabled: boolean
   readonly run: (key: string, title: string, action: WorkbenchAction, onOutcome?: (outcome: ActionOutcome) => void) => Promise<boolean>
 }): ReactElement {
-  const { profile, problem, pid, disabled } = props
+  const { profile, team, problem, pid, disabled } = props
   const [found, setFound] = useState<OjComparison | null>(null)
   const [deleteExtra, setDeleteExtra] = useState(false)
-  const target = { dir: problem.path, profileId: profile.id, pid }
+  const target = { dir: problem.path, profileId: profile.id, ...(team === undefined ? {} : { team }), pid }
   const forget = (): void => {
     setFound(null)
     setDeleteExtra(false)
@@ -63,11 +65,11 @@ export function PublishedProblem(props: {
 
   const compare = (): void => {
     forget()
-    void props.run(`oj-compare:${problem.path}`, `核对 ${profile.name} 上的 ${problem.name}`, { kind: 'oj-compare', ...target }, (outcome) => setFound(outcome.comparison ?? null))
+    void props.run(`oj-compare:${problem.path}`, `核对 ${placeName(profile, team)} 上的 ${problem.name}`, { kind: 'oj-compare', ...target }, (outcome) => setFound(outcome.comparison ?? null))
   }
   const update = (expect: string): void => {
     forget()
-    void props.run(`oj-update:${problem.path}`, `更新 ${profile.name} 上的 ${problem.name}`, { kind: 'oj-update', ...target, expect, deleteExtra })
+    void props.run(`oj-update:${problem.path}`, `更新 ${placeName(profile, team)} 上的 ${problem.name}`, { kind: 'oj-update', ...target, expect, deleteExtra })
   }
 
   return (

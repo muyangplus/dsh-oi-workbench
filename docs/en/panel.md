@@ -205,8 +205,9 @@ The panel does not handle branches, merges, or conflicts. It stops and explains 
 1. Add a connection in the OJ tab with the type, address, and [login method](#login-methods), and click Save and log in (保存并登录). If you add it while publishing a problem or contest, you return to that page after logging in.
 2. If a connection is not logged in, you can also log in where you publish.
 3. Select a problem in the Problems (题目) tab and open Publish (发布). Do a dry run, check the plan, and confirm.
-4. After publishing to any judge except SyncOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
-5. If you change the problem later, click Compare online problem (核对线上题目) to see the differences and confirm the update, see [Update a published problem](publishing.md#update-a-published-problem).
+4. To use an HOJ team, click Load teams (读取团队) and choose it under Place in (放在), see [Publish to a team](publishing.md#publish-to-a-team). This works for publishing problems, creating contests, and batch publishing.
+5. After publishing to any judge except SyncOJ, the problem is compared automatically and the result appears in the output. Then confirm it on the judge's website, see [Check after publishing](publishing.md#check-after-publishing).
+6. If you change the problem later, click Compare online problem (核对线上题目) to see the differences and confirm the update, see [Update a published problem](publishing.md#update-a-published-problem).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/publish-preview-dark.png">

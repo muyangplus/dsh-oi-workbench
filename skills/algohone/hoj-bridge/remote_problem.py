@@ -15,6 +15,7 @@ import time
 import zipfile
 
 from hoj_api import HojError
+from team import open_place
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator"))
 import problem_diff  # noqa: E402
@@ -22,7 +23,6 @@ from build_hoj_package import (build_case_list, build_hoj_payload, data_pairs,  
                                load_spec, validate_spec)
 
 DATA = "测试数据"
-PAGE = 100
 # HOJ 在响应之后才整理测试数据，最多等待这么久
 SETTLE_TIMEOUT = 60
 VISIBILITY = {1: "公开", 2: "私有", 3: "仅比赛"}
@@ -53,20 +53,6 @@ TEXTS = (("题目描述", "description"), ("输入格式", "input"), ("输出格
 JUDGE_KEYS = ("type", "judgeMode", "judgeCaseMode", "spjCode", "spjLanguage")
 
 
-def find_problem(oj, display_id):
-    """按展示编号查找题目，返回数据库 id。关键字查询是模糊匹配，所以要逐条比较。"""
-    page = 1
-    while True:
-        result = oj.list_problems(limit=PAGE, current_page=page, keyword=display_id) or {}
-        records = result.get("records") or []
-        for record in records:
-            if str(record.get("problemId", "")).lower() == str(display_id).lower():
-                return record["id"]
-        if len(records) < PAGE:
-            return None
-        page += 1
-
-
 def make_testcase_zip(problem_dir, out_zip):
     """data/ 中的文件。HOJ 只整理 zip 根目录的文件，不进入子目录。"""
     data_dir = os.path.join(problem_dir, "data")
@@ -95,19 +81,20 @@ def load_local(problem_dir, pid=None):
 
 
 class RemoteProblem:
-    def __init__(self, oj, pid, folder):
-        self.oj, self.folder = oj, folder
-        key = find_problem(oj, pid)
+    def __init__(self, oj, pid, folder, gid=None):
+        self.oj, self.folder, self.place = oj, folder, open_place(oj, gid)
+        key = self.place.find_problem(pid)
         if key is None:
-            raise HojError(f"没有找到题目 {pid}，请先发布，或填写实际编号")
+            where = "" if gid is None else f"团队「{self.place.name}」中"
+            raise HojError(f"{where}没有找到题目 {self.place.full_id(pid)}，请先发布，或填写实际编号")
         self.key = key
-        self.problem = oj.get_problem(key)
+        self.problem = self.place.get_problem(key)
         if self.problem.get("isRemote"):
             raise HojError(f"题目 {pid} 来自其他 OJ，不能核对或更新")
         self.tags = oj._request_data("GET", "api/get-problem-tags", params={"pid": key}) or []
         self.languages = oj._request_data("GET", "api/get-problem-languages", params={"pid": key}) or []
         self.templates = oj._request_data("GET", "api/get-problem-code-template", params={"pid": key}) or []
-        self.cases = oj.get_problem_cases(key) or []
+        self.cases = self.place.get_cases(key) or []
         self.archive, self.files, self.info = None, {}, None
         self.settled = self.fetch_data()
 
@@ -191,12 +178,13 @@ def snapshots(remote, spec, payload, pdir):
     return online, mine
 
 
-def examine(oj, problem_dir, pid, folder):
+def examine(oj, problem_dir, pid, folder, gid=None):
     """取回题目并比较，返回 (核对结果, (线上, spec, payload))。"""
     pdir = os.path.normpath(problem_dir)
     spec, payload, _ = load_local(pdir, pid)
-    pid = payload["problem"]["problemId"]
-    remote = RemoteProblem(oj, pid, folder)
+    remote = RemoteProblem(oj, payload["problem"]["problemId"], folder, gid)
+    # 团队中的题目可以不写团队简称，两种写法的确认码相同
+    pid = spec["pid"] = payload["problem"]["problemId"] = remote.place.full_id(payload["problem"]["problemId"])
     online, mine = snapshots(remote, spec, payload, pdir)
     changes, extras = problem_diff.compare(online, mine, newlines=True)
     warnings = []
@@ -211,7 +199,9 @@ def examine(oj, problem_dir, pid, folder):
                                     spec, payload, problem_diff.digest_files({**online.files, "本地": mine.files[DATA]}))
     facts = [{"label": "可见性", "value": VISIBILITY.get(remote.problem.get("auth"), "未知")},
              {"label": "数据库编号", "value": str(remote.key)}]
-    url = f"{oj.base}/problem/{remote.problem.get('problemId')}"
+    if gid is not None:
+        facts.insert(0, {"label": "团队", "value": remote.place.name})
+    url = remote.place.url(remote.problem.get("problemId"))
     return problem_diff.report(pid, url, changes, extras[DATA], facts, warnings, mark, len(mine.files[DATA]), True), (remote, spec, payload)
 
 
@@ -220,9 +210,9 @@ def language_ids(oj):
     return {entry.get("name"): entry for entry in oj.get_languages(all=False) or [] if entry.get("oj") in (None, "ME")}
 
 
-def tag_entries(oj, names):
+def tag_entries(place, names):
     """标签名换成标签；没有的交给后端创建。"""
-    known = {tag.get("name"): tag for tag in oj.get_tags() or [] if tag.get("oj") in (None, "ME")}
+    known = {tag.get("name"): tag for tag in place.get_tags() or [] if tag.get("oj") in (None, "ME")}
     return [{"id": known[name].get("id"), "name": name} if name in known else {"name": name, "oj": "ME"} for name in map(str, names)]
 
 
@@ -258,9 +248,9 @@ def update(sides, problem_dir, result, scratch):
     dto = {"problem": problem, "samples": [], "isUploadTestCase": True, "uploadTestcaseDir": "",
            "judgeMode": problem.get("judgeMode"), "changeModeCode": False, "changeJudgeCaseMode": False,
            "languages": remote.languages, "codeTemplates": remote.templates,
-           "tags": tag_entries(oj, spec["tags"]) if "标签" in changed else remote.tags}
+           "tags": tag_entries(remote.place, spec["tags"]) if "标签" in changed else remote.tags}
     touched = any(entry["area"] == DATA or entry["name"] == "测试点与分值" for entry in result["changes"])
     if touched or result["extras"] or any(key in JUDGE_KEYS for key in keys):
-        dto["uploadTestcaseDir"], dto["samples"] = upload_cases(oj, problem_dir, payload, scratch, problem.get("gid"))
+        dto["uploadTestcaseDir"], dto["samples"] = upload_cases(oj, problem_dir, payload, scratch, remote.place.gid)
         problem["isUploadCase"] = True
-    oj.update_problem(dto)
+    remote.place.update_problem(dto)

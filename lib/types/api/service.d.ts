@@ -254,6 +254,8 @@ export declare class WorkbenchService {
      * when either side is no longer what the confirmed differences were based on.
      */
     private ojUpdate;
+    /** List the teams the account can publish to, so that the panel can offer them. */
+    private ojTeams;
     /** List the contests of a SyncOJ server, so that the panel can offer them. */
     private syncojContests;
     /**
