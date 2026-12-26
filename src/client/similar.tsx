@@ -4,15 +4,18 @@
  *
  * @module @muyangplus/algohone/client/similar
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import type { ProblemEntry, SimilarReport } from '../api/contract.js'
+import type { ProblemEntry, SimilarReport, WorkbenchState } from '../api/contract.js'
 import { runAction } from './api.js'
+import { similarPrompt } from './flow.js'
 import { CheckIcon, EyeIcon } from './icons.js'
+import { SendPrompt } from './send.js'
 
-export function SimilarSection(props: { readonly problem: ProblemEntry; readonly disabled: boolean }): ReactElement {
-  const { path } = props.problem
+export function SimilarSection(props: { readonly problem: ProblemEntry; readonly state: WorkbenchState; readonly disabled: boolean }): ReactElement {
+  const { problem, state } = props
+  const { path } = problem
   const [text, setText] = useState('')
   const [edited, setEdited] = useState(false)
   const [report, setReport] = useState<SimilarReport | null>(null)
@@ -20,16 +23,24 @@ export function SimilarSection(props: { readonly problem: ProblemEntry; readonly
   const [confirmed, setConfirmed] = useState(false)
   const [notice, setNotice] = useState<{ readonly text: string; readonly bad?: boolean } | null>(null)
 
-  // Show the text an agent or an earlier visit left in similar.txt.
+  // Show the text an agent or an earlier visit left in similar.txt, but never over what was typed here.
+  const shown = useRef({ typed: text, own: edited })
+  shown.current = { typed: text, own: edited }
   useEffect(() => {
     let current = true
     void runAction({ kind: 'similar', dir: path }).then((result) => {
       if (!current || !result.ok || result.value.similar === undefined) return
       const { text: saved } = result.value.similar
-      if (saved !== '') setText((typed) => (typed === '' ? saved : typed))
+      const { typed, own } = shown.current
+      if (saved === '' || saved === typed || own && typed !== '') return
+      setText(saved)
+      setEdited(false)
+      // What was checked and confirmed is not this text.
+      setReport(null)
+      setConfirmed(false)
     })
     return () => { current = false }
-  }, [path])
+  }, [path, state])
 
   const change = (value: string): void => {
     setText(value)
@@ -80,6 +91,7 @@ export function SimilarSection(props: { readonly problem: ProblemEntry; readonly
         onChange={(event) => change(event.target.value)}
         placeholder="例如：给定 n 个正整数，每次选两个数合并成它们的和，代价为和的大小。求合并成一个数的最小总代价。"
       />
+      {text.trim() !== '' ? null : <div className="aho-row"><SendPrompt {...similarPrompt(problem)} action="让 agent 起草" /></div>}
       <div className="aho-row">
         <span className="aho-hint" aria-live="polite">
           {busy ? '正在检查…' : report === null ? '检查时保存到题目目录的 similar.txt。' : report.ok ? '没有发现泄露题面的内容。' : '不能提交，请先修改。'}

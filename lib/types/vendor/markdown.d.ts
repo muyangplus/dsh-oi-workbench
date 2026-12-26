@@ -6,3 +6,4 @@ export { default as MarkdownIt } from 'markdown-it';
 import type { KatexOptions } from 'katex';
 import type { PluginWithOptions } from 'markdown-it';
 export declare const markdownItKatex: PluginWithOptions<KatexOptions>;
+export { highlight, markSlots } from './highlight.js';

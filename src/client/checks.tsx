@@ -8,6 +8,8 @@ import type { ReactElement } from 'react'
 
 import type { CheckKind, ProblemEntry, SavedCheck, WorkbenchState } from '../api/contract.js'
 import { fetchSavedChecks } from './api.js'
+import { checkPrompt } from './flow.js'
+import { SendPrompt } from './send.js'
 
 /** Last results read, by problem path. Shown while they are read again, so that going back to a problem does not flicker. */
 const seen = new Map<string, readonly SavedCheck[]>()
@@ -43,13 +45,14 @@ export function StaleNote(props: { readonly check: Pick<SavedCheck, 'changed'> |
 }
 
 /** Last result of one check, for sections without a report of their own. */
-export function SavedResult(props: { readonly checks: readonly SavedCheck[]; readonly kind: CheckKind }): ReactElement | null {
+export function SavedResult(props: { readonly problem: ProblemEntry; readonly checks: readonly SavedCheck[]; readonly kind: CheckKind }): ReactElement | null {
   const check = props.checks.find((entry) => entry.kind === props.kind)
   if (check === undefined) return null
   return (
     <>
       <p className={check.ok ? 'aho-hint' : 'aho-hint aho-warn'}>上次结果：{check.message}（{localTime(check.finishedAt)}）</p>
       <StaleNote check={check} />
+      {check.ok ? null : <div className="aho-row"><SendPrompt {...checkPrompt(props.problem, props.kind === 'stress' ? '对拍' : '数据校验', check.message)} action="让 agent 处理" /></div>}
     </>
   )
 }

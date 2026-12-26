@@ -28,6 +28,7 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone review <problem> [--json]` | Show the latest review result, see [Problem review](checking.md#problem-review) |
 | `algohone inbox wait [--agent <name>] [--timeout <seconds>] [--json]` | Wait for an [instruction from the panel](panel.md#send-instructions-to-an-agent), print it, and exit. Waits up to 110 minutes by default |
 | `algohone inbox done <id> [--summary <result>] [--failed]` | Report the result of an instruction |
+| `algohone propose <JSON file> [--root <directory>] [--json]` | Hand in suggested changes, with the same content as the parameters of `algohone_propose`. They are written only after you [confirm](panel.md#confirm-suggestions-from-an-agent) them in the panel |
 | `algohone doctor [--json]` | Check the environment: Python, g++, static builds, testlib, other solution languages, and XeLaTeX, with suggested fixes |
 | `algohone speed [--share] [--json]` | [Compare the speed of your computer](checking.md#comparing-the-speed-of-your-computer) with the reference machine, and suggest a factor for timeouts. `--share` prints only one line, to [send to someone else](checking.md#measuring-on-another-machine) |
 | `algohone series [<series>] [--dry-run] [--json]` | View or choose the [contest series](presets.md#contest-series): `noi`, `xcpc`, `ioi`, `custom`. `--dry-run` only lists the defaults that would change |
@@ -35,7 +36,8 @@ If it is not installed globally, use `npx @muyangplus/algohone` instead of `algo
 | `algohone template [<template> [<file>\|none]] [--json]` | View, set, or restore a template of the preset in use: `code`, `editorial`, `statement`, `requirements`, `misleading`, `contest` |
 | `algohone --help`, `algohone --version` | Show usage and version |
 
-Agent names are `claude`, `codex`, `cursor`, `gemini`, `copilot`, and `opencode`. Separate several with commas, or use `all` for all of them.
+Agent names are `claude`, `codex`, `cursor`, `gemini`, `copilot`, `opencode`, and `dsh`. Separate several with commas. `all` means all of them except `dsh`.
+`dsh` is DeepSeek Harness. Its plugin is installed with its own command, so `--project`, `--skill-only`, and `--link` are not supported. See [Installation and updating](installation.md#deepseek-harness).
 
 | Option | Commands | Purpose |
 |---|---|---|
@@ -89,10 +91,11 @@ Mirror and proxy addresses cannot contain an account or password. Put registries
 | `algohone_contest_solutions` | Merge the editorials of a contest into one document |
 | `algohone_inbox` | Receive an [instruction from the panel](panel.md#send-instructions-to-an-agent), waiting if there is none |
 | `algohone_inbox_done` | Report the result of an instruction, shown in the panel |
+| `algohone_propose` | Hand in suggested changes, currently for the difficulty and topics of problems. Only saves the suggestions, which are written after you [confirm](panel.md#confirm-suggestions-from-an-agent) them in the panel |
 | `algohone_oj_test` | Test whether a judge's address can be reached, without sending credentials |
 
 - `algohone_status`, `algohone_check`, `algohone_judge`, and `algohone_build` can show an [interactive card](panel.md#cards-in-the-conversation) in the conversation. Clients without card support only get text.
-- DeepSeek Harness only has `algohone_status` and `algohone_inbox_done`. Use the panel or scripts for everything else.
+- DeepSeek Harness only has `algohone_status`, `algohone_inbox_done`, and `algohone_propose`. Use the panel or scripts for everything else.
 - There is no tool for publishing or updating online problems. Confirm these in the panel, or explicitly ask the agent to run a script.
 - The root is taken from `--root` or `AHO_ROOT`, then the project directory declared by the agent, then the current directory.
 
@@ -124,6 +127,7 @@ Mirror and proxy addresses cannot contain an account or password. Put registries
 | `~/.algohone/scores/` | Individual scores and the name table for [multi-contest analysis](contests.md#multi-contest-analysis). Exists only after you turn it on, readable only by the current user |
 | `~/.algohone/backups/` | Online content backed up before updating published problems, never cleaned automatically |
 | `~/.algohone/inbox/`, `inbox.json` | [Instructions sent to agents](panel.md#send-instructions-to-an-agent) from the panel and their results, readable only by the current user and removed seven days after they are done, and whether to ask before sending |
+| `~/.algohone/proposals/` | Suggested changes from agents that you have not [confirmed](panel.md#confirm-suggestions-from-an-agent) yet, readable only by the current user |
 | `~/.algohone/update.json` | Update settings |
 | `~/.algohone/retest.json`, `benchmark.json` | Settings for [retesting](checking.md#retesting-after-a-timeout) and [timeouts](checking.md#how-timeouts-are-decided), including the standard environment |
 | `~/.algohone/panel.json`, `guide.json` | Where batch operations and topic groups are shown, how many problems run at once; whether the [guide](panel.md#guide) was shown, and the latest speed comparison |

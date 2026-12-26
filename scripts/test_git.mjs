@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -335,4 +335,192 @@ test('把远程地址换成网页地址', async () => {
     ['/srv/a.git', 'local'], ['../a.git', 'local'], ['C:\\repos\\a.git', 'local'], ['file:///srv/a.git', 'local'],
     ['-oProxyCommand=x:me/a', undefined], ['ext::sh -c x', undefined],
   ]) assert.equal(await anonymousUrl(url), expected, url)
+})
+
+test('更换远程仓库：先检查，换过后重新计算要推送的版本', async () => {
+  const { top, write, git, service, act } = workbench()
+  await act('git-init')
+  await act('git-save')
+  const state = () => service.git()
+  const check = async (url) => (await service.act({ kind: 'git-remote', url })).remote
+
+  // 不保存带密码的地址，提示里也不重复它
+  for (const url of ['https://me:s3cret@example.com/a.git', 'https://s3cret@example.com/a.git', 'ssh://git:s3cret@example.com/a.git']) {
+    for (const confirm of [undefined, true]) {
+      const message = await act('git-remote', { url, confirm }, false)
+      assert.match(message, /没有保存/)
+      assert.doesNotMatch(message, /s3cret/)
+    }
+  }
+  for (const url of ['ext::sh -c id', 'fd::3', '--upload-pack=x', '../x', 'https://example.com', 'a b', '/x\ny']) await act('git-remote', { url, confirm: true }, false)
+  assert.match(await act('git-remote', { url: join(top, 'pear') }, false), /题库以外/)
+  assert.match(await act('git-remote', { url: '' }, false), /没有配置远程仓库/)
+  assert.equal(git('remote'), '')
+
+  const first = join(HOME, `first-${count}`, '题库.git')
+  assert.deepEqual(await check(first), { url: first, visibility: 'local', content: 'new' })
+  assert.deepEqual([existsSync(first), git('remote')], [false, ''], '检查不作修改')
+  await act('git-remote', { url: first, confirm: true })
+  assert.deepEqual((await state()).remote, { name: 'origin', url: first })
+  assert.equal((await state()).outgoing, 2)
+  await act('git-push', { accept: 'local' })
+  assert.equal((await state()).outgoing, 0)
+
+  // 换到空仓库：旧仓库的推送记录不再算数
+  const second = join(HOME, `second-${count}.git`)
+  spawnSync('git', ['init', '-q', '--bare', second])
+  assert.equal((await check(second)).content, 'empty')
+  git('config', 'remote.origin.pushurl', first)
+  assert.match(await act('git-remote', { url: second, confirm: true }), new RegExp(`原来的地址是 ${first}`))
+  assert.deepEqual([(await state()).remote.url, (await state()).outgoing], [second, 2])
+  await act('git-push', { accept: 'local' })
+  assert.equal(git('rev-parse', 'origin/main'), git('rev-parse', 'HEAD'))
+
+  // 换回去：里面已有的版本不用再推送
+  write('pear/problem.md', '新')
+  await act('git-save')
+  assert.equal((await check(first)).content, 'related')
+  await act('git-remote', { url: first, confirm: true })
+  assert.equal((await state()).outgoing, 1)
+
+  const other = workbench()
+  await other.act('git-init')
+  await other.act('git-save')
+  other.git('push', '-q', '--force', second, 'main')
+  assert.equal((await check(second)).content, 'other')
+  assert.match(await act('git-remote', { url: other.top }, false), /不是用来接收推送的仓库/)
+  const missing = await check('http://127.0.0.1:1/me/x.git')
+  assert.deepEqual([missing.content, missing.visibility], ['unreachable', 'unknown'])
+
+  assert.match(await act('git-remote', { url: '', confirm: true }), /已停用/)
+  assert.equal((await state()).remote, undefined)
+  assert.ok(existsSync(join(first, 'HEAD')))
+})
+
+test('只搬版本记录：题目与历史不变，读不到时说明，可以重新指定和搬回', async () => {
+  const { top, write, git, service, act } = workbench()
+  await act('git-init')
+  await act('git-save')
+  write('pear/problem.md', '第二版')
+  await act('git-save')
+  git('branch', 'draft')
+  git('tag', 'v1')
+  write('staged.txt', 'x')
+  git('add', 'staged.txt')
+  const snapshot = () => [git('log', '--all', '--format=%H %s'), git('for-each-ref'), git('status', '--porcelain'), git('reflog')]
+  const before = snapshot()
+
+  const base = join(HOME, `disk-${count}`)
+  mkdirSync(join(base, '有内容'), { recursive: true })
+  writeFileSync(join(base, '有内容', 'x'), 'x')
+  for (const [path, reason] of [['相对/路径', /完整的路径/], [join(top, 'pear/v'), /题库以外/], [join(base, '有内容'), /已有内容/], [join(base, '有内容/x'), /已经有一个文件/], ['', /已经在默认位置/]]) {
+    assert.match(await act('git-move', { path }, false), reason)
+  }
+  if (process.platform !== 'win32') assert.match(await act('git-move', { path: 'D:\\题库\\版本' }, false), /\/mnt\/d\/题库\/版本/)
+
+  const place = join(base, '新/版本')
+  assert.match(await act('git-move', { path: place }), /题目没有移动/)
+  assert.equal(readFileSync(join(top, '.git'), 'utf8'), `gitdir: ${place}\n`)
+  assert.deepEqual(snapshot(), before)
+  assert.deepEqual([(await service.git()).records, (await service.git()).moved], [place, true])
+  assert.deepEqual(readdirSync(top).filter((name) => name.startsWith('.git')).sort(), ['.git', '.gitattributes', '.gitignore'])
+  assert.deepEqual(readdirSync(dirname(place)), ['版本'])
+  write('pear/problem.md', '第三版')
+  await act('git-save')
+
+  // 换了路径：不当成没有仓库，也不会重新创建
+  const moved = join(base, '改名')
+  renameSync(place, moved)
+  const lost = await service.git()
+  assert.deepEqual([lost.status, lost.lost], ['unavailable', place])
+  assert.match(await act('git-init', {}, false), /现在读不到/)
+  assert.match(await act('git-save', {}, false), /现在读不到/)
+  assert.match(await act('git-move', { path: join(base, '有内容') }, false), /没有找到/)
+  await act('git-move', { path: moved })
+  assert.equal(git('log', '-1', '--format=%s'), '更新 pear')
+
+  await act('git-move', { path: join(base, '再搬') })
+  assert.equal(existsSync(moved), false)
+  await act('git-move', { path: '' })
+  assert.ok(statSync(join(top, '.git')).isDirectory())
+  assert.deepEqual([existsSync(join(base, '再搬')), (await service.git()).moved], [false, false])
+  assert.equal(git('fsck', '--no-dangling'), '')
+
+  git('worktree', 'add', '-q', join(base, 'wt'), 'draft')
+  assert.match(await act('git-move', { path: join(base, 'z') }, false), /多个工作目录/)
+  assert.equal((await service.git()).records, undefined)
+})
+
+test('仓库在上级目录或记录损坏时不搬动', async () => {
+  const outer = workbench('sub')
+  outer.git('init', '-q')
+  assert.match(await outer.act('git-move', { path: join(HOME, 'never') }, false), /上级目录/)
+
+  const { top, git, act } = workbench()
+  await act('git-init')
+  await act('git-save')
+  const blob = git('rev-parse', 'HEAD^{tree}')
+  rmSync(join(top, '.git/objects', blob.slice(0, 2), blob.slice(2)), { force: true })
+  const target = join(HOME, `broken-${count}`)
+  assert.match(await act('git-move', { path: target }, false), /没有搬动/)
+  assert.deepEqual([existsSync(target), statSync(join(top, '.git')).isDirectory()], [false, true])
+  assert.deepEqual(readdirSync(HOME).filter((name) => name.includes('.copy-')), [])
+})
+
+test('另存一份：每次保存后同步，读不到时不影响保存，改写历史不丢旧版本', async () => {
+  const { write, git, service, act } = workbench()
+  await act('git-init')
+  await act('git-save')
+  const path = join(HOME, `copy-${count}`, '题库.git')
+  const theirs = (...args) => spawnSync('git', [`--git-dir=${path}`, ...args], { encoding: 'utf8' }).stdout.trim()
+  await act('git-copy', { path })
+  assert.equal(theirs('rev-parse', 'HEAD'), git('rev-parse', 'HEAD'))
+  assert.deepEqual((await service.git()).copy, { path, status: 'current' })
+  write('pear/problem.md', '2')
+  assert.match(await act('git-save'), /已同步到另存的一份/)
+  assert.equal(theirs('rev-parse', 'HEAD'), git('rev-parse', 'HEAD'))
+
+  const old = git('rev-parse', 'HEAD')
+  git('commit', '-q', '--amend', '-m', '改写')
+  assert.equal((await service.git()).copy.status, 'behind')
+  await act('git-copy', { path })
+  assert.equal(theirs('rev-parse', 'main'), git('rev-parse', 'HEAD'))
+  assert.match(theirs('for-each-ref', 'refs/replaced'), new RegExp(old))
+
+  renameSync(path, `${path}.away`)
+  write('pear/problem.md', '3')
+  assert.match(await act('git-save'), /已保存 pear .*没有更新/)
+  assert.equal((await service.git()).copy.status, 'missing')
+  renameSync(`${path}.away`, path)
+  assert.equal((await service.git()).copy.status, 'behind')
+
+  await act('git-copy', { path: '' })
+  assert.equal((await service.git()).copy, undefined)
+  assert.ok(existsSync(join(path, 'HEAD')))
+  const other = workbench()
+  await other.act('git-init')
+  await other.act('git-save')
+  assert.match(await other.act('git-copy', { path }, false), /别的仓库/)
+})
+
+test('整个题库一起搬：新目录完整可用，原目录保留并提示', async () => {
+  const { top, read, write, git, service, act } = workbench()
+  await act('git-init')
+  await act('git-save')
+  write('pear/problem.md', '还没有保存')
+  await act('git-move', { path: join(HOME, `records-${count}`) })
+  const target = join(HOME, `库-${count}`)
+  assert.match(await act('git-relocate', { path: join(top, 'x') }, false), /题库以外/)
+  assert.match(await act('git-relocate', { path: '' }, false), /请填写/)
+  await act('git-relocate', { path: target })
+  assert.equal(read('pear/problem.md'), '还没有保存')
+  assert.equal((await service.git()).successor, target)
+  assert.equal(readFileSync(join(target, '旧题/fig/data/1.in'), 'utf8'), '1\n', '没有保存过的数据也在')
+  assert.ok(statSync(join(target, '.git')).isDirectory(), '新目录有自己的一份历史')
+
+  const moved = new WorkbenchService({ rootDir: target, homeDir: join(top, '.home'), host: 'standalone' })
+  const state = await moved.git()
+  assert.deepEqual([state.status, state.moved, state.successor, state.problems.find(({ name }) => name === 'pear').changed], ['ready', false, undefined, 1])
+  assert.equal((await moved.act({ kind: 'git-save' })).ok, true)
+  assert.equal(git('log', '--format=%s').split('\n').length, 2, '两边的历史互不影响')
 })

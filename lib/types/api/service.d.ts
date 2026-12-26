@@ -2,6 +2,7 @@ import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHo
 import { type CredentialStore } from './credentials.js';
 import { BatchRunner } from './batch.js';
 import { Inbox } from './inbox.js';
+import { ProposalStore } from './proposals.js';
 import { Updater } from './update.js';
 /** Raised for a request the panel got wrong; the route layer maps it to HTTP 400. */
 export declare class BadRequestError extends Error {
@@ -64,6 +65,8 @@ export declare class WorkbenchService {
     readonly updater: Updater;
     /** Instructions from the panel to an agent. */
     readonly inbox: Inbox;
+    /** Changes that agents suggest and the user confirms. */
+    readonly proposals: ProposalStore;
     private readonly environments;
     private readonly history;
     private readonly scoreStore;
@@ -123,6 +126,8 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} when it is not a file inside the problem directory.
      */
     fileText(dir: unknown, name: unknown): Promise<ProblemFileText>;
+    /** Source of a program that is submitted to an OJ to measure its speed. */
+    program(name: unknown): Promise<string>;
     /** Choose what the statement of a problem shows. */
     private saveStatement;
     /** Create the directory and the first files of a problem. */
@@ -156,7 +161,7 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} for an unknown action or a malformed field.
      */
     act(action: WorkbenchAction): Promise<ActionOutcome>;
-    /** Save, restore or push versions; a refusal of git is an answer, not a crash. */
+    /** Save, restore, push or move versions; a refusal of git is an answer, not a crash. */
     private gitAct;
     private gitAnswer;
     /** Run `tools/check_problem.py` against one problem directory. */
@@ -189,6 +194,17 @@ export declare class WorkbenchService {
     private editProblems;
     /** Run `generator/blind_batch.py export` for some problems. */
     private exportBlind;
+    /**
+     * Change difficulty and tags in the `spec.json` of one problem, leaving the rest as the user formatted it.
+     * @param change - the new values; an omitted difficulty stays.
+     * @param write - false only works out the change.
+     * @returns undefined when nothing changes.
+     */
+    private rewriteFacts;
+    /** Difficulty and tags of one problem, suggested by an agent. */
+    private factProposals;
+    /** Write or drop what an agent suggested. */
+    private decide;
     /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
     private similar;
     /** Run `generator/review_problem.py`. An agent does the review; the script gives the instructions and keeps the result. */
@@ -209,6 +225,8 @@ export declare class WorkbenchService {
     private retagDirs;
     /** Write the name of a topic over its aliases in the tags of some problems. @returns the end of a message. */
     private retag;
+    /** Change the tags of some problems and nothing else in their files. @returns the end of a message. */
+    private rewriteTags;
     /** Run one heavy task, refusing a second one. No await before the assignment, so two requests cannot both start. */
     private runAlone;
     /** Run `generator/verify_solutions.py`, keeping its progress and report in {@link verifyJobs}. */
@@ -326,6 +344,8 @@ export declare class WorkbenchService {
     private contestSolutions;
     /** Connect or disconnect one agent environment. */
     private changeEnvironment;
+    /** Install or remove the DeepSeek Harness plugin; it only exists for the current user. */
+    private changeHarness;
     /** Change whether test cases that time out are judged again. */
     private saveRetest;
     /** Change how local judging decides that a solution is too slow. */

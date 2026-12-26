@@ -44,3 +44,8 @@ export function contestStatus(contest: ContestEntry, problems: readonly ProblemE
   }).length
   return `${names.length} 道题，${packaged} 道已打包`
 }
+
+/** Copy a text; false when the browser refuses, for example over plain HTTP from another machine. */
+export async function copyText(text: string): Promise<boolean> {
+  return await Promise.resolve(navigator.clipboard?.writeText(text).then(() => true)).catch(() => false) === true
+}

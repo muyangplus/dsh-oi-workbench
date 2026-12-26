@@ -20,6 +20,8 @@ const CLIENT_DIR = join(ROOT, 'lib', 'client')
 
 // tsdown replaces tsc's output for the vendored libraries; tsc's source maps no longer match it.
 for (const name of ['mcp-sdk', 'markdown']) rmSync(join(ROOT, 'lib', 'vendor', `${name}.js.map`), { force: true })
+// Only bundled into the panel and markdown.js; on its own it would need node_modules.
+for (const name of ['highlight.js', 'highlight.js.map']) rmSync(join(ROOT, 'lib', 'vendor', name), { force: true })
 
 if (!existsSync(CLIENT_DIR)) {
   console.log('[clean-lib] lib/client is absent; nothing to prune')

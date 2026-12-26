@@ -11,6 +11,7 @@ export declare function StaleNote(props: {
 }): ReactElement | null;
 /** Last result of one check, for sections without a report of their own. */
 export declare function SavedResult(props: {
+    readonly problem: ProblemEntry;
     readonly checks: readonly SavedCheck[];
     readonly kind: CheckKind;
 }): ReactElement | null;

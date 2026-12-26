@@ -7,7 +7,7 @@ After installing, you can follow the [tutorial](getting-started.md).
 
 | Environment | How to install | Skill | MCP tools | Management panel |
 |---|---|---|---|---|
-| DeepSeek Harness | `dsh plugin add` | Yes | Only the `algohone_status` and `algohone_inbox_done` session tools | Sidebar |
+| DeepSeek Harness | `dsh plugin add`, or `algohone install` | Yes | Only the `algohone_status`, `algohone_inbox_done`, and `algohone_propose` session tools | Sidebar |
 | Claude Code | Plugin marketplace, or `algohone install` | Yes | Yes | `algohone panel`. With `algohone install`, also a [built-in panel](panel.md#claude-code-built-in-panel) |
 | Gemini CLI | Extension, or `algohone install` | Yes | Yes | `algohone panel` |
 | Codex, Cursor, GitHub Copilot, OpenCode | `algohone install` | Yes | Yes | `algohone panel` |
@@ -27,6 +27,13 @@ You can also install from GitHub:
 ```bash
 dsh plugin --profile web add github:muyangplus/algohone
 ```
+
+If you already use the standalone [panel](panel.md), you can select DeepSeek Harness in the Environments (环境) tab and click Connect (接入). Updating and uninstalling are there too.
+This is the same as `npx @muyangplus/algohone install --agent dsh`. Both run the `dsh` command for you and need network access:
+
+- By default the plugin goes into the `web` profile. If another profile already has it, that one is updated instead.
+- If the `dsh` command cannot be found, nothing is changed and you get a command to run yourself.
+- The desktop app's profile can only be managed by the `dsh` command that comes with the desktop app.
 
 Restart DeepSeek Harness afterwards. "算砚" appears in the sidebar, and sessions can use the `algohone` skill and the `algohone_status` tool.
 
