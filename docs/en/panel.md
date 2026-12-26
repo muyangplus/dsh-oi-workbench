@@ -59,7 +59,7 @@ Each row of the problem list shows the English name, Chinese title, difficulty, 
   <img src="../images/beta-problems-light.png" alt="Problem list and problem files, with the title, difficulty, topics, and progress of each problem">
 </picture>
 
-Problem list and details (0.8.0 beta).
+Problem list and details (0.8.0).
 
 - The search box accepts English names, Chinese titles, topics, aliases, groups, and difficulty levels. Separate several words with spaces, and a problem must match all of them.
 - Click Filter (筛选) to show difficulty levels and topic groups, each with its number of problems. After you choose a group, you can choose topics in it.
@@ -76,7 +76,7 @@ In the Problems (题目) tab, click New problem (新建题目), fill in the form
   <img src="../images/beta-new-problem-light.png" alt="Form for creating a problem">
 </picture>
 
-Creating a problem (0.8.0 beta).
+Creating a problem (0.8.0).
 
 - The directory is relative to the workspace root and ends with the English name, for example `graph/last-metro`. Missing parent directories are created, up to four levels. An existing directory is never overwritten.
   The form warns about repeated names as you type. The same directory cannot be used. A name that a problem in another directory already has is allowed, but the two problems cannot be in the same contest.
