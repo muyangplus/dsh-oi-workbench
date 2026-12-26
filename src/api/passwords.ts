@@ -7,10 +7,34 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import type { CommandResult } from './contract.js'
+import type { CommandResult, RememberProblem } from './contract.js'
 
 /** Runs `password_vault.py`. */
 type RunVault = (args: readonly string[], env: NodeJS.ProcessEnv) => Promise<CommandResult>
+
+const keyringFolder = (): string => join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'keyrings')
+
+/** Contents of the GNOME keyring files, by file name. */
+function keyrings(): Map<string, string> {
+  const folder = keyringFolder()
+  try {
+    return new Map(readdirSync(folder).filter((file) => file.endsWith('.keyring')).map((file) => [file, readFileSync(join(folder, file), 'latin1')]))
+  } catch {
+    return new Map()
+  }
+}
+
+/** Name of the keyring that takes new passwords, empty when none was chosen yet. */
+function defaultKeyring(): string {
+  try {
+    return readFileSync(join(keyringFolder(), 'default'), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+
+/** Whether a keyring file is plain text. Encrypted ones start with `GnomeKeyring`. */
+const isPlain = (text: string): boolean => text.startsWith('[')
 
 export class PasswordVault {
   /**
@@ -19,10 +43,17 @@ export class PasswordVault {
    */
   constructor(private readonly file: string, private readonly run: RunVault) {}
 
-  /** Whether this computer has somewhere to keep passwords. */
-  available(): boolean {
-    if (process.platform === 'win32' || process.platform === 'darwin') return true
-    return (process.env.PATH ?? '').split(delimiter).some((dir) => dir !== '' && existsSync(join(dir, 'secret-tool')))
+  /**
+   * What is known to keep this computer from remembering passwords, without asking the operating system. `null` is no
+   * promise: `set` makes the real check.
+   */
+  problem(): RememberProblem | null {
+    if (process.platform === 'win32' || process.platform === 'darwin') return null
+    if (!(process.env.PATH ?? '').split(delimiter).some((dir) => dir !== '' && existsSync(join(dir, 'secret-tool')))) return 'missing'
+    const files = keyrings()
+    const standard = files.get(`${defaultKeyring()}.keyring`)
+    const used = standard === undefined ? [...files.values()] : [standard]
+    return used.length > 0 && used.every(isPlain) ? 'unencrypted' : null
   }
 
   /** Whether a password is remembered under this name; does not ask the operating system. */
@@ -40,13 +71,7 @@ export class PasswordVault {
    */
   exposed(): string[] {
     if (process.platform !== 'linux') return []
-    const folder = join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'keyrings')
-    try {
-      const texts = readdirSync(folder).filter((file) => file.endsWith('.keyring')).map((file) => readFileSync(join(folder, file), 'latin1'))
-      return [...new Set(texts.filter((text) => text.startsWith('[')).flatMap((text) => text.match(/\bAHO_LOGIN_[0-9A-F]{24}\b/g) ?? []))]
-    } catch {
-      return []
-    }
+    return [...new Set([...keyrings().values()].filter(isPlain).flatMap((text) => text.match(/\bAHO_LOGIN_[0-9A-F]{24}\b/g) ?? []))]
   }
 
   async get(name: string): Promise<string> {

@@ -81,7 +81,7 @@ import { planTagChange, replaceListed, type TagPlan } from './tag-change.js'
 import { BatchRunner, checkListener, isBatchJobs, readBatchSettings, saveBatchSettings } from './batch.js'
 import { Inbox, TEXT_LIMIT } from './inbox.js'
 import { ProposalError, ProposalStore, type ProposalHandler } from './proposals.js'
-import { fillContest, PresetError, PresetStore, replaceDifficulty, replaceStatement, replaceTags } from './presets.js'
+import { fillContest, PresetError, PresetStore } from './presets.js'
 import { isJudgingNumber, isTimeoutRule, readJudging, saveJudging } from './judging.js'
 import { readGuide, readMachine, saveGuide } from './guide.js'
 import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
@@ -93,6 +93,7 @@ import { isUpdateSource, normalizeProxy, UPDATE_SOURCES } from './update-source.
 import { Running } from './running.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
+import { replaceDifficulty, replaceStatement, replaceTags } from './spec-text.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
 import { listProblemFiles, readProblemFile } from './files.js'
 import { LOCAL_LANGUAGES, allowsAny, keepOnline, readChoice, suggestLanguages } from './languages.js'
@@ -491,7 +492,7 @@ export class WorkbenchService {
       problems,
       oj,
       credentials: await this.describeCredentials(oj),
-      canRemember: this.vault.available(),
+      rememberProblem: this.vault.problem(),
       exposedPasswords: this.vault.exposed().length,
       contests,
       scored: contests.filter(({ id }) => this.scoreStore.has(id)).map(({ id }) => id),

@@ -1,4 +1,4 @@
-import type { CommandResult } from './contract.js';
+import type { CommandResult, RememberProblem } from './contract.js';
 /** Runs `password_vault.py`. */
 type RunVault = (args: readonly string[], env: NodeJS.ProcessEnv) => Promise<CommandResult>;
 export declare class PasswordVault {
@@ -9,8 +9,11 @@ export declare class PasswordVault {
      * @param run - runs the script.
      */
     constructor(file: string, run: RunVault);
-    /** Whether this computer has somewhere to keep passwords. */
-    available(): boolean;
+    /**
+     * What is known to keep this computer from remembering passwords, without asking the operating system. `null` is no
+     * promise: `set` makes the real check.
+     */
+    problem(): RememberProblem | null;
     /** Whether a password is remembered under this name; does not ask the operating system. */
     has(name: string): boolean;
     /**
