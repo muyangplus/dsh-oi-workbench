@@ -129,7 +129,7 @@ Mirror and proxy addresses cannot contain an account or password. Put registries
 | `~/.algohone/proposals/` | Suggested changes from agents that you have not [confirmed](panel.md#confirm-suggestions-from-an-agent) yet, readable only by the current user |
 | `~/.algohone/update.json` | Update settings |
 | `~/.algohone/retest.json`, `benchmark.json` | Settings for [retesting](checking.md#retesting-after-a-timeout) and [timeouts](checking.md#how-timeouts-are-decided), including the standard environment |
-| `~/.algohone/panel.json`, `guide.json` | Where batch operations are shown and how many problems run at once; whether the [guide](panel.md#guide) was shown, and the latest speed comparison |
+| `~/.algohone/panel.json`, `guide.json` | Where batch operations and topic groups are shown, how many problems run at once; whether the [guide](panel.md#guide) was shown, and the latest speed comparison |
 | `~/.algohone/cache/` | Compiled checkers, interactors, validators, and acceleration core, and the latest update check. Can be deleted at any time |
 | `~/.algohone/templates/`, `presets/`, `presets.json` | [Template presets](presets.md#template-presets): "My preset", other presets you created, and which one is in use |
 | `~/.algohone/machines.json` | [Reference machines](checking.md#reference-machine) you added |

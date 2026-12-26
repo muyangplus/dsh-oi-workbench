@@ -12,13 +12,11 @@ import type { ActionOutcome, Proposal, ProposalItem, ProposalKind, WorkbenchActi
 import { MAX_DIFFICULTY } from '../api/pick.js'
 import { publicationsOn } from './flow.js'
 import { CheckIcon } from './icons.js'
+import { Pager, PAGE_SIZES } from './pager.js'
 import { formatTime, splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { useTopics } from './tags.js'
 import { TopicPicker } from './topic-picker.js'
-
-/** Suggestions listed at once. */
-const PAGE = 20
 
 interface EditorProps {
   readonly item: ProposalItem
@@ -133,8 +131,10 @@ function ProposalSection(props: {
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set())
   const [editing, setEditing] = useState<string | null>(null)
   const [dropping, setDropping] = useState(false)
-  const [from, setFrom] = useState(0)
-  const start = Math.min(from, Math.floor((items.length - 1) / PAGE) * PAGE)
+  const [size, setSize] = useState<number>(PAGE_SIZES[0])
+  const [turned, setPage] = useState(0)
+  // Confirmed ones go away, and the last page with them.
+  const page = Math.min(turned, Math.floor((items.length - 1) / size))
   const chosen = items.filter((item) => !left.has(item.key))
   const online = remark?.(chosen, state)
   const toggle = (key: string): void => {
@@ -153,7 +153,7 @@ function ProposalSection(props: {
       <p className="aho-hint">{agent === undefined ? '' : `${agent}，`}{formatTime(at)}，共 {items.length} 条</p>
       {note === undefined ? null : <p className="aho-proposal-note">{note}</p>}
       <ul className="aho-proposal-list">
-        {items.slice(start, start + PAGE).map((item) => (
+        {items.slice(page * size, (page + 1) * size).map((item) => (
           <li key={item.key}>
             <input type="checkbox" aria-label={`采纳 ${item.title}`} checked={!left.has(item.key)} disabled={disabled} onChange={() => toggle(item.key)} />
             <div>
@@ -180,13 +180,7 @@ function ProposalSection(props: {
           </li>
         ))}
       </ul>
-      {items.length <= PAGE ? null : (
-        <div className="aho-row">
-          <button type="button" className="aho-btn small" disabled={start === 0} onClick={() => setFrom(start - PAGE)}>上一页</button>
-          <span className="aho-hint">第 {start + 1}–{Math.min(start + PAGE, items.length)} 条，共 {items.length} 条</span>
-          <button type="button" className="aho-btn small" disabled={start + PAGE >= items.length} onClick={() => setFrom(start + PAGE)}>下一页</button>
-        </div>
-      )}
+      {items.length <= PAGE_SIZES[0] ? null : <Pager page={page} size={size} total={items.length} onPage={setPage} onSize={(next) => { setSize(next); setPage(Math.floor((page * size) / next)) }} />}
       <div className="aho-row aho-proposal-actions">
         <button
           type="button" className="aho-btn primary" disabled={disabled || chosen.length === 0 || editing !== null}
