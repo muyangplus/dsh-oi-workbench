@@ -82,6 +82,15 @@ The target judge cannot judge this problem correctly. For example, QDUOJ does no
 - Hydro limits login attempts, so wait a while after repeated failures.
 - The address of SyncOJ must use the admin port (8000 by default), see [Publish to SyncOJ](publishing.md#publish-to-syncoj).
 
+### Connecting to a judge times out
+
+The message says whether the connection went through a proxy (经过代理) or directly (直连). The connection test, login, and publishing use the same route:
+the environment variables `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` first, and otherwise the system proxy of Windows or macOS.
+
+- A direct connection times out, but your browser needs a proxy to open the judge: turn on the system proxy, or set `HTTPS_PROXY` and reopen the panel.
+- A connection through a proxy times out: check that the proxy is running. If a judge on your local network needs no proxy, add its host name to `NO_PROXY`.
+- SOCKS proxies and automatic configuration scripts (PAC) are not supported. Use the HTTP port of your proxy instead.
+
 ### You need to log in again after reopening the standalone panel
 
 The standalone panel keeps logins only in memory. Set an environment variable with the same name before starting the panel, and it is read automatically every time.

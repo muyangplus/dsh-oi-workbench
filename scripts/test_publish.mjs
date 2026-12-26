@@ -1359,6 +1359,33 @@ except ${error} as e:
   })
 }
 
+test('连接测试与登录走同一条线路，失败时说明是代理还是直连', async (t) => {
+  const { service, connect } = workbench(t)
+  const before = Object.fromEntries(['http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY'].map((name) => [name, process.env[name]]))
+  t.after(() => { for (const [name, value] of Object.entries(before)) value === undefined ? delete process.env[name] : process.env[name] = value })
+  const through = (proxy) => { for (const name of Object.keys(before)) delete process.env[name]; if (proxy) process.env.http_proxy = proxy }
+  const proxy = await serve(t, (req, res) => reply(res, 404, {}))
+  const { host } = new URL(proxy.base)
+  const run = (kind) => service.act({ kind, id: 'oj' })
+  await connect({ kind: 'hoj', base: 'http://oj.invalid' })
+  await service.act({ kind: 'oj-credential-set', id: 'oj', value: SECRET })
+
+  through(proxy.base.replace('//', '//me:hidden@'))
+  const tested = await run('oj-test')
+  assert.equal(tested.ok, true, tested.message)
+  assert.match(tested.message, new RegExp(`可达：HTTP 404，用时 \\d+ ms，经过代理 ${host}$`))
+  assert.deepEqual(proxy.requests, ['GET http://oj.invalid/'])
+  through('http://127.0.0.1:1')
+  for (const kind of ['oj-test', 'oj-login']) {
+    const { ok, message } = await run(kind)
+    assert.equal(ok, false)
+    assert.match(message, /本次经过代理 127\.0\.0\.1:1/, kind)
+  }
+  through('')
+  for (const kind of ['oj-test', 'oj-login']) assert.match((await run(kind)).message, /本次直连，没有使用代理/, kind)
+  assert.match((await run('oj-test')).message, /HTTPS_PROXY/)
+})
+
 test('连接中断、等待超时与下载不完整都给出说明，写入时提醒先核对', async (t) => {
   const { base } = await serve(t, (req, res) => {
     if (req.url.includes('slow')) return
@@ -1371,7 +1398,7 @@ test('连接中断、等待超时与下载不完整都给出说明，写入时�
   })
   for (const bridge of ['hydro', 'hoj']) {
     assert.match(await clientError(bridge, base, 'oj._request("GET", "drop")'), /连接中断或等待超时（[^）]+）+\n$/)
-    assert.match(await clientError(bridge, base, 'oj._request("GET", "slow")'), /timed out/)
+    assert.match(await clientError(bridge, base, 'oj._request("GET", "slow")'), /等待超时，本次直连/)
     assert.match(await clientError(bridge, base, 'oj._request("GET", "part")'), /连接中断/)
     assert.match(await clientError(bridge, base, 'oj._request("POST", "drop")'), /请求可能已经生效，重试前请先到/)
   }

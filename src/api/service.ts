@@ -194,8 +194,8 @@ const PRESET_ITEM_LABELS: Readonly<Record<PresetItem, string>> = { ...TEMPLATE_L
 /** Names of the contest rules in a contest description. */
 const RULE_NAMES: Readonly<Record<ContestRule, string>> = { oi: 'OI', ioi: 'IOI', acm: 'ACM' }
 
-/** Timeout of one OJ reachability probe, in milliseconds. */
-const OJ_TEST_TIMEOUT_MS = 8_000
+/** Limit of one OJ reachability probe, in milliseconds. The script gives up on each address earlier. */
+const OJ_TEST_TIMEOUT_MS = 30_000
 
 /** Deepest directory level scanned for problem packages, relative to the root. */
 const MAX_SCAN_DEPTH = 4
@@ -1442,24 +1442,12 @@ export class WorkbenchService {
   private async ojTest(action: Extract<WorkbenchAction, { kind: 'oj-test' }>): Promise<ActionOutcome> {
     const profile = await this.requireOjProfile(action.id)
     const url = profileUrl(profile)
-    const startedAt = Date.now()
-    try {
-      const response = await fetch(url, {
-        method: 'GET',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(OJ_TEST_TIMEOUT_MS),
-      })
-      void response.body?.cancel().catch(() => undefined)
-      return {
-        ok: true,
-        message: `${profile.name || profile.id} 可达：HTTP ${response.status}（${Date.now() - startedAt}ms）`,
-      }
-    } catch (error) {
-      return {
-        ok: false,
-        message: `${profile.name || profile.id} 连接失败：${error instanceof Error ? error.message : String(error)}`,
-      }
-    }
+    // Node's fetch ignores proxies; the bridges do not, and the test has to take the route they take.
+    const command = await this.runPython(this.requireScript(join(this.skillsDir, 'generator', 'net_route.py')), [url.href], { timeoutMs: OJ_TEST_TIMEOUT_MS })
+    const name = profile.name || profile.id
+    return command.ok
+      ? { ok: true, message: `${name} 可达：${resultLine(command, '')}` }
+      : { ok: false, message: `${name} 连接失败：${resultLine(command, '等待超时')}` }
   }
 
   /** Sign in with the stored credential and report the account; nothing on the OJ changes. */

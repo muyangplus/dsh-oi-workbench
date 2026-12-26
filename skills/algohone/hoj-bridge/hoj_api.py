@@ -20,11 +20,15 @@ import base64
 import json
 import mimetypes
 import os
+import sys
 import time
 import uuid
 from http.client import HTTPException
 from http.cookiejar import CookieJar
 from urllib import error, parse, request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator"))
+from net_route import failure  # noqa: E402
 
 DEFAULT_UA = "algohone-hoj-bridge/0.2"
 
@@ -141,11 +145,11 @@ class HojClient:
             except json.JSONDecodeError:
                 raise HojError(f"{method} {path}: HTTP {e.code} {body[:300]}") from e
         except error.URLError as e:
-            raise HojError(f"{method} {path}: 网络错误 {e.reason}") from e
+            raise HojError(f"{method} {path}: 网络错误 {failure(e, url)}") from e
         except (HTTPException, OSError) as e:
             # 请求已经发出，只是没有收到完整的回应
             hint = "。请求可能已经生效，重试前请先到 HOJ 核对" if method != "GET" and not path.endswith("/login") else ""
-            raise HojError(f"{method} {path}: 连接中断或等待超时（{e}）{hint}") from e
+            raise HojError(f"{method} {path}: 连接中断或等待超时（{failure(e, url)}）{hint}") from e
 
     def _capture_refreshed_token(self, headers):
         """HOJ 在接近过期时会通过响应头下发新 JWT（Refresh-Token: true）。"""
