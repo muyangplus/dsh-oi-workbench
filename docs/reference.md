@@ -178,7 +178,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `generator/regenerate_reference.py`、`build_all_reference.py` | 在本机生成内置参考题的数据，构建并校验全部参考题 |
 | `hydro-bridge/publish_problem.py`、`update_problem.py`、`list_ids.py`、`publish_contest.py`、`manage_contest.py` | 管理 Hydro |
 | `hydro-bridge/fetch_results.py`、`hoj-bridge/fetch_results.py` | 取回比赛成绩与逐点结果 |
-| `hoj-bridge/publish_problem.py`、`update_problem.py`、`list_ids.py`、`publish_contest.py`、`manage_hoj.py` | 管理 HOJ |
+| `hoj-bridge/publish_problem.py`、`update_problem.py`、`list_ids.py`、`publish_contest.py`、`manage_hoj.py` | 管理 HOJ，前四个用 `--gid` 指定[团队](publishing.md#发布到团队) |
 | `syncoj-bridge/publish_problem.py` | 发布到 SyncOJ 的场次 |
 | `oj-bridge/publish_problem.py`、`update_problem.py`、`list_ids.py`、`publish_contest.py` | 管理 DOMjudge、QDUOJ 与 UOJ |
 

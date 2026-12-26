@@ -10,7 +10,7 @@ import { createHash, webcrypto } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { ProblemPublication, VerifiedState } from './contract.js'
+import type { ProblemPublication, TeamRef, VerifiedState } from './contract.js'
 import { stateFolder } from './legacy.js'
 import { listNames } from './progress.js'
 
@@ -36,6 +36,9 @@ interface PublishedRecord {
   readonly pid: string
   readonly base: string
   readonly at: number
+  /** 发布到团队时写明连接与团队：同一连接的全站与各个团队分开记录。 */
+  readonly profileId?: string
+  readonly team?: TeamRef
 }
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -205,8 +208,8 @@ export function publicationsOf(dir: string, dataFiles: readonly string[]): Probl
     ...inside('data', dataFiles),
     ...['sample', 'additional_file', 'checker'].flatMap((folder) => inside(folder, listNames(join(dir, folder)))),
   ].map(modified))
-  return records.map(([profileId, { pid, base, at }]) => ({
-    profileId, pid, base, stale: latest > at, ...(at === 0 ? {} : { at: new Date(at).toISOString() }),
+  return records.map(([key, { profileId = key, team, pid, base, at }]) => ({
+    profileId, ...(team === undefined ? {} : { team }), pid, base, stale: latest > at, ...(at === 0 ? {} : { at: new Date(at).toISOString() }),
   }))
 }
 
@@ -226,6 +229,8 @@ async function writeState(dir: string, name: string, value: JsonRecord): Promise
 }
 
 /** 记下一次发布。 */
-export async function recordPublication(dir: string, profileId: string, record: PublishedRecord): Promise<void> {
-  await writeState(dir, PUBLISHED, { targets: { ...publishedRecords(dir), [profileId]: record } })
+export async function recordPublication(dir: string, profileId: string, record: Omit<PublishedRecord, 'profileId'>): Promise<void> {
+  // 连接 id 不含空白，所以不会与团队的键相同。
+  const [key, value] = record.team === undefined ? [profileId, record] : [`${profileId} team ${record.team.id}`, { ...record, profileId }]
+  await writeState(dir, PUBLISHED, { targets: { ...publishedRecords(dir), [key]: value } })
 }

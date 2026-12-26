@@ -33,6 +33,7 @@ import type {
   OjConfig,
   OjKind,
   OjProfile,
+  OjTeam,
   PanelHost,
   PickGroup,
   ProblemBadges,
@@ -51,6 +52,7 @@ import type {
   SpeedReport,
   SyncojContest,
   SyncojPreview,
+  TeamRef,
   UpdateSettings,
   VerifyJob,
   VerifyReport,
@@ -61,7 +63,7 @@ import type {
   PresetItem,
   Topic,
 } from './contract.js'
-import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, STATEMENT_PARTS, TEMPLATE_LABELS, choosesIds, isBasicOj } from './contract.js'
+import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, STATEMENT_PARTS, TEMPLATE_LABELS, choosesIds, hasTeams, isBasicOj, isPublishedAt, placeName } from './contract.js'
 import { ProcessCredentials, type CredentialStore } from './credentials.js'
 import { COMMAND_TIMEOUT_MS, runCommand, type RunOptions } from './command.js'
 import { openDirectory } from './desktop.js'
@@ -175,6 +177,8 @@ const SCRIPT_CREDENTIALS = Object.values(BRIDGES).flatMap((bridge) => [bridge.pa
 
 /** Problem ids accepted from the panel; never read as an option by the scripts. */
 const PROBLEM_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
+/** In a team the id starts with the short name of the team, which can hold any characters. */
+const TEAM_PROBLEM_ID = /^[^\s-]\S{0,49}$/
 
 /** Answer to comparing or updating a problem on SyncOJ, whose own preview covers both. */
 const SYNCOJ_COMPARE = 'SyncOJ 上的题目请用「预演」核对，再选择覆盖'
@@ -726,6 +730,7 @@ export class WorkbenchService {
       case 'oj-credential-set':
       case 'oj-credential-clear': return this.changeCredential(action)
       case 'publish': return this.publish(action)
+      case 'oj-teams': return this.ojTeams(action)
       case 'syncoj-contests': return this.syncojContests(action)
       case 'oj-next-ids': return this.ojNextIds(action)
       case 'oj-compare': return this.ojCompare(action)
@@ -981,19 +986,21 @@ export class WorkbenchService {
     const names = await this.namedDirs(action.dirs)
     const profile = await this.requireOjProfile(action.profileId)
     if (profile.kind === 'syncoj') throw new BadRequestError('SyncOJ 按场次导入题目，请先把题目加入比赛，再在比赛页发布整场')
-    const known = new Map((await this.problems()).map((problem) => [problem.name, problem.publications.find((entry) => entry.profileId === profile.id && entry.base === profile.base)]))
+    const team = requireTeam(action.team, profile)
+    const target = { profileId: profile.id, ...(team === undefined ? {} : { team }) }
+    const known = new Map((await this.problems()).map((problem) => [problem.name, problem.publications.find((entry) => isPublishedAt(entry, profile, team))]))
     const fresh = [...names.keys()].filter((name) => known.get(name) === undefined)
     let numbers: Promise<NextIds> | undefined
-    const numberOf = async (name: string) => (await (numbers ??= this.numberProblems(profile, fresh.map((entry) => names.get(entry)!)))).items[fresh.indexOf(name)]!
+    const numberOf = async (name: string) => (await (numbers ??= this.numberProblems(profile, team, fresh.map((entry) => names.get(entry)!)))).items[fresh.indexOf(name)]!
     const taken = new Map<string, string>()
-    return this.startBatch({ op: 'publish-plan', title: `核对 ${names.size} 道题`, profileId: profile.id }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
+    return this.startBatch({ op: 'publish-plan', title: `核对 ${names.size} 道题`, ...target }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
       const dir = names.get(name)!
       const published = known.get(name)
       if (published === undefined) {
         const { id: pid, exists, origin, problem } = choosesIds(profile.kind) ? await numberOf(name) : { id: '', exists: false, origin: 'rule', problem: undefined }
         if (problem !== undefined) return { status: 'failed', message: problem, local: true }
         if (exists) return { status: 'failed', message: `编号 ${pid} 在 OJ 上已经存在。如果就是这道题，请到题目页核对线上题目；否则请${origin === 'spec' ? '改 spec.json 的 pid' : '到题目页填写其他编号'}`, local: true }
-        const result = await this.publish({ kind: 'publish', dir, profileId: profile.id, pid, hidden: true, dryRun: true })
+        const result = await this.publish({ kind: 'publish', dir, ...target, pid, hidden: true, dryRun: true })
         // A dry run does not contact the OJ.
         if (!result.ok) return { status: 'failed', message: failureText(result.command, result.message), local: true }
         const other = pid === '' ? undefined : taken.get(pid)
@@ -1001,7 +1008,7 @@ export class WorkbenchService {
         if (pid !== '') taken.set(pid, name)
         return { status: 'ok', message: pid === '' ? '新建，编号由 OJ 分配' : `新建，编号 ${pid}`, plan: { change: 'create', pid } }
       }
-      const { ok, message, command, comparison } = await this.ojCompare({ kind: 'oj-compare', dir, profileId: profile.id, pid: published.pid })
+      const { ok, message, command, comparison } = await this.ojCompare({ kind: 'oj-compare', dir, ...target, pid: published.pid })
       if (!ok || comparison === undefined) return { status: 'failed', message: failureText(command, message), local: command?.argv.some((arg) => arg.endsWith('check_problem.py')) === true }
       const { pid, same, fingerprint, changes, extras, extrasRemoved } = comparison
       if (same) return { status: 'skipped', message: `线上 ${pid} 与本地一致`, plan: { change: 'same', pid } }
@@ -1018,14 +1025,16 @@ export class WorkbenchService {
     if (!Array.isArray(action.items) || !action.items.every((item) => isRecord(item))) throw new BadRequestError('请选择题目')
     const { items } = action
     const profile = await this.requireOjProfile(action.profileId)
+    const team = requireTeam(action.team, profile)
+    const place = { profileId: profile.id, ...(team === undefined ? {} : { team }) }
     await this.requireSecret(profile)
     const names = await this.namedDirs(items.map(({ dir }) => dir))
     const wanted = new Map(await Promise.all(items.map(async (item) => [await this.requireProblemDir(item.dir), item as { readonly pid?: string; readonly expect?: string }] as const)))
     if (this.job?.status === 'running') throw new BadRequestError(`正在发布 ${this.job.problem}，请等待完成`)
-    return this.startBatch({ op: 'publish', title: `发布 ${names.size} 道题到 ${profile.name || profile.id}`, profileId: profile.id }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
+    return this.startBatch({ op: 'publish', title: `发布 ${names.size} 道题到 ${placeName(profile, team)}`, ...place }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
       const dir = names.get(name)!
       const { pid = '', expect } = wanted.get(dir)!
-      const target = { dir, profileId: profile.id }
+      const target = { dir, ...place }
       await (expect === undefined ? this.publish({ kind: 'publish', ...target, pid, hidden: true, dryRun: false }) : this.ojUpdate({ kind: 'oj-update', ...target, pid, expect }))
       await this.jobDone
       const { status, message, command } = this.job!
@@ -1553,7 +1562,7 @@ export class WorkbenchService {
    * background job, because uploads can outlast one HTTP request.
    */
   private async publish(action: Extract<WorkbenchAction, { kind: 'publish' }>): Promise<ActionOutcome> {
-    const { dir, profile, args } = await this.publishTarget(action, '发布到 SyncOJ 需要先选择场次')
+    const { dir, profile, team, args } = await this.publishTarget(action, '发布到 SyncOJ 需要先选择场次')
     if (profile.kind === 'hoj') args.push('--direct')
     if (action.hidden !== false) args.push('--hidden')
     const basic = isBasicOj(profile.kind)
@@ -1571,7 +1580,7 @@ export class WorkbenchService {
     }
 
     const secret = await this.requireSecret(profile)
-    return this.startJob({ problem: this.toRootRelative(dir), steps: basic ? 5 : 6, message: '检查题目' }, profile, async (job) => {
+    return this.startJob({ problem: this.toRootRelative(dir), steps: basic ? 5 : 6, message: '检查题目' }, placeName(profile, team), async (job) => {
       const checked = await this.check({ kind: 'check', dir })
       if (!checked.ok) return { ...job, status: 'failed', message: checked.message, ...(checked.command === undefined ? {} : { command: checked.command }) }
       const startedAt = Date.now()
@@ -1579,38 +1588,39 @@ export class WorkbenchService {
       if (result.status !== 'ok') return result
       // Some OJs choose the id themselves, so the script reports it.
       const [published, shown] = result.command === undefined ? [undefined, undefined] : takeReport<{ readonly pid: string }>(result.command, 'published')
-      await this.remember(dir, profile, published?.pid ?? action.pid, startedAt)
+      await this.remember(dir, profile, published?.pid ?? action.pid, startedAt, team)
       return shown === undefined ? result : { ...result, command: shown }
     })
   }
 
   /** Keep where a problem was published, so that the panel can tell what is left to do. */
-  private async remember(dir: string, profile: OjProfile, pid: unknown, at: number): Promise<void> {
+  private async remember(dir: string, profile: OjProfile, pid: unknown, at: number, team?: TeamRef): Promise<void> {
     const given = typeof pid === 'string' ? pid.trim() : ''
     const spec = given === '' ? await readJsonFile(join(dir, 'spec.json')) : undefined
     const own = isRecord(spec) && (typeof spec.pid === 'string' || typeof spec.pid === 'number') ? String(spec.pid).trim() : ''
-    await recordPublication(dir, profile.id, { pid: given || own, base: profile.base, at })
+    await recordPublication(dir, profile.id, { pid: given || own, base: profile.base, at, ...(team === undefined ? {} : { team }) })
     this.onlineIds.clear()
   }
 
   /** Problem, connection and script arguments shared by publishing, comparing and updating one problem. */
   private async publishTarget(
-    action: { readonly dir: string; readonly profileId: string; readonly pid?: string },
+    action: { readonly dir: string; readonly profileId: string; readonly team?: TeamRef; readonly pid?: string },
     syncojMessage: string,
-  ): Promise<{ readonly dir: string; readonly profile: OjProfile; readonly args: string[] }> {
+  ): Promise<{ readonly dir: string; readonly profile: OjProfile; readonly team: TeamRef | undefined; readonly args: string[] }> {
     const dir = await this.requireProblemDir(action.dir)
     const profile = await this.requireOjProfile(action.profileId)
     if (profile.kind === 'syncoj') throw new BadRequestError(syncojMessage)
     profileUrl(profile)
     const pid = typeof action.pid === 'string' ? action.pid.trim() : ''
-    if (pid !== '' && !PROBLEM_ID.test(pid)) throw new BadRequestError(`题目编号无效: ${pid}`)
-    return { dir, profile, args: ['--problem-dir', dir, ...(pid === '' ? [] : [profile.kind === 'hydro' ? '--pid' : '--problem-id', pid])] }
+    const team = requireTeam(action.team, profile)
+    if (pid !== '' && !problemIdOf(team).test(pid)) throw new BadRequestError(`题目编号无效: ${pid}`)
+    return { dir, profile, team, args: ['--problem-dir', dir, ...(pid === '' ? [] : [profile.kind === 'hydro' ? '--pid' : '--problem-id', pid]), ...teamArgs(team)] }
   }
 
   private async ojNextIds(action: Extract<WorkbenchAction, { kind: 'oj-next-ids' }>): Promise<ActionOutcome> {
     const profile = await this.requireOjProfile(action.profileId)
     if (!choosesIds(profile.kind)) throw new BadRequestError(`${OJ_LABELS[profile.kind]} 不需要编排题目编号`)
-    const plan = await this.numberProblems(profile, await this.requireProblemDirs(action.dirs))
+    const plan = await this.numberProblems(profile, requireTeam(action.team, profile), await this.requireProblemDirs(action.dirs))
     return { ok: true, message: `编号：${plan.items.map(({ id }) => id).join('、')}`, nextIds: plan }
   }
 
@@ -1618,9 +1628,9 @@ export class WorkbenchService {
    * Ids for problems that are new on an OJ. With a rule on the connection, all of them follow it.
    * Otherwise a problem keeps the `pid` of its `spec.json`, and the rest continue the ids found on the OJ.
    */
-  private async numberProblems(profile: OjProfile, dirs: readonly string[]): Promise<NextIds> {
-    const online = await this.readOnlineIds(profile)
-    const local = (await this.problems()).flatMap((problem) => problem.publications.filter((entry) => entry.profileId === profile.id && entry.base === profile.base).map((entry) => entry.pid))
+  private async numberProblems(profile: OjProfile, team: TeamRef | undefined, dirs: readonly string[]): Promise<NextIds> {
+    const online = await this.readOnlineIds(profile, team)
+    const local = (await this.problems()).flatMap((problem) => problem.publications.filter((entry) => isPublishedAt(entry, profile, team)).map((entry) => entry.pid))
     const detected = profile.idRule === undefined ? detectRule(online.ids) : undefined
     const from = profile.idRule ?? detected ?? DEFAULT_RULE
     const problems = await Promise.all(dirs.map(async (dir) => {
@@ -1642,9 +1652,9 @@ export class WorkbenchService {
     }
   }
 
-  /** The problem ids an OJ has. A connection that is not signed in, or a failure, gives none: numbering still works without them. */
-  private async readOnlineIds(profile: OjProfile): Promise<{ readonly ids: readonly string[]; readonly checked: boolean; readonly failure?: string }> {
-    const name = `${profile.id} ${tokenName(profile)}`
+  /** The problem ids an OJ has, or one team there, without what the OJ puts in front of them. A connection that is not signed in, or a failure, gives none: numbering still works without them. */
+  private async readOnlineIds(profile: OjProfile, team: TeamRef | undefined): Promise<{ readonly ids: readonly string[]; readonly checked: boolean; readonly failure?: string }> {
+    const name = `${profile.id} ${team?.id ?? ''} ${tokenName(profile)}`
     const known = this.onlineIds.get(name)
     if (known !== undefined && Date.now() - known.at < ONLINE_IDS_MS) return { ids: known.ids, checked: true }
     let secret: Secret
@@ -1653,7 +1663,7 @@ export class WorkbenchService {
     } catch {
       return { ids: [], checked: false }
     }
-    const command = await this.runPublisher(profile, [], secret, { timeoutMs: OJ_TEST_TIMEOUT_MS }, 'list_ids.py')
+    const command = await this.runPublisher(profile, teamArgs(team), secret, { timeoutMs: OJ_TEST_TIMEOUT_MS }, 'list_ids.py')
     const [ids] = takeReport<readonly string[]>(command, 'ids')
     if (ids === undefined) return { ids: [], checked: false, failure: resultLine(command, '读取超时') }
     this.onlineIds.set(name, { at: Date.now(), ids })
@@ -1662,7 +1672,7 @@ export class WorkbenchService {
 
   /** Fetch a published problem and compare it with the local one. Nothing on the OJ changes. */
   private async ojCompare(action: Extract<WorkbenchAction, { kind: 'oj-compare' }>): Promise<ActionOutcome> {
-    const { dir, profile, args } = await this.publishTarget(action, SYNCOJ_COMPARE)
+    const { dir, profile, team, args } = await this.publishTarget(action, SYNCOJ_COMPARE)
     const secret = await this.requireSecret(profile)
     const checked = await this.check({ kind: 'check', dir })
     if (!checked.ok) return checked
@@ -1670,7 +1680,7 @@ export class WorkbenchService {
     const command = await this.runPublisher(profile, args, secret, { timeoutMs: PUBLISH_TIMEOUT_MS }, 'update_problem.py')
     const [comparison, shown] = takeReport<OjComparison>(command, 'compare')
     // Also covers problems published from the command line.
-    if (comparison !== undefined) await this.remember(dir, profile, comparison.pid, comparison.same ? startedAt : 0)
+    if (comparison !== undefined) await this.remember(dir, profile, comparison.pid, comparison.same ? startedAt : 0, team)
     return { ok: command.ok, message: resultLine(command, '核对失败'), command: shown, ...(comparison === undefined ? {} : { comparison }) }
   }
 
@@ -1679,19 +1689,33 @@ export class WorkbenchService {
    * when either side is no longer what the confirmed differences were based on.
    */
   private async ojUpdate(action: Extract<WorkbenchAction, { kind: 'oj-update' }>): Promise<ActionOutcome> {
-    const { dir, profile, args } = await this.publishTarget(action, SYNCOJ_COMPARE)
+    const { dir, profile, team, args } = await this.publishTarget(action, SYNCOJ_COMPARE)
     if (typeof action.expect !== 'string' || !/^[0-9a-f]{16}$/.test(action.expect)) throw new BadRequestError('请先核对线上题目，再确认更新')
     args.push('--apply', '--expect', action.expect, '--backup-dir', join(this.homeDir, 'backups'))
     if (action.deleteExtra === true) args.push('--delete-extra')
     const secret = await this.requireSecret(profile)
-    return this.startJob({ problem: this.toRootRelative(dir), update: true, steps: 6, message: '检查题目' }, profile, async (job) => {
+    return this.startJob({ problem: this.toRootRelative(dir), update: true, steps: 6, message: '检查题目' }, placeName(profile, team), async (job) => {
       const checked = await this.check({ kind: 'check', dir })
       if (!checked.ok) return { ...job, status: 'failed', message: checked.message, ...(checked.command === undefined ? {} : { command: checked.command }) }
       const startedAt = Date.now()
       const result = await this.runPublishJob(job, 'update_problem.py', profile, args, secret)
-      if (result.status === 'ok') await this.remember(dir, profile, action.pid, startedAt)
+      if (result.status === 'ok') {
+        // The comparison before this update noted the id on the OJ.
+        const known = publicationsOf(dir, []).find((entry) => isPublishedAt(entry, profile, team))?.pid
+        await this.remember(dir, profile, action.pid?.trim() || known, startedAt, team)
+      }
       return result
     })
+  }
+
+  /** List the teams the account can publish to, so that the panel can offer them. */
+  private async ojTeams(action: Extract<WorkbenchAction, { kind: 'oj-teams' }>): Promise<ActionOutcome> {
+    const profile = await this.requireOjProfile(action.id)
+    if (!hasTeams(profile.kind)) throw new BadRequestError(`${OJ_LABELS[profile.kind]} 不支持团队`)
+    profileUrl(profile)
+    const command = await this.runPublisher(profile, ['--list-teams'], await this.requireSecret(profile))
+    const [teams, shown] = takeReport<readonly OjTeam[]>(command, 'teams')
+    return { ok: command.ok, message: resultLine(command, '读取团队失败'), command: shown, ...(teams === undefined ? {} : { teams }) }
   }
 
   /** List the contests of a SyncOJ server, so that the panel can offer them. */
@@ -1740,7 +1764,7 @@ export class WorkbenchService {
     if (action.overwrite === true) args.push('--allow-overwrite')
     if (action.running === true) args.push('--allow-running')
     const subject = plan === undefined ? { problem: this.toRootRelative(dirs[0]!) } : { problem: plan.title, contest: plan.id }
-    return this.startJob({ ...subject, steps: 5, message: '检查题目' }, profile, async (job) => {
+    return this.startJob({ ...subject, steps: 5, message: '检查题目' }, placeName(profile), async (job) => {
       const failed = await checkAll()
       if (failed !== undefined) return { ...job, status: 'failed', message: failed.message, ...(failed.command === undefined ? {} : { command: failed.command }) }
       const startedAt = Date.now()
@@ -1762,12 +1786,12 @@ export class WorkbenchService {
   /** Start the one background job allowed at a time. */
   private startJob(
     start: Pick<PublishJob, 'problem' | 'contest' | 'update' | 'steps' | 'message'>,
-    profile: OjProfile,
+    target: string,
     work: (job: PublishJob) => Promise<PublishJob>,
   ): ActionOutcome {
     // Callers must not await between this test and the assignment below, so two requests cannot both start.
     if (this.job?.status === 'running') throw new BadRequestError(`正在发布 ${this.job.problem}，请等待完成`)
-    const job: PublishJob = { ...start, target: profile.name || profile.id, status: 'running', step: 1 }
+    const job: PublishJob = { ...start, target, status: 'running', step: 1 }
     this.job = job
     this.jobDone = work(job).then((result) => { this.job = result }, (error: unknown) => {
       this.job = { ...job, status: 'failed', message: error instanceof Error ? error.message : String(error) }
@@ -1787,9 +1811,10 @@ export class WorkbenchService {
     if (typeof hours !== 'number' || !(hours > 0 && hours <= 24 * 365)) throw new BadRequestError('时长必须大于 0 小时')
     if (CONTEST_RULES[profile.kind].length === 0) throw new BadRequestError(`不支持在 ${OJ_LABELS[profile.kind]} 上创建比赛`)
     if (!CONTEST_RULES[profile.kind].includes(action.rule)) throw new BadRequestError(`${OJ_LABELS[profile.kind]} 不支持这种赛制: ${String(action.rule)}`)
-    const pids = await this.contestPids(contest, action.pids, profile)
+    const team = requireTeam(action.team, profile)
+    const pids = await this.contestPids(contest, action.pids, profile, team)
     const args = [`--title=${contest.title}`, `--content=${this.contestDescription(contest, action.start, hours, action.rule)}`, '--start', action.start, '--duration', String(hours), '--rule', action.rule,
-      ...(isBasicOj(profile.kind) ? [`--slug=${contest.id}`] : []), '--pids', ...pids]
+      ...(isBasicOj(profile.kind) ? [`--slug=${contest.id}`] : []), ...teamArgs(team), '--pids', ...pids]
 
     if (action.dryRun !== false) {
       const command = await this.runPublisher(profile, [...args, '--dry-run'], undefined, {}, 'publish_contest.py')
@@ -1797,7 +1822,7 @@ export class WorkbenchService {
     }
     const secret = await this.requireSecret(profile)
     const steps = profile.kind === 'hoj' ? 5 : 4
-    return this.startJob({ problem: contest.title, contest: contest.id, steps, message: '核对参数' }, profile,
+    return this.startJob({ problem: contest.title, contest: contest.id, steps, message: '核对参数' }, placeName(profile, team),
       (job) => this.runPublishJob(job, 'publish_contest.py', profile, args, secret))
   }
 
@@ -1954,7 +1979,7 @@ export class WorkbenchService {
   }
 
   /** Problem ids of a contest on the OJ, in contest order. */
-  private async contestPids(contest: ContestEntry, given: unknown, profile: OjProfile): Promise<string[]> {
+  private async contestPids(contest: ContestEntry, given: unknown, profile: OjProfile, team?: TeamRef): Promise<string[]> {
     let pids: string[]
     if (Array.isArray(given) && given.length > 0) {
       pids = given.map((entry) => requireString(entry, 'pids[]').trim())
@@ -1962,7 +1987,7 @@ export class WorkbenchService {
     } else {
       pids = await Promise.all(contest.problems.map(async (problem) => {
         const dir = await this.requireProblemDir(problem)
-        const published = publicationsOf(dir, []).find((entry) => entry.profileId === profile.id && entry.base === profile.base)?.pid ?? ''
+        const published = publicationsOf(dir, []).find((entry) => isPublishedAt(entry, profile, team))?.pid ?? ''
         if (published !== '') return published
         if (profile.kind === 'uoj') throw new BadRequestError(`${problem} 没有从这里发布到 ${profile.name || profile.id}，请先发布，或填写每道题在 UOJ 上的编号`)
         const spec = await readJsonFile(join(dir, 'spec.json'))
@@ -1972,7 +1997,7 @@ export class WorkbenchService {
       }))
     }
     if (pids.length === 0) throw new BadRequestError(`比赛没有关联题目: ${contest.id}`)
-    for (const pid of pids) if (!PROBLEM_ID.test(pid)) throw new BadRequestError(`题目编号无效: ${pid}`)
+    for (const pid of pids) if (!problemIdOf(team).test(pid)) throw new BadRequestError(`题目编号无效: ${pid}`)
     const repeated = pids.find((pid, index) => pids.indexOf(pid) !== index)
     if (repeated !== undefined) throw new BadRequestError(`题目编号重复: ${repeated}`)
     return pids
@@ -2645,6 +2670,25 @@ export function similarText({ ok, text, errors, warnings, sites }: SimilarReport
     ...errors.map((entry) => `[error] ${entry}`),
     ...(ok ? ['可以查重的网站，需要自己粘贴并搜索：', ...sites.map((site) => `  ${site.name}  ${site.url}\n    ${site.note}`)] : []),
   ].join('\n')
+}
+
+/** Read the team of a request, if any. */
+function requireTeam(value: unknown, profile: OjProfile): TeamRef | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!hasTeams(profile.kind)) throw new BadRequestError(`${OJ_LABELS[profile.kind]} 不支持团队`)
+  if (!isRecord(value) || !Number.isSafeInteger(value.id) || (value.id as number) <= 0) throw new BadRequestError('请选择团队')
+  const name = typeof value.name === 'string' ? value.name.trim().slice(0, 100) : ''
+  return { id: value.id as number, name: name || String(value.id) }
+}
+
+/** Arguments that point a script at a team. */
+function teamArgs(team: TeamRef | undefined): string[] {
+  return team === undefined ? [] : ['--gid', String(team.id)]
+}
+
+/** What a problem id can look like there. */
+function problemIdOf(team: TeamRef | undefined): RegExp {
+  return team === undefined ? PROBLEM_ID : TEAM_PROBLEM_ID
 }
 
 /** Parse the base URL of one OJ profile, accepting only http(s). */

@@ -52,6 +52,7 @@ This page explains names used throughout the documentation and the panel. The Ch
 | Dry run (预演) | Lists the planned operations without changing problems or contests on the judge. In scripts it is `--dry-run` |
 | Compare (核对) | Fetch the online problem and compare it with the local one, see [Check after publishing](publishing.md#check-after-publishing) |
 | Contest plan (比赛计划) | A contest saved in the panel, with the order of problems and the text on the paper, see [Contests](contests.md) |
+| Team (团队) | A group of HOJ users that can have problems and contests open only to its members, see [Publish to a team](publishing.md#publish-to-a-team) |
 | Session (场次) | What SyncOJ calls a contest |
 | Template preset (模板预设) | A set of defaults for new problems and contests, see [Template presets](presets.md) |
 | Contest series (赛事系列) | NOI series, ICPC / CCPC, IOI, or custom. It decides the defaults of the template presets, see [Contest series](presets.md#contest-series) |

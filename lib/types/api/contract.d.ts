@@ -143,6 +143,8 @@ export interface ProblemPublication {
     readonly profileId: string;
     /** Address of the connection at that time; a record of another address no longer applies. */
     readonly base: string;
+    /** Absent when it is not in a team. */
+    readonly team?: TeamRef;
     /** Problem id on the OJ; empty when the OJ assigned it. */
     readonly pid: string;
     /** ISO time of the last publication, update or matching comparison; absent when the OJ is only known to differ. */
@@ -183,6 +185,23 @@ export interface OjProfile {
     /** How new problems are numbered: the first id, such as `P1001`, or text with variables, such as `{{英文名}}`; see `numbering.ts`. Left out, they continue the ids the OJ already has. Not used for UOJ, which assigns ids, and SyncOJ, whose ids belong to a contest. */
     readonly idRule?: string;
 }
+/** A team on an OJ, with problems and contests of its own that only its members see. */
+export interface TeamRef {
+    readonly id: number;
+    readonly name: string;
+}
+/** A team the account of a connection can publish to. */
+export interface OjTeam extends TeamRef {
+    /** Short name; HOJ puts it in front of the id of every problem in the team. */
+    readonly short: string;
+    readonly members: number;
+}
+/** Whether problems and contests can be put into a team on this OJ. */
+export declare function hasTeams(kind: OjKind): boolean;
+/** Whether a problem was published to this connection, and there to this team or outside of any. */
+export declare function isPublishedAt(entry: Pick<ProblemPublication, 'profileId' | 'base' | 'team'>, profile: OjProfile, team?: TeamRef): boolean;
+/** Name of a connection, and of the team there if any. */
+export declare function placeName(profile: OjProfile, team?: TeamRef): string;
 /** Persisted OJ configuration. */
 export interface OjConfig {
     readonly profiles: readonly OjProfile[];
@@ -261,6 +280,7 @@ export interface BatchJob {
     readonly done: number;
     readonly total: number;
     readonly profileId?: string;
+    readonly team?: TeamRef;
     readonly items: readonly BatchItem[];
 }
 /** Where the panel shows what can be done with the selected problems. */
@@ -1367,11 +1387,13 @@ export type WorkbenchAction =
     readonly kind: 'batch-publish-plan';
     readonly dirs: readonly string[];
     readonly profileId: string;
+    readonly team?: TeamRef;
 }
 /** Publish what the user confirmed. A problem with `expect` overwrites the published one. */
  | {
     readonly kind: 'batch-publish';
     readonly profileId: string;
+    readonly team?: TeamRef;
     readonly items: readonly {
         readonly dir: string;
         readonly pid?: string;
@@ -1549,6 +1571,8 @@ export type WorkbenchAction =
     readonly kind: 'publish';
     readonly dir: string;
     readonly profileId: string;
+    /** Put the problem into this team; only where {@link hasTeams}. */
+    readonly team?: TeamRef;
     /** Overrides the problem id of `spec.json`. */
     readonly pid?: string;
     /** Create the problem hidden/private; anything but `false` counts as true. */
@@ -1560,6 +1584,7 @@ export type WorkbenchAction =
  | {
     readonly kind: 'oj-next-ids';
     readonly profileId: string;
+    readonly team?: TeamRef;
     readonly dirs: readonly string[];
 }
 /** Fetch a published problem (not on SyncOJ) and compare it with the local one; changes nothing. */
@@ -1567,6 +1592,7 @@ export type WorkbenchAction =
     readonly kind: 'oj-compare';
     readonly dir: string;
     readonly profileId: string;
+    readonly team?: TeamRef;
     /** Overrides the problem id of `spec.json`; required for UOJ, which assigns its own. */
     readonly pid?: string;
 }
@@ -1575,11 +1601,17 @@ export type WorkbenchAction =
     readonly kind: 'oj-update';
     readonly dir: string;
     readonly profileId: string;
+    readonly team?: TeamRef;
     readonly pid?: string;
     /** {@link OjComparison.fingerprint} of the differences the user confirmed. */
     readonly expect: string;
     /** Also delete test data files that only the OJ has. */
     readonly deleteExtra?: boolean;
+}
+/** List the teams that the account can publish to. */
+ | {
+    readonly kind: 'oj-teams';
+    readonly id: string;
 }
 /** List the contests of a SyncOJ server. */
  | {
@@ -1632,6 +1664,8 @@ export type WorkbenchAction =
     readonly kind: 'contest-publish';
     readonly id: string;
     readonly profileId: string;
+    /** Create the contest in this team, from its own problems and the public ones. */
+    readonly team?: TeamRef;
     /** Local start time, `YYYY-MM-DDTHH:mm`. */
     readonly start: string;
     readonly durationHours: number;
@@ -1776,6 +1810,8 @@ export interface ActionOutcome {
     readonly imported?: readonly string[];
     /** Answer of `contest-pick`, one entry per group. */
     readonly picked?: readonly PickedGroup[];
+    /** Answer of `oj-teams`. */
+    readonly teams?: readonly OjTeam[];
     /** Answer of `syncoj-contests`. */
     readonly contests?: readonly SyncojContest[];
     /** Answer of a `syncoj-publish` dry run. */

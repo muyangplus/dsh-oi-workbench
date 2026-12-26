@@ -255,7 +255,7 @@ export declare class WorkbenchService {
      * Otherwise a problem keeps the `pid` of its `spec.json`, and the rest continue the ids found on the OJ.
      */
     private numberProblems;
-    /** The problem ids an OJ has. A connection that is not signed in, or a failure, gives none: numbering still works without them. */
+    /** The problem ids an OJ has, or one team there, without what the OJ puts in front of them. A connection that is not signed in, or a failure, gives none: numbering still works without them. */
     private readOnlineIds;
     /** Fetch a published problem and compare it with the local one. Nothing on the OJ changes. */
     private ojCompare;
@@ -264,6 +264,8 @@ export declare class WorkbenchService {
      * when either side is no longer what the confirmed differences were based on.
      */
     private ojUpdate;
+    /** List the teams the account can publish to, so that the panel can offer them. */
+    private ojTeams;
     /** List the contests of a SyncOJ server, so that the panel can offer them. */
     private syncojContests;
     /**

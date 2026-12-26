@@ -19,7 +19,7 @@ export declare class BatchRunner {
      * Start a batch in the background. Callers must not start another one while {@link running}.
      * @param work - does everything, reporting through {@link update} and {@link item}; returns why the batch as a whole failed.
      */
-    start(job: Pick<BatchJob, 'op' | 'title' | 'steps' | 'profileId'>, names: readonly string[], total: number, work: () => Promise<string | undefined>): BatchJob;
+    start(job: Pick<BatchJob, 'op' | 'title' | 'steps' | 'profileId' | 'team'>, names: readonly string[], total: number, work: () => Promise<string | undefined>): BatchJob;
     update(change: Partial<BatchJob>): void;
     item(name: string, change: Partial<BatchItem>): void;
     stop(): void;

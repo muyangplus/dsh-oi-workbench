@@ -15,8 +15,9 @@
 - `publish_problem.py` —— 发布题目包（HOJ 原生 zip / Hydro zip / admin API 直传）
 - `fetch_results.py` —— 取回比赛的每题得分与逐点结果，供 `generator/analyze_contest.py` 分析，输出不含选手信息。题目没有公开测试点结果时只有得分
 - `update_problem.py` —— 列出已发布题目与本地的差异，确认后更新
-- `list_ids.py` —— 列出已有的题目编号，用来给新题目排号
+- `list_ids.py` —— 列出已有的题目编号，用来给新题目排号；加 `--gid` 时只列出团队中的题目，不含团队简称
 - `remote_problem.py` —— 取回、比较与更新的实现，供发布与更新脚本使用
+- `team.py` —— 全站与团队的题目、比赛接口，供发布、更新与建比赛的脚本使用，不单独运行
 - `manage_hoj.py` —— 命令行完整管理
 
 ## 能力清单
@@ -55,6 +56,10 @@ python hoj-bridge/publish_problem.py --base ... --problem-dir ... --direct --pro
 # 列出线上题目与本地的差异；确认后加 --apply --expect <确认码> 更新
 python hoj-bridge/update_problem.py --base ... --problem-dir examples/demo --problem-id X1241
 
+# 列出可以管理的团队，再发布到团队（团队管理员即可，不需要后台权限）
+python hoj-bridge/publish_problem.py --base ... --list-teams
+python hoj-bridge/publish_problem.py --base ... --problem-dir examples/demo --direct --gid 1000
+
 # 环境变量方式避免密码进入命令行历史
 export HOJ_PASSWORD='你的密码'
 
@@ -87,6 +92,15 @@ python hoj-bridge/manage_hoj.py judge-rejudge --base ... --user root --submit-id
 > 注意：`api/admin/problem?pid=` 的 `pid` 是**数据库自增 id**，不是展示编号；
 > 按展示编号查题先走 `api/admin/problem/get-problem-list`。
 > 公开端点 `api/get-problem-detail` 在大实例上可能 20~30 s/次，批量核对请用 admin 端点。
+
+## 团队
+
+`publish_problem.py`（要加 `--direct`）、`update_problem.py` 与 `publish_contest.py` 用 `--gid <团队 ID>` 在团队中操作，不写时为全站。
+
+- HOJ 新建与更新题目时都会在编号前加上团队简称，脚本会先去掉再提交，所以 `T1` 与 `CLASS1T1` 都可以写。
+- 建题与建比赛需要团队管理员；更新别人创建的题目需要团队的创建者或 HOJ 管理员。
+- 团队比赛可以加入本团队的题目与全站公开的题目，全站的隐藏题目不能加入。
+- 团队管理员不能登录后台，`login()` 会改用普通登录接口。
 
 ## 安全提示
 

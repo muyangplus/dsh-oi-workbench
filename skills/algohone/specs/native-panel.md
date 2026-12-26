@@ -148,10 +148,11 @@
 | `oj-sign-in` | `id`、`password`、`remember` | 用档案的 `user` 与密码登录，只保留取得的登录状态；`remember` 为真时另由操作系统保管密码，见 §4 | 设置同名环境变量 |
 | `oj-credential-set` | `id`、`value`、`token` | 保存凭据；`token` 为真时 `value` 是从浏览器复制的内容，从中识别 Cookie 或 Token，见 §4 | 设置同名环境变量 |
 | `oj-credential-clear` | `id` | 清除登录状态与已保存的凭据 | 无 |
-| `publish` | `dir`、`profileId`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
-| `oj-next-ids` | `profileId`、`dirs` | 给新题目编排编号，结果在 `nextIds`。连接已登录时读取 OJ 上已有的编号（缓存一分钟），不改动线上。连接有 `idRule` 时按规则编排，否则先用 `spec.json` 的 `pid`，其余接着线上的编号。不用于 UOJ 与 SyncOJ | `list_ids.py` |
-| `oj-compare` | `dir`、`profileId`、`pid` | 检查题目后取回 OJ 上的同一道题（SyncOJ 除外）并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
-| `oj-update` | `dir`、`profileId`、`pid`、`expect`、`deleteExtra` | 用本地内容更新线上题目。`expect` 是 `comparison.fingerprint`，线上或本地有变化时拒绝更新；更新前备份到 `backups/`。在后台进行，用 §3.3 查询 | `update_problem.py --problem-dir <dir> --apply --expect <确认码> [--delete-extra]` |
+| `oj-teams` | `id` | 列出当前账号可以管理的团队，结果在 `teams`。目前只有 HOJ | `hoj-bridge/publish_problem.py --list-teams` |
+| `publish` | `dir`、`profileId`、`team`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
+| `oj-next-ids` | `profileId`、`team`、`dirs` | 给新题目编排编号，结果在 `nextIds`。连接已登录时读取 OJ 上已有的编号（缓存一分钟），不改动线上。连接有 `idRule` 时按规则编排，否则先用 `spec.json` 的 `pid`，其余接着线上的编号。团队中的编号不含团队简称。不用于 UOJ 与 SyncOJ | `list_ids.py` |
+| `oj-compare` | `dir`、`profileId`、`team`、`pid` | 检查题目后取回 OJ 上的同一道题（SyncOJ 除外）并比较，结果在 `comparison`，不改动线上 | `update_problem.py --problem-dir <dir>` |
+| `oj-update` | `dir`、`profileId`、`team`、`pid`、`expect`、`deleteExtra` | 用本地内容更新线上题目。`expect` 是 `comparison.fingerprint`，线上或本地有变化时拒绝更新；更新前备份到 `backups/`。在后台进行，用 §3.3 查询 | `update_problem.py --problem-dir <dir> --apply --expect <确认码> [--delete-extra]` |
 | `syncoj-contests` | `id` | 列出访问令牌可用的未归档场次，结果在 `contests` | `syncoj-bridge/publish_problem.py --list-contests` |
 | `syncoj-publish` | `profileId`、`contestId`、`dir` 或 `plan`、`ident`、`overwrite`、`running`、`dryRun` | 把一道题或比赛计划中的全部题目导入 SyncOJ 场次。`dryRun` 缺省为真，会上传题目包取得预览，结果在 `preview`，不改动场次。覆盖同名题目与修改进行中的场次分别需要 `overwrite` 与 `running` | `syncoj-bridge/publish_problem.py --contest <场次> --problem-dir <题目>... [--dry-run]` |
 | `contest-save` | `contest`（`id`/`title`/`problems`，可选 `preset`/`subtitle`/`level`/`time`） | 保存比赛计划。没有给出的可选项保持不变，空字符串清除 | 写入比赛配置 |
@@ -159,7 +160,7 @@
 | `contest-delete` | `id` | 删除比赛计划，以及它的赛后分析与每个人的成绩 | 写入比赛配置 |
 | `contest-build` | `id` | 按比赛采用的预设与封面文字构建交付物 | `python generator/build_contest.py --contest <title> --problems <列表> --out dist/<id>` |
 | `contest-solutions` | `id` | 按比赛顺序合并各题题解，缺题解等提醒写在 `message` 中 | `python generator/merge_solutions.py --contest <title> --problems <列表> --out dist/<id>` |
-| `contest-publish` | `id`、`profileId`、`start`、`durationHours`、`rule`、`pids`、`dryRun` | 用已发布的题目在 OJ 上创建比赛；`pids` 缺省取各题发布时的编号，没有记录时取 `spec.json` 的 `pid`（UOJ 除外），`dryRun` 缺省为真。比赛说明由预设的 `contest` 模板填写，预演时显示。实际创建在后台进行，用 §3.3 查询 | `publish_contest.py --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号> [--dry-run]` |
+| `contest-publish` | `id`、`profileId`、`team`、`start`、`durationHours`、`rule`、`pids`、`dryRun` | 用已发布的题目在 OJ 上创建比赛；`pids` 缺省取各题发布时的编号，没有记录时取 `spec.json` 的 `pid`（UOJ 除外），`dryRun` 缺省为真。比赛说明由预设的 `contest` 模板填写，预演时显示。实际创建在后台进行，用 §3.3 查询 | `publish_contest.py --title <标题> --start <时间> --duration <小时> --rule <赛制> --pids <编号> [--dry-run]` |
 | `contest-analyze` | `id`，以及 `table`（`name` 与 Base64 的 `data`）或 `profileId` 加 `contest`（比赛网址或 id） | 分析成绩表格，或从 Hydro、HOJ 读取成绩后分析，不修改 OJ；进度与结果用 §3.6 查询。给出 `keep`（表格可带 `source` 与 `account`）时另外保存每个人的成绩，缺省不保存 | `fetch_results.py --contest <比赛> --out <文件>`，`python generator/analyze_contest.py <文件> --problems <列表>` |
 | `scores-delete` | `id`（可选） | 删除一场的成绩；没有 `id` 时删除全部成绩与对照表 | 无 |
 | `scores-date` | `id`、`date` | 修改一场比赛的日期 | 无 |
@@ -179,8 +180,8 @@
 | `blind-export` | `dirs` | 导出多道题的盲审题面 | `algohone blind export` |
 | `batch-check` | `dirs`、`steps`、`rerun`、`onTimeout` | 批量检查，`onTimeout` 为上次意外超时的解法一起选择处理方式，`steps` 含 `data` 时重造数据。在后台进行，用 §3.12 查询，下同 | `python generator/batch_check.py <dir>...` |
 | `batch-build` | `dirs`、`target` | 批量打包 | 逐题同 `build` |
-| `batch-publish-plan` | `dirs`、`profileId` | 逐题核对，列出要新建与更新的题目，不改动 OJ | 逐题同 `publish` 预演与 `oj-compare` |
-| `batch-publish` | `profileId`、`items`（每项 `dir`、`pid`、`expect`） | 按核对过的名单发布，带 `expect` 的更新线上题目 | 逐题同 `publish` 与 `oj-update` |
+| `batch-publish-plan` | `dirs`、`profileId`、`team` | 逐题核对，列出要新建与更新的题目，不改动 OJ | 逐题同 `publish` 预演与 `oj-compare` |
+| `batch-publish` | `profileId`、`team`、`items`（每项 `dir`、`pid`、`expect`） | 按核对过的名单发布，带 `expect` 的更新线上题目 | 逐题同 `publish` 与 `oj-update` |
 | `batch-contest-build` | `ids` | 批量构建比赛 | 逐场同 `contest-build` |
 | `batch-stop` | 无 | 停止正在进行的批量任务，保留已经完成的结果 | 无 |
 | `batch-view` | `view`：`bar` 或 `page` | 批量操作显示在底部还是右侧，默认 `bar` | 无 |
@@ -189,6 +190,8 @@
 | `judging-save` | `settings`：`limitFactor`（1 到 10）、`onTimeout`、`wideFactor`（1 到 10）、`standardMs`（100 到 60000，`null` 表示清除）中的若干项 | 怎样判断超时，适用于这台电脑上的全部题目 | `algohone config limit-factor`、`on-timeout`、`wide-factor`、`standard-ms` |
 | `speed-check` | 无 | 比对这台电脑与内置标准环境的速度，返回 `speed`：`ratio`（慢几倍）、`low`、`high`、`parts` 与 `busy`；结果保存在数据目录的 `guide.json` | `algohone speed` |
 | `guide-done` | 无 | 记下引导已经走完或跳过，之后打开面板时不自动显示 | 无 |
+
+`team` 可选，内容为 `id` 与 `name`，表示在 HOJ 的这个团队中操作（脚本的 `--gid`），省略时为全站。
 
 响应为 `ActionOutcome`：
 
@@ -203,6 +206,7 @@
 | `edits` | `problems-edit` 的改动，每题一项：`name`、`before`、`after` |
 | `picked` | `contest-pick` 的结果，每组一项：`problems`、缺少的题数 `missing`、差一点符合条件的题数 `skipped`（`used` / `unfinished` / `unrated` / `taken`） |
 | `contests` | `syncoj-contests` 读到的场次 |
+| `teams` | `oj-teams` 读到的团队，每项有 `id` 与 `name` 等 |
 | `comparison` | `oj-compare` 的结果：`same`、`fingerprint`、`changes`（差异）、`extras`（线上多出的测试数据）、`facts`、`warnings` |
 | `preview` | `syncoj-publish` 预演得到的导入计划，`reminders` 是检查题目时的提醒 |
 | `push` | 推送前的核对结果：`remote`、`urls`、`branch`、`target`、`visibility`（`public` / `unknown` / `private` / `local`）、`versions`、`files`，以及其中被 `.gitignore` 忽略的文件数 `ignored` 与前几个 `ignoredFiles` |

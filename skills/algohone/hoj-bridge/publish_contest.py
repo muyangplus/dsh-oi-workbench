@@ -14,6 +14,8 @@ publish_contest.py —— 在 HOJ 上创建比赛，并加入已经发布的题�
     4. 创建比赛，默认对选手隐藏
     5. 按顺序加入题目，展示编号为 A、B、C……
 
+放进一个团队时加 --gid <团队 ID>，需要是团队管理员。比赛只对团队成员开放，题目从本团队与全站公开的题目中查找。
+
 提示:
     - 凭据用环境变量 HOJ_PASSWORD 或 HOJ_TOKEN 提供，不要写在命令行里。
     - --dry-run 只打印计划，不发请求，也不需要凭据。
@@ -28,11 +30,11 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from hoj_api import HojClient, HojError
-from remote_problem import find_problem  # 同时把 generator/ 加入模块路径
+import remote_problem  # noqa: F401  把 generator/ 加入模块路径
 from spec_support import letter
+from team import add_team_argument, open_place
 
 CONTEST_TYPES = {"acm": 0, "oi": 1}
-PAGE = 100
 
 
 def connect(args):
@@ -52,11 +54,6 @@ def connect(args):
     return oj, me
 
 
-def contest_ids(oj, title):
-    records = (oj.list_contests(limit=PAGE, keyword=title) or {}).get("records") or []
-    return {record["id"] for record in records if record.get("title") == title}
-
-
 def publish(args, start):
     print("[step 1/5] 核对参数")
     begin = start.astimezone()
@@ -64,7 +61,7 @@ def publish(args, start):
     print(f"[plan] 开始: {begin:%Y-%m-%d %H:%M}（本机时区 UTC{begin:%z}）")
     print(f"[plan] 题目: {'、'.join(f'{letter(i)}={pid}' for i, pid in enumerate(args.pids))}")
     print(f"[plan] 说明: {args.content or args.title}")
-    print(f"[plan] 目标: {args.base}")
+    print(f"[plan] 目标: {args.base}{'' if args.gid is None else f'，团队 {args.gid}'}")
     if args.dry_run:
         print("[dry-run] 未发送任何请求")
         return
@@ -73,16 +70,18 @@ def publish(args, start):
     oj, me = connect(args)
 
     print("[step 3/5] 查找题目")
-    found = [find_problem(oj, pid) for pid in args.pids]
+    place = open_place(oj, args.gid)
+    where = "HOJ 上" if args.gid is None else f"团队「{place.name}」与公开题库中"
+    found = [place.contest_source(pid) for pid in args.pids]
     missing = [pid for pid, key in zip(args.pids, found) if key is None]
     if missing:
-        sys.exit(f"[error] HOJ 上没有这些题目，未创建比赛: {'、'.join(missing)}。请先发布题目，或填写实际编号")
+        sys.exit(f"[error] {where}没有这些题目，未创建比赛: {'、'.join(missing)}。请先发布题目，或填写实际编号")
 
     print("[step 4/5] 创建比赛")
-    before = contest_ids(oj, args.title)
+    before = place.contest_ids(args.title)
     iso = lambda moment: moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     seconds = round(args.duration * 3600)
-    oj.add_contest({
+    place.add_contest({
         "title": args.title, "description": args.content or args.title,
         "type": CONTEST_TYPES[args.rule], "auth": 0, "pwd": "", "visible": args.visible,
         "startTime": iso(begin), "endTime": iso(begin + timedelta(seconds=seconds)), "duration": seconds,
@@ -92,7 +91,7 @@ def publish(args, start):
         "uid": me["uid"], "author": me.get("username") or args.user,
     })
     # 创建接口不返回 id，用创建前后的差别找出新比赛
-    created = contest_ids(oj, args.title) - before
+    created = place.contest_ids(args.title) - before
     if len(created) != 1:
         sys.exit("[error] 已提交，但没有找到新建的比赛，题目未加入。请到 HOJ 后台核对，不要直接重试")
     cid = created.pop()
@@ -100,12 +99,16 @@ def publish(args, start):
     print("[step 5/5] 加入题目")
     for index, (pid, key) in enumerate(zip(args.pids, found)):
         try:
-            oj.add_contest_problem_from_public({"pid": key, "cid": cid, "displayId": letter(index)})
+            place.add_contest_problem(cid, key, letter(index))
         except HojError as e:
             sys.exit(f"[error] 比赛已创建（id={cid}），但加入题目 {pid} 失败，之后的题目未加入。请到 HOJ 后台补齐: {e}")
     print(f"[ok] 已创建比赛: {oj.base}/contest/{cid}  id={cid}")
     if not args.visible:
-        print("[note] 比赛目前对选手隐藏，核对后请在 HOJ 后台打开可见")
+        print("[note] 比赛目前对选手隐藏，核对后请在%s打开可见" % ("团队的比赛管理中" if args.gid else " HOJ 后台"))
+    if args.gid is not None:
+        print(f"[note] 只有团队成员能参加。团队比赛列表: {oj.base}/group/{args.gid}/contest")
+        print("[note] 加入比赛的团队题目会变成「仅比赛」可见，赛后要公开，请在团队的题目管理中修改；全站的公开题目不受影响")
+        return
     print("[note] HOJ 会把加入比赛的题目改为「仅比赛」可见，原来公开的题目也不能再从题库打开。赛后要公开，请在 HOJ 后台修改")
 
 
@@ -123,6 +126,7 @@ def main():
     ap.add_argument("--pids", nargs="+", required=True, help="题目展示编号，按出场顺序")
     ap.add_argument("--content", default="", help="比赛说明，缺省用标题")
     ap.add_argument("--visible", action="store_true", help="创建后立即对选手可见")
+    add_team_argument(ap)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
     if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", args.start):
