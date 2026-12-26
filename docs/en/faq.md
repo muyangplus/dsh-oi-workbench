@@ -99,6 +99,10 @@ The standalone panel keeps logins only in memory. Select [Remember password](pan
 
 Only root can use the admin import API. Other administrators should add `--direct` to the script. The panel already works this way.
 
+### HOJ says the account has no permission in the team
+
+Creating problems and contests in a team requires a team administrator. Updating a problem created by someone else requires the team's owner or an HOJ administrator. Ask the team's owner to change your role, see [Publish to a team](publishing.md#publish-to-a-team).
+
 ### Hydro says the problem ID already exists
 
 The script does not overwrite existing problems. To change the original, see [Update a published problem](publishing.md#update-a-published-problem). To publish a separate one, change `pid` in `spec.json`.

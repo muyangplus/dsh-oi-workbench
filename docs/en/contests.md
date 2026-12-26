@@ -100,6 +100,16 @@ python <skill-dir>/hydro-bridge/publish_contest.py \
 - UOJ sorts problems by ID. For another order, publish the problems in contest order. Titles are limited to 50 characters.
 - The description is only written to Hydro, HOJ, and QDUOJ.
 
+### HOJ team contests
+
+Choose a team under Place in (放在), or use `--gid` in the script, and only members of that team can take part. This requires a team administrator, see [Publish to a team](publishing.md#publish-to-a-team).
+
+- Problems are looked up in the team and among the public problems of the whole site. You can leave out the team's short name in the IDs.
+- Public problems stay public after being added to a team contest. Problems in the team become visible only in contests.
+- The contest is hidden from members at first. After checking it, make it visible in the team's management page on the HOJ website.
+
+### SyncOJ sessions
+
 SyncOJ calls a contest a session (场次). Its access tokens can only list sessions and import problems, so create the session in its admin site first, and then [publish the problems to it](publishing.md#publish-to-syncoj).
 For adding contestants, managing teams, and more options, see [Manage contests and teams](publishing.md#manage-contests-and-teams).
 

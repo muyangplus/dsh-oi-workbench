@@ -45,7 +45,7 @@ export class BatchRunner {
    * Start a batch in the background. Callers must not start another one while {@link running}.
    * @param work - does everything, reporting through {@link update} and {@link item}; returns why the batch as a whole failed.
    */
-  start(job: Pick<BatchJob, 'op' | 'title' | 'steps' | 'profileId'>, names: readonly string[], total: number, work: () => Promise<string | undefined>): BatchJob {
+  start(job: Pick<BatchJob, 'op' | 'title' | 'steps' | 'profileId' | 'team'>, names: readonly string[], total: number, work: () => Promise<string | undefined>): BatchJob {
     this.stopper = new AbortController()
     this.current = {
       ...job, id: randomUUID(), status: 'running', message: '', done: 0, total,
