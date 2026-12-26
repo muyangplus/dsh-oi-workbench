@@ -143,7 +143,7 @@ export function outputPrompt(entry: {
   if (command === undefined) return undefined
   const about = problem === undefined ? {} : { about: problem }
   if (kind === 'import') {
-    if (imported.length === 0 || ok && !/^\[note\]/m.test(command.stdout)) return undefined
+    if (imported.length === 0 || ok && !/^\s*\[note\]/m.test(command.stdout)) return undefined
     return {
       label: `核对${title}的结果`,
       text: `使用 algohone 技能，核对刚导入的题目 ${imported.join('、')}，逐条处理输出中需要核对或补充的事项。${ASK_FIRST}；改完检查题目。${excerpt(command)}`,

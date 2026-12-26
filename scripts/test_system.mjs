@@ -1826,6 +1826,22 @@ test('面板发送指令：排队、只被取走一次、报告结果与撤回',
   }
 })
 
+test('导入后有需要核对的事项时，提供交给 agent 的指令', async (t) => {
+  // 界面源码不单独编译到 lib，这里现场转换；没有安装开发依赖时跳过。
+  const typescript = await import('typescript').then((module) => module.default, () => undefined)
+  if (typescript === undefined) return t.skip('没有安装 typescript')
+  const source = readFileSync(join(ROOT, 'src/client/flow.ts'), 'utf8')
+  const { outputText } = typescript.transpileModule(source, { compilerOptions: { module: typescript.ModuleKind.ESNext, target: typescript.ScriptTarget.ES2022 } })
+  const { outputPrompt } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
+  const entry = (stdout) => ({ kind: 'import', title: '导入 a.zip', ok: true, message: '', imported: ['P1'], command: { stdout, stderr: '' } })
+  // import_package.py 输出的提醒带缩进。
+  const prompt = outputPrompt(entry('[ok] 苹果（Hydro）-> /ws/P1\n     [note] 包里没有可以使用的标程\n[result] 导入 1 道题'))
+  assert.match(prompt.text, /核对刚导入的题目 P1/)
+  assert.match(prompt.text, /包里没有可以使用的标程/)
+  assert.equal(prompt.about, 'P1')
+  assert.equal(outputPrompt(entry('[ok] 苹果（Hydro）-> /ws/P1\n[result] 导入 1 道题')), undefined)
+})
+
 test('agent 的修改建议：先保存，用户确认后才写入，内容变化时拒绝', async (t) => {
   const { home, env } = sandbox(t)
   const root = workspace(home)
