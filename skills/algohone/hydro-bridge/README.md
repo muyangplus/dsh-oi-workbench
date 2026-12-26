@@ -36,6 +36,7 @@ Hydro 官方源码（`packages/hydrooj/src/handler/*.ts`、`packages/ui-default/
 - `hydro_api.py` —— HydroClient 类（登录、题目、比赛、团队，纯标准库）
 - `publish_problem.py` —— 发布题目目录或题目包 zip 到 Hydro（走官方导入接口，导入后取回内容核对）
 - `update_problem.py` —— 列出已发布题目与本地的差异，确认后更新
+- `list_ids.py` —— 列出已有的题目编号，用来给新题目排号
 - `remote_problem.py` —— 取回、比较与更新的实现，供上面两个脚本使用
 - `publish_contest.py` —— 创建比赛并加入已发布的题目
 - `fetch_results.py` —— 取回比赛的每题得分与逐点结果，供 `generator/analyze_contest.py` 分析，输出不含选手信息
