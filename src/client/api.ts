@@ -25,6 +25,7 @@ import type {
   ProblemFileText,
   ScoreBook, ProblemStatement,
   PublishJob,
+  RenderedMarkdown,
   SavedCheck,
   VerifyJob,
   WorkbenchAction,
@@ -168,6 +169,11 @@ export function fetchFileText(dir: string, path: string): Promise<ApiResult<Prob
 /** Read the texts and topics of one template preset. */
 export function fetchPreset(id: string): Promise<ApiResult<PresetDetail>> {
   return request<PresetDetail>(`/preset?id=${encodeURIComponent(id)}`, { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Render a Markdown template, which may be an unsaved draft. */
+export function fetchPreview(text: string): Promise<ApiResult<RenderedMarkdown>> {
+  return request<RenderedMarkdown>('/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }, STATE_TIMEOUT_MS)
 }
 
 /** Read the saved results of the checks of one problem. */

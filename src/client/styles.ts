@@ -5,6 +5,42 @@
  *
  * @module @muyangplus/algohone/client/styles
  */
+import type { CodeTheme } from '../api/contract.js'
+
+type Token = 'keyword' | 'string' | 'number' | 'title' | 'type' | 'comment' | 'meta'
+/** A plain color, then the same as chroma, hue, and lightness in light and in dark themes. */
+type TokenColor = readonly [plain: string, chroma: number, hue: number, light: number, dark: number]
+
+const CODE_PALETTES: Readonly<Record<CodeTheme, Readonly<Record<Token, TokenColor>>>> = {
+  blue: {
+    keyword: ['#3b82f6', 0.15, 255, 0.5, 0.74],
+    string: ['#d9673f', 0.11, 40, 0.5, 0.76],
+    number: ['#4d9a5a', 0.1, 145, 0.52, 0.82],
+    title: ['#a8892b', 0.09, 95, 0.5, 0.86],
+    type: ['#1f9a8a', 0.09, 185, 0.52, 0.79],
+    comment: ['#5f9a55', 0.1, 140, 0.52, 0.66],
+    meta: ['#b45cc0', 0.13, 320, 0.5, 0.74],
+  },
+  purple: {
+    keyword: ['#a855f7', 0.17, 305, 0.5, 0.79],
+    string: ['#22a05a', 0.13, 150, 0.5, 0.79],
+    number: ['#d97706', 0.13, 60, 0.5, 0.79],
+    title: ['#3b82f6', 0.15, 258, 0.5, 0.79],
+    type: ['#0891b2', 0.1, 210, 0.5, 0.79],
+    comment: ['#7c8798', 0.02, 258, 0.55, 0.68],
+    meta: ['#db2777', 0.17, 0, 0.5, 0.79],
+  },
+}
+
+/** As with the cards, the lightness of the text tells light and dark themes apart. */
+const CODE_COLORS = Object.entries(CODE_PALETTES).map(([theme, palette]) => {
+  const rule = (color: (entry: TokenColor) => string): string => `[data-aho-code="${theme}"] { ${Object.entries(palette).map(([token, entry]) => `--aho-hl-${token}: ${color(entry)};`).join(' ')} }`
+  return `${rule(([plain]) => `color-mix(in srgb, ${plain} 72%, var(--aho-text))`)}
+@supports (color: oklch(from red l c h)) {
+  ${rule(([, chroma, hue, light, dark]) => `oklch(from var(--aho-text) calc(${light} + clamp(0, (l - 0.6) * 10, 1) * ${(dark - light).toFixed(2)}) ${chroma} ${hue})`)}
+}`
+}).join('\n')
+
 export const STYLES = `
 [data-aho-view] {
   --aho-border: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.24));
@@ -1420,13 +1456,6 @@ export const STYLES = `
   resize: none;
   -webkit-text-security: disc;
 }
-.aho-input.aho-source {
-  font-family: var(--aho-mono);
-  font-size: 12px;
-  white-space: pre;
-  overflow-x: auto;
-  tab-size: 4;
-}
 [data-aho-view] :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--dsw-alias-monitor-focus-ring, var(--aho-brand));
   outline-offset: 1px;
@@ -2295,6 +2324,9 @@ export const STYLES = `
 .aho-statement ol {
   padding-left: 26px;
 }
+.aho-statement > ul {
+  list-style: disc;
+}
 .aho-statement blockquote {
   padding-left: 14px;
   border-left: 3px solid var(--aho-border-strong);
@@ -3158,6 +3190,163 @@ export const STYLES = `
   flex-direction: column;
   gap: 12px;
 }
+/* --- code ------------------------------------------------------------------ */
+${CODE_COLORS}
+.aho-select.aho-code-theme {
+  width: auto;
+}
+.aho-template-bar > .aho-code-theme {
+  margin-left: auto;
+}
+.aho-editor {
+  position: relative;
+  min-width: 0;
+  min-height: 120px;
+  overflow: hidden;
+  resize: vertical;
+  border: 1px solid var(--aho-border-strong);
+  border-radius: 9px;
+  background: var(--aho-input-bg);
+}
+.aho-editor:focus-within {
+  border-color: var(--aho-brand);
+}
+.aho-editor.is-disabled {
+  opacity: 0.6;
+}
+[data-aho-view] .aho-editor > :is(pre, textarea) {
+  margin: 0;
+  padding: 8px 10px;
+  border: none;
+  font: 12.5px/20px var(--aho-mono);
+  letter-spacing: normal;
+  white-space: pre;
+  tab-size: 4;
+}
+.aho-editor > pre {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.aho-editor > textarea {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  resize: none;
+  outline: none;
+  background: none;
+  color: transparent;
+  caret-color: var(--aho-text);
+}
+/* Both keep room for a scrollbar, so that lines break at the same place. */
+[data-aho-view] .aho-editor.is-prose > :is(pre, textarea) {
+  width: 100%;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aho-editor > textarea::selection {
+  background: color-mix(in srgb, var(--aho-blue) 30%, transparent);
+  color: transparent;
+}
+.aho-editor > textarea::placeholder {
+  color: var(--aho-text-3);
+}
+.aho-preset-editor.is-text {
+  container: aho-text / inline-size;
+}
+.aho-template {
+  display: grid;
+  gap: 10px;
+}
+.aho-template.is-both {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.aho-template-preview {
+  min-width: 0;
+  max-height: 75vh;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--aho-border);
+  border-radius: 9px;
+}
+.aho-template-preview:focus-visible {
+  outline: 2px solid var(--aho-brand);
+  outline-offset: -2px;
+}
+/* As tall as the editor beside it, also after the editor is resized. */
+.aho-template.is-both > .aho-template-preview {
+  height: 0;
+  min-height: 100%;
+  max-height: none;
+}
+@container aho-text (max-width: 580px) {
+  .aho-template.is-both {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aho-template.is-both > .aho-template-preview {
+    height: auto;
+    min-height: 0;
+    max-height: 60vh;
+  }
+}
+.aho-slot {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--aho-blue) 14%, transparent);
+  color: var(--aho-brand);
+}
+.aho-statement .aho-slot {
+  padding: 1px 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+/* KaTeX enlarges its text to match the serif letters around it. */
+.aho-statement .katex .aho-slot .text {
+  font-size: 0.85em;
+}
+.aho-hl-comment,
+.aho-hl-quote {
+  color: var(--aho-hl-comment);
+}
+.aho-hl-keyword,
+.aho-hl-literal,
+.aho-hl-section {
+  color: var(--aho-hl-keyword);
+}
+.aho-hl-string,
+.aho-hl-code,
+.aho-hl-regexp {
+  color: var(--aho-hl-string);
+}
+.aho-hl-number,
+.aho-hl-formula,
+.aho-hl-symbol {
+  color: var(--aho-hl-number);
+}
+.aho-hl-title,
+.aho-hl-link {
+  color: var(--aho-hl-title);
+}
+.aho-hl-type,
+.aho-hl-built_in,
+.aho-hl-attr {
+  color: var(--aho-hl-type);
+}
+.aho-hl-meta,
+.aho-hl-bullet {
+  color: var(--aho-hl-meta);
+}
+.aho-hl-addition {
+  background: color-mix(in srgb, var(--aho-success) 14%, transparent);
+}
+.aho-hl-deletion {
+  background: color-mix(in srgb, var(--aho-danger) 14%, transparent);
+}
+
 .aho-files-text {
   max-height: 75vh;
   margin: 0;

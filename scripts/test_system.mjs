@@ -423,6 +423,36 @@ test('题面包含的部分：预设决定新题，单题可以单独选择，�
   for (const value of [{ hide: ['输入格式'], misleading: false }, { hide: ['explanation'], misleading: true }, { hide: [] }]) await assert.rejects(act('parts', value), /题面|样例解释/)
 })
 
+test('模板预览：标出填写说明，代码块高亮，不执行原始 HTML', async () => {
+  const { renderTemplate, renderStatement } = await import('../lib/api/statement.js')
+  const { html, warnings } = await renderTemplate([
+    '{{外层 {{内层}} 与 $n$}}，$1\\le n\\le {{上限}}$，$O({{10^2}})$，没有结束的 {{ 括号', '', '<script>x</script>', '', '![图](pic.png)', '',
+    '```cpp', 'int a[2][2] = {{1, 2}}; // {{说明}}', '```', '', '```', '{{小样例}} <1', '```',
+  ].join('\n'))
+  assert.match(html, /^<p><span class="aho-slot">外层 <span class="aho-slot">内层<\/span> 与 <span class="katex">/)
+  assert.equal(html.match(/class="enclosing aho-slot"/g)?.length, 2, '公式中的填写说明')
+  assert.ok(html.includes('没有结束的 {{ 括号') && !html.includes('<script') && !html.includes('katex-error'))
+  assert.ok(html.includes('<span class="aho-hl-type">int</span>') && html.includes('}}; <span class="aho-hl-comment">'))
+  assert.ok(html.includes('<span class="aho-slot">小样例</span> &lt;1'))
+  assert.deepEqual(warnings, ['图片没有显示：pic.png'])
+  const plain = (await renderStatement('{{x}} $\\htmlClass{a}{x}$', ROOT)).html
+  assert.ok(plain.includes('{{x}}') && !plain.includes('class="enclosing a"'), '题面不受影响')
+  for (const kind of ['solution', 'statement']) assert.deepEqual((await renderTemplate(readFileSync(join(ROOT, `skills/algohone/templates/${kind}.md`), 'utf8'))).warnings, [], kind)
+})
+
+test('代码配色：默认蓝色，选择后保存，文件损坏时回到默认', async (t) => {
+  const { home } = sandbox(t)
+  const { WorkbenchService } = await import('../lib/api/service.js')
+  const service = new WorkbenchService({ rootDir: join(home, 'bank'), homeDir: join(home, 'data') })
+  const theme = async () => (await service.state()).codeTheme
+  assert.equal(await theme(), 'blue')
+  await service.act({ kind: 'code-theme', theme: 'purple' })
+  assert.equal(await theme(), 'purple')
+  await assert.rejects(service.act({ kind: 'code-theme', theme: 'toString' }), /没有这种代码配色/)
+  put(join(home, 'data/appearance.json'), 'null')
+  assert.equal(await theme(), 'blue')
+})
+
 test('题目文件：按用途列出，只读取题目目录中的文本，大文件只给开头', posix, async (t) => {
   const { home } = sandbox(t)
   const root = join(home, 'bank')
@@ -1845,6 +1875,10 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   assert.match(css.headers['content-type'], /^text\/css/)
   const font = /url\(([^)]+)\)/.exec(css.text)[1]
   assert.equal((await hit(`/algohone/api/katex/${font}`, { headers: { cookie } })).headers['content-type'], 'font/woff2')
+  const preview = (body, headers = { cookie, origin: url.origin }) => hit('/algohone/api/preview', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })
+  assert.equal((await preview('{"text":"# x"}', { origin: url.origin })).status, 403)
+  assert.equal(JSON.parse((await preview('{"text":"# {{题名}}"}')).text).value.html, '<h1><span class="aho-slot">题名</span></h1>\n')
+  assert.deepEqual([(await preview('null')).status, (await preview('{')).status, (await preview('{"text":"x"}', { cookie, origin: url.origin, 'content-type': 'text/plain' })).status], [400, 400, 415])
   const pack = spawnSync(process.execPath, [CLI, 'build', problem.path, '--target', 'hydro', '--root', root], { cwd: root, env, encoding: 'utf8' })
   assert.equal(pack.status, 0, pack.stderr)
   const zip = readFileSync(`${problem.path}.zip`)

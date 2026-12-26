@@ -57,12 +57,16 @@ export interface ProblemBadges {
   readonly partial: boolean
 }
 
-/** One rendered `problem.md`. */
-export interface ProblemStatement {
+/** Rendered Markdown. */
+export interface RenderedMarkdown {
   /** Safe to insert as is: raw HTML of the source is escaped. */
   readonly html: string
   /** Formulas or images that could not be shown. */
   readonly warnings: readonly string[]
+}
+
+/** One rendered `problem.md`. */
+export interface ProblemStatement extends RenderedMarkdown {
   /** What the statement consists of; the fixed parts are left out. Empty when it could not be analysed. */
   readonly parts: readonly StatementPart[]
   /** The sample explanation follows a wrong solution on purpose. */
@@ -916,6 +920,10 @@ export interface GuideState {
   readonly speed?: SpeedReport
 }
 
+/** Colors of code to choose from, with their names in the panel. */
+export const CODE_THEMES = { blue: '蓝色关键字', purple: '紫色关键字' } as const
+export type CodeTheme = keyof typeof CODE_THEMES
+
 /** Judging again when a test case times out. */
 export interface RetestSettings {
   readonly enabled: boolean
@@ -1175,6 +1183,8 @@ export interface WorkbenchState {
   readonly environments: readonly EnvironmentEntry[]
   readonly update: UpdateState
   readonly retest: RetestSettings
+  /** Colors of code in the panel. */
+  readonly codeTheme: CodeTheme
   readonly judging: JudgingSettings
   readonly guide: GuideState
   /** Judge machines to compare this computer with, and the one that is chosen. */
@@ -1390,6 +1400,7 @@ export type WorkbenchAction =
     readonly onTimeout?: { readonly source: string; readonly rule: TimeoutRule | 'default'; /** Make it the setting as well. */ readonly remember?: boolean }
   }
   /** For this computer, not for one problem. */
+  | { readonly kind: 'code-theme'; readonly theme: CodeTheme }
   | { readonly kind: 'retest-save'; readonly settings: Partial<RetestSettings> }
   | { readonly kind: 'judging-save'; readonly settings: Partial<JudgingSettings> }
   /** Compare this computer with the standard judge machine. */

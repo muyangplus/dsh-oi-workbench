@@ -85,6 +85,8 @@ import { isJudgingNumber, isTimeoutRule, readJudging, saveJudging } from './judg
 import { readGuide, readMachine, saveGuide } from './guide.js'
 import { addMachine, listMachines, MachineError, removeMachine } from './machines.js'
 import { compareWith, speedAdvice, speedText } from './speed.js'
+import { isCodeTheme, readCodeTheme, saveCodeTheme } from './appearance.js'
+import { CODE_THEMES } from './contract.js'
 import { isRetestTimes, readRetest, saveRetest } from './retest.js'
 import { isUpdateSource, normalizeProxy, UPDATE_SOURCES } from './update-source.js'
 import { updateSummary, Updater } from './update.js'
@@ -475,6 +477,7 @@ export class WorkbenchService {
       environments: [new HarnessPlugin().entry(), ...this.environments.list()],
       update: this.updater.state(),
       retest: readRetest(this.homeDir),
+      codeTheme: readCodeTheme(this.homeDir),
       judging: readJudging(this.homeDir),
       machines: this.machines(),
       guide: readGuide(this.homeDir, problems.length > 0 || contests.length > 0 || oj.profiles.length > 0),
@@ -690,6 +693,11 @@ export class WorkbenchService {
       case 'build': return this.build(action)
       case 'judge': return this.judge(action)
       case 'verify': return this.verify(action)
+      case 'code-theme': {
+        if (!isCodeTheme(action.theme)) throw new BadRequestError('没有这种代码配色')
+        saveCodeTheme(this.homeDir, action.theme)
+        return { ok: true, message: `代码配色已改为${CODE_THEMES[action.theme]}` }
+      }
       case 'retest-save': return this.saveRetest(action)
       case 'judging-save': return this.saveJudging(action)
       case 'speed-check': return this.checkSpeed()
