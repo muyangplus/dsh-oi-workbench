@@ -250,6 +250,17 @@ class HojClient:
             "auth": auth, "oj": oj,
         })
 
+    def list_problem_ids(self):
+        """返回本站题目的编号（problemId），不含远程题目。"""
+        rows, page = [], 1
+        while True:
+            data = self.list_problems(limit=100, current_page=page, oj="Mine") or {}
+            found = data.get("records") or []
+            rows += found
+            if not found or len(rows) >= int(data.get("total") or 0):
+                return [row["problemId"] for row in rows if row.get("problemId")]
+            page += 1
+
     def list_public_problems(self, limit=20, current_page=1, keyword=None):
         """题库页能看到的公开题目，不需要后台权限。"""
         return self._request_data("GET", "api/get-problem-list",

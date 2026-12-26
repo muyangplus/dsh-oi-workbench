@@ -11,7 +11,7 @@ import type { ProblemEntry, ProblemFile, ProblemFileGroup, ProblemFiles, Problem
 import { languageOf } from '../vendor/highlight.js'
 import { fetchFiles, fetchFileText, KATEX_STYLESHEET } from './api.js'
 import type { ApiResult } from './api.js'
-import { CodeText } from './code.js'
+import { CodeText, ThemePicker } from './code.js'
 import { missingFiles } from './flow.js'
 import type { RunAction } from './shared.js'
 import { StatementPreview } from './statement.js'
@@ -202,6 +202,7 @@ function FileView(props: {
             <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>原文</button>
           </div>
         ) : null}
+        {languageOf(path) === undefined || statement ? null : <ThemePicker />}
         {statement || text === null || text === '' || file?.truncated === true ? null : (
           <button type="button" className="aho-btn small" onClick={() => void copy()}>
             {copied?.text !== text ? '复制' : copied.ok ? '已复制' : '无法复制，请手动选择'}

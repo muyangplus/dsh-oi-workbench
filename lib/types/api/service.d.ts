@@ -81,6 +81,8 @@ export declare class WorkbenchService {
     private job;
     /** Settles when the publication in {@link job} has ended. */
     private jobDone;
+    /** Problem ids read from each connection, by {@link tokenName}. */
+    private readonly onlineIds;
     /** Operations on many problems. */
     readonly batch: BatchRunner;
     /** Latest verification of each problem, by path relative to the root. */
@@ -247,6 +249,14 @@ export declare class WorkbenchService {
     private remember;
     /** Problem, connection and script arguments shared by publishing, comparing and updating one problem. */
     private publishTarget;
+    private ojNextIds;
+    /**
+     * Ids for problems that are new on an OJ. With a rule on the connection, all of them follow it.
+     * Otherwise a problem keeps the `pid` of its `spec.json`, and the rest continue the ids found on the OJ.
+     */
+    private numberProblems;
+    /** The problem ids an OJ has, or one team there, without what the OJ puts in front of them. A connection that is not signed in, or a failure, gives none: numbering still works without them. */
+    private readOnlineIds;
     /** Fetch a published problem and compare it with the local one. Nothing on the OJ changes. */
     private ojCompare;
     /**

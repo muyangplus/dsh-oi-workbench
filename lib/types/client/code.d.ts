@@ -1,4 +1,13 @@
 import type { ReactElement } from 'react';
+import type { CodeTheme } from '../api/contract.js';
+/** The colors in use and how to change them, provided by the panel. */
+export declare const CodeColors: import("react").Context<{
+    readonly theme: CodeTheme;
+    readonly disabled: boolean;
+    readonly choose: (theme: CodeTheme) => void;
+}>;
+/** Chooses the colors of all code in the panel. */
+export declare function ThemePicker(): ReactElement;
 /** Read-only text; `language` undefined shows it plain. */
 export declare function CodeText(props: {
     readonly text: string;

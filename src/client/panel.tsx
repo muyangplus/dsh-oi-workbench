@@ -12,7 +12,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ErrorInfo, ReactElement, ReactNode } from 'react'
 
-import type { PublishJob, WorkbenchState } from '../api/contract.js'
+import type { CodeTheme, PublishJob, WorkbenchState } from '../api/contract.js'
 import { BatchJobBar, isActive, useBatch } from './batch.js'
 import { fetchPublishJob, fetchState, importPackage, runAction } from './api.js'
 import { ContestsTab } from './contests.js'
@@ -32,6 +32,7 @@ import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
 import { CanRemember } from './credential.js'
 import { SendProvider } from './send.js'
+import { CodeColors } from './code.js'
 import { toMessage } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
 import { STYLES } from './styles.js'
@@ -300,6 +301,17 @@ function Workbench(): ReactElement {
   }, [])
 
   const git = useGit(state, busy !== null)
+  // Shown at once; the state follows when the command is done.
+  const [pickedTheme, setPickedTheme] = useState<CodeTheme | null>(null)
+  const codeTheme = pickedTheme ?? state?.codeTheme ?? 'blue'
+  const colors = useMemo(() => ({
+    theme: codeTheme,
+    disabled: busy !== null,
+    choose: (theme: CodeTheme): void => {
+      setPickedTheme(theme)
+      void run('code-theme', '更换代码配色', { kind: 'code-theme', theme }).then((ok) => { if (!ok) setPickedTheme(null) })
+    },
+  }), [codeTheme, busy, run])
 
   const counts = useMemo<Counts>(() => ({
     problems: state?.problems?.length ?? 0,
@@ -413,9 +425,9 @@ function Workbench(): ReactElement {
   }
 
   return (
-    <section className="aho" data-aho-view="">
+    <section className="aho" data-aho-view="" data-aho-code={colors.theme}>
       <style>{STYLES}</style>
-      <CanRemember.Provider value={state?.canRemember === true}><SendProvider state={state} onFinished={refresh}>
+      <CanRemember.Provider value={state?.canRemember === true}><CodeColors.Provider value={colors}><SendProvider state={state} onFinished={refresh}>
         <div className="aho-shell">
           <header className="aho-head">
             <h1 className="aho-title">算砚 AlgoHone</h1>
@@ -473,7 +485,7 @@ function Workbench(): ReactElement {
             }}
           />
         )}
-      </SendProvider></CanRemember.Provider>
+      </SendProvider></CodeColors.Provider></CanRemember.Provider>
     </section>
   )
 }

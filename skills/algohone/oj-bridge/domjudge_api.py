@@ -112,6 +112,10 @@ class Domjudge:
                 found[plain(cells[column])] = number.group(1)
         return found
 
+    def ids(self):
+        """题库中全部题目的编号。"""
+        return list(self._bank())
+
     # ---------- 核对 ----------
 
     @staticmethod

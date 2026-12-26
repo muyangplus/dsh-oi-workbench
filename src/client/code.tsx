@@ -4,10 +4,25 @@
  *
  * @module @muyangplus/algohone/client/code
  */
-import { useMemo, useRef } from 'react'
+import { createContext, useContext, useMemo, useRef } from 'react'
 import type { ReactElement, UIEvent } from 'react'
 
+import { CODE_THEMES } from '../api/contract.js'
+import type { CodeTheme } from '../api/contract.js'
 import { highlight, markSlots } from '../vendor/highlight.js'
+
+/** The colors in use and how to change them, provided by the panel. */
+export const CodeColors = createContext<{ readonly theme: CodeTheme; readonly disabled: boolean; readonly choose: (theme: CodeTheme) => void }>({ theme: 'blue', disabled: true, choose: () => undefined })
+
+/** Chooses the colors of all code in the panel. */
+export function ThemePicker(): ReactElement {
+  const { theme, disabled, choose } = useContext(CodeColors)
+  return (
+    <select className="aho-select aho-code-theme" aria-label="代码配色" title="代码配色，用于面板中的全部代码" value={theme} disabled={disabled} onChange={(event) => choose(event.target.value as CodeTheme)}>
+      {Object.entries(CODE_THEMES).map(([key, label]) => <option key={key} value={key}>配色：{label}</option>)}
+    </select>
+  )
+}
 
 /** Read-only text; `language` undefined shows it plain. */
 export function CodeText(props: { readonly text: string; readonly language: string | undefined; readonly className: string }): ReactElement {

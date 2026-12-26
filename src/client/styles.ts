@@ -5,6 +5,42 @@
  *
  * @module @muyangplus/algohone/client/styles
  */
+import type { CodeTheme } from '../api/contract.js'
+
+type Token = 'keyword' | 'string' | 'number' | 'title' | 'type' | 'comment' | 'meta'
+/** A plain color, then the same as chroma, hue, and lightness in light and in dark themes. */
+type TokenColor = readonly [plain: string, chroma: number, hue: number, light: number, dark: number]
+
+const CODE_PALETTES: Readonly<Record<CodeTheme, Readonly<Record<Token, TokenColor>>>> = {
+  blue: {
+    keyword: ['#3b82f6', 0.15, 255, 0.5, 0.74],
+    string: ['#d9673f', 0.11, 40, 0.5, 0.76],
+    number: ['#4d9a5a', 0.1, 145, 0.52, 0.82],
+    title: ['#a8892b', 0.09, 95, 0.5, 0.86],
+    type: ['#1f9a8a', 0.09, 185, 0.52, 0.79],
+    comment: ['#5f9a55', 0.1, 140, 0.52, 0.66],
+    meta: ['#b45cc0', 0.13, 320, 0.5, 0.74],
+  },
+  purple: {
+    keyword: ['#a855f7', 0.17, 305, 0.5, 0.79],
+    string: ['#22a05a', 0.13, 150, 0.5, 0.79],
+    number: ['#d97706', 0.13, 60, 0.5, 0.79],
+    title: ['#3b82f6', 0.15, 258, 0.5, 0.79],
+    type: ['#0891b2', 0.1, 210, 0.5, 0.79],
+    comment: ['#7c8798', 0.02, 258, 0.55, 0.68],
+    meta: ['#db2777', 0.17, 0, 0.5, 0.79],
+  },
+}
+
+/** As with the cards, the lightness of the text tells light and dark themes apart. */
+const CODE_COLORS = Object.entries(CODE_PALETTES).map(([theme, palette]) => {
+  const rule = (color: (entry: TokenColor) => string): string => `[data-aho-code="${theme}"] { ${Object.entries(palette).map(([token, entry]) => `--aho-hl-${token}: ${color(entry)};`).join(' ')} }`
+  return `${rule(([plain]) => `color-mix(in srgb, ${plain} 72%, var(--aho-text))`)}
+@supports (color: oklch(from red l c h)) {
+  ${rule(([, chroma, hue, light, dark]) => `oklch(from var(--aho-text) calc(${light} + clamp(0, (l - 0.6) * 10, 1) * ${(dark - light).toFixed(2)}) ${chroma} ${hue})`)}
+}`
+}).join('\n')
+
 export const STYLES = `
 [data-aho-view] {
   --aho-border: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.24));
@@ -34,13 +70,6 @@ export const STYLES = `
   --aho-base: var(--dsw-alias-bg-base, Canvas);
   --aho-page: transparent;
   --aho-lift: transparent;
-  --aho-hl-keyword: color-mix(in srgb, #a855f7 72%, var(--aho-text));
-  --aho-hl-string: color-mix(in srgb, #22a05a 72%, var(--aho-text));
-  --aho-hl-number: color-mix(in srgb, #d97706 72%, var(--aho-text));
-  --aho-hl-title: color-mix(in srgb, #3b82f6 72%, var(--aho-text));
-  --aho-hl-type: color-mix(in srgb, #0891b2 72%, var(--aho-text));
-  --aho-hl-comment: color-mix(in srgb, #7c8798 72%, var(--aho-text));
-  --aho-hl-meta: color-mix(in srgb, #db2777 72%, var(--aho-text));
   --aho-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   --aho-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --aho-mono: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
@@ -64,14 +93,6 @@ export const STYLES = `
   [data-aho-view] {
     --aho-page: oklch(from var(--aho-text) 0.45 0.03 h / clamp(0, (0.6 - l) * 0.2, 0.06));
     --aho-lift: oklch(from var(--aho-text) 1 0 0 / clamp(0, (l - 0.6) * 0.16, 0.05));
-    /* Dark colors under dark text, light ones under light text, all equally strong. */
-    --aho-hl-keyword: oklch(from var(--aho-text) calc(0.5 + clamp(0, (l - 0.6) * 10, 1) * 0.29) 0.17 305);
-    --aho-hl-string: oklch(from var(--aho-text) calc(0.5 + clamp(0, (l - 0.6) * 10, 1) * 0.29) 0.13 150);
-    --aho-hl-number: oklch(from var(--aho-text) calc(0.5 + clamp(0, (l - 0.6) * 10, 1) * 0.29) 0.13 60);
-    --aho-hl-title: oklch(from var(--aho-text) calc(0.5 + clamp(0, (l - 0.6) * 10, 1) * 0.29) 0.15 258);
-    --aho-hl-type: oklch(from var(--aho-text) calc(0.5 + clamp(0, (l - 0.6) * 10, 1) * 0.29) 0.1 210);
-    --aho-hl-comment: oklch(from var(--aho-text) calc(0.55 + clamp(0, (l - 0.6) * 10, 1) * 0.13) 0.02 258);
-    --aho-hl-meta: oklch(from var(--aho-text) calc(0.5 + clamp(0, (l - 0.6) * 10, 1) * 0.29) 0.17 0);
   }
 }
 [data-aho-view] *,
@@ -2767,6 +2788,13 @@ export const STYLES = `
   gap: 12px;
 }
 /* --- code ------------------------------------------------------------------ */
+${CODE_COLORS}
+.aho-select.aho-code-theme {
+  width: auto;
+}
+.aho-template-bar > .aho-code-theme {
+  margin-left: auto;
+}
 .aho-editor {
   position: relative;
   min-width: 0;
@@ -2824,9 +2852,6 @@ export const STYLES = `
 }
 .aho-editor > textarea::placeholder {
   color: var(--aho-text-3);
-}
-.aho-preset-editor > .aho-files-mode {
-  align-self: flex-start;
 }
 .aho-preset-editor.is-text {
   container: aho-text / inline-size;

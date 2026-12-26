@@ -190,6 +190,18 @@ class HydroClient:
             raise
         return page if page.get("pdoc") else None
 
+    def list_pids(self):
+        """返回域内题目的自定义编号，没有自定义编号的题目不在其中。"""
+        pids, page = [], 1
+        while True:
+            res = self._json("GET", f"p?page={page}")
+            if "pdocs" not in res:
+                raise HydroError("没有取得题目列表，请确认账号可以查看题库")
+            pids += [pdoc["pid"] for pdoc in res["pdocs"] if pdoc.get("pid")]
+            if not res["pdocs"] or page >= int(res.get("ppcount") or 0):
+                return pids
+            page += 1
+
     def resolve_doc_ids(self, pids):
         """把题目编号换成创建比赛要用的数字 docId；有题目不存在时抛出 HydroError。"""
         found = [self.get_problem(pid) for pid in pids]

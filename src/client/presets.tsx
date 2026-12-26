@@ -10,7 +10,7 @@ import { CONTEST_LANGUAGES, CPP_STANDARDS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, REL
 import type { ContestLanguage, ContestRule, CppStandard, OptimizeLevel, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, RelaxedLanguage, RenderedMarkdown, StatementPartKey, TemplateKind, WorkbenchState } from '../api/contract.js'
 import { fetchPreset, fetchPreview, KATEX_STYLESHEET } from './api.js'
 import type { ApiResult } from './api.js'
-import { CodeEditor } from './code.js'
+import { CodeEditor, ThemePicker } from './code.js'
 import { PlusIcon, TrashIcon } from './icons.js'
 import { DetailHead, SplitView } from './layout.js'
 import type { RunAction } from './shared.js'
@@ -244,13 +244,16 @@ function TextEditor(props: EditorProps<string> & { readonly kind: TemplateKind; 
   }
   return (
     <div className="aho-preset-editor is-text">
-      {code ? null : (
-        <div className="aho-files-mode" role="group" aria-label="显示方式">
-          {(Object.keys(TEXT_VIEWS) as TextView[]).map((key) => (
-            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>{TEXT_VIEWS[key]}</button>
-          ))}
-        </div>
-      )}
+      <div className="aho-row aho-template-bar">
+        {code ? null : (
+          <div className="aho-files-mode" role="group" aria-label="显示方式">
+            {(Object.keys(TEXT_VIEWS) as TextView[]).map((key) => (
+              <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>{TEXT_VIEWS[key]}</button>
+            ))}
+          </div>
+        )}
+        <ThemePicker />
+      </div>
       <div className={view === 'both' ? 'aho-template is-both' : 'aho-template'}>
         {view === 'preview' ? null : (
           <CodeEditor
