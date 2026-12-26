@@ -1559,6 +1559,49 @@ test('知识点列表：搜索、筛选、计数、排序与页码', async () =>
   assert.equal(pages(3, 6), '1 2 3 4 5 6', '只隔一页时直接写出页码')
 })
 
+test('列表里没有的标签：并入、添加、只改题目，确认前看到的与写入的一致', posix, async (t) => {
+  const { home } = sandbox(t)
+  const root = join(home, 'bank')
+  bankProblem(home, 'a', { tags: ['树状 数组优化', 'BIT', '贪心'] })
+  bankProblem(home, 'b', { tags: ['树状数组优化'] })
+  bankProblem(home, 'c', { tags: ['末日算法', '贪心', '杂题'] })
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const { planTagChange, unlistedTags } = await import(pathToFileURL(join(ROOT, 'lib/api/tag-change.js')))
+  const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
+  const listed = async () => unlistedTags((await service.state()).problems, (await service.preset()).topics).map(({ tag, problems }) => [tag, problems.length])
+  const tagsOf = (name) => json(join(root, name, 'spec.json')).tags
+  // 写入的结果必须等于面板上显示的改动。
+  const settle = async (tag, change) => {
+    const plan = planTagChange(tag, change, await service.preset(), (await service.state()).problems)
+    const { message } = await service.act({ kind: 'tag-settle', tag, change })
+    for (const { name, after } of plan.edits) assert.deepEqual(tagsOf(name), after, name)
+    return message
+  }
+
+  assert.deepEqual(await listed(), [['树状 数组优化', 2], ['末日算法', 1], ['杂题', 1]], '只差空格的是同一个标签')
+  assert.match(await settle('树状数组优化', { how: 'alias', into: 'bit' }), /作为「树状数组」的别名，改了 2 道题的标签/)
+  assert.deepEqual([tagsOf('a'), tagsOf('b')], [['BIT', '贪心'], ['树状数组']], '题目已有这个知识点时不重复写')
+  assert.ok((await service.preset('xcpc')).topics.find((topic) => topic.name === '树状数组').aliases.includes('树状数组优化'), '别名由所有预设共用')
+
+  assert.match(await settle('末日算法', { how: 'add', name: '蔡勒公式', group: '数论', difficulty: 4 }), /添加知识点「蔡勒公式」/)
+  const added = (await service.preset()).topics.find((topic) => topic.name === '蔡勒公式')
+  assert.deepEqual([added.aliases, added.group, added.difficulty], [['末日算法'], '数论', 4])
+  await settle('杂题', { how: 'replace', topics: ['模拟', 'BIT'] })
+  assert.deepEqual(tagsOf('c'), ['蔡勒公式', '贪心', '模拟', '树状数组'])
+  assert.deepEqual(await listed(), [])
+
+  bankProblem(home, 'd', { tags: ['待定', '贪心'] })
+  for (const [tag, change, reason] of [
+    ['贪心', { how: 'replace', topics: [] }, /已经在知识点列表里/], ['没人用', { how: 'replace', topics: [] }, /没有题目在用/],
+    ['待定', { how: 'alias', into: '没有这个' }, /列表里没有知识点/], ['待定', { how: 'add', name: 'BIT', group: '数论', difficulty: 4 }, /已经是知识点/],
+    ['待定', { how: 'add', name: '待定', group: '没有', difficulty: 4 }, /没有大类/], ['待定', { how: 'add', name: '待定', group: '数论', difficulty: 11 }, /难度需为/],
+    ['待定', { how: 'x' }, /change 无效/],
+  ]) await assert.rejects(service.act({ kind: 'tag-settle', tag, change }), reason)
+  assert.deepEqual(tagsOf('d'), ['待定', '贪心'])
+  await settle('待定', { how: 'replace', topics: [] })
+  assert.deepEqual(tagsOf('d'), ['贪心'])
+})
+
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   const { home, env } = sandbox(t)
   const root = workspace(home)

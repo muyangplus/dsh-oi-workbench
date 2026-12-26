@@ -2797,6 +2797,36 @@ export const STYLES = `
   text-align: left;
   white-space: normal;
 }
+.aho-tag-edits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--aho-hover);
+  font-size: 12.5px;
+  list-style: none;
+}
+.aho-tag-edits > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.aho-tag-edits > li > strong {
+  font-weight: 600;
+}
+.aho-tag-edits > li > small {
+  color: var(--aho-text-2);
+}
+.aho-tag-edits del {
+  color: var(--aho-text-3);
+}
+.aho-tag-edits ins {
+  color: var(--aho-brand);
+  font-weight: 600;
+  text-decoration: none;
+}
 .aho-pager {
   display: flex;
   align-items: center;

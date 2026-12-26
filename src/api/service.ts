@@ -52,6 +52,7 @@ import type {
   SpeedReport,
   SyncojContest,
   SyncojPreview,
+  TagChange,
   TeamRef,
   UpdateSettings,
   VerifyJob,
@@ -73,6 +74,7 @@ import { GitError, ProblemHistory } from './git.js'
 import { isLegacyCredential, setting, stateFolder } from './legacy.js'
 import { CreateError, problemFiles, readNewProblem, untouchedFiles, writeProblem } from './create.js'
 import { contestsByProblem, describeGroup, MAX_DIFFICULTY, foldTopic, pickProblems, shortageText, topicResolver } from './pick.js'
+import { planTagChange, replaceTag } from './tag-change.js'
 import { BatchRunner, checkListener, isBatchJobs, readBatchSettings, saveBatchSettings } from './batch.js'
 import { Inbox, TEXT_LIMIT } from './inbox.js'
 import { fillContest, PresetError, PresetStore, replaceDifficulty, replaceStatement, replaceTags } from './presets.js'
@@ -286,6 +288,17 @@ function passesAsWhole(spec: unknown): boolean {
 }
 
 /** Read one group of conditions of `contest-pick`. */
+function requireTagChange(value: unknown): TagChange {
+  const change = isRecord(value) ? value : {}
+  if (change.how === 'alias') return { how: 'alias', into: requireString(change.into, 'into') }
+  if (change.how === 'add') {
+    if (typeof change.difficulty !== 'number') throw new BadRequestError('缺少字段或类型错误: difficulty')
+    return { how: 'add', name: requireString(change.name, 'name').trim(), group: requireString(change.group, 'group'), difficulty: change.difficulty }
+  }
+  if (change.how === 'replace' && Array.isArray(change.topics) && change.topics.every((name) => typeof name === 'string')) return { how: 'replace', topics: change.topics }
+  throw new BadRequestError('change 无效')
+}
+
 function requirePickGroup(value: unknown): PickGroup {
   if (!isRecord(value)) throw new BadRequestError('每组选题条件必须是 JSON 对象')
   const { count, min, max, level, tags = [] } = value
@@ -719,6 +732,7 @@ export class WorkbenchService {
       case 'preset-save':
       case 'topic-save':
       case 'topic-merge':
+      case 'tag-settle':
       case 'topics-include':
       case 'topic-delete':
       case 'topic-group-save':
@@ -1239,7 +1253,7 @@ export class WorkbenchService {
   }
 
   /** Change the template presets or the topics. */
-  private async changePresets(action: Extract<WorkbenchAction, { kind: `preset-${string}` | `topic-${string}` | 'topics-include' }>): Promise<ActionOutcome> {
+  private async changePresets(action: Extract<WorkbenchAction, { kind: `preset-${string}` | `topic-${string}` | 'tag-settle' | 'topics-include' }>): Promise<ActionOutcome> {
     const done = async (message: string, id: string, rest: Partial<ActionOutcome> = {}): Promise<ActionOutcome> => ({ ok: true, message, id, ...rest, state: await this.state() })
     switch (action.kind) {
       case 'preset-use': {
@@ -1288,6 +1302,21 @@ export class WorkbenchService {
         const topic = asBadRequest(() => this.presets.mergeTopics(action.from, action.into))
         return done(`已并入「${topic.name}」${await this.retag(dirs, topic)}`, topic.id)
       }
+      case 'tag-settle': {
+        const [tag, change] = [requireString(action.tag, 'tag').trim(), requireTagChange(action.change)]
+        const preset = await this.preset()
+        const plan = planTagChange(tag, change, preset, (await this.state()).problems)
+        if ('error' in plan) throw new BadRequestError(plan.error)
+        const dirs = await this.retagDirs(plan.edits.map((edit) => edit.path))
+        const { target } = plan
+        if (target !== undefined) asBadRequest(() => this.presets.saveTopic(preset.id, { ...target, topic: target.id, group: undefined, aliases: [...target.aliases, tag] }))
+        else if (change.how === 'add') {
+          const group = preset.groups.find((entry) => entry.name === change.group)!.id
+          asBadRequest(() => this.presets.saveTopic(preset.id, { ...change, aliases: [tag], group }))
+        }
+        const resolve = topicResolver(preset.topics)
+        return done(`已处理标签「${tag}」：${plan.summary}${await this.rewriteTags(dirs, (tags) => replaceTag(tags, tag, plan.names, resolve))}`, preset.id)
+      }
       case 'topics-include': {
         const topics = asBadRequest(() => this.presets.includeTopics(action.preset, action.topics, action.included))
         return done(topics.length === 0 ? '没有需要改的知识点' : `已${action.included ? '启用' : '停用'} ${topics.length} 个知识点`, action.preset)
@@ -1320,6 +1349,11 @@ export class WorkbenchService {
   /** Write the name of a topic over its aliases in the tags of some problems. @returns the end of a message. */
   private async retag(dirs: readonly string[], topic: Topic): Promise<string> {
     const resolve = topicResolver([topic])
+    return this.rewriteTags(dirs, (tags) => [...new Set(tags.map(resolve))])
+  }
+
+  /** Change the tags of some problems and nothing else in their files. @returns the end of a message. */
+  private async rewriteTags(dirs: readonly string[], change: (tags: readonly string[]) => readonly string[]): Promise<string> {
     const failed: string[] = []
     let count = 0
     for (const dir of dirs) {
@@ -1328,7 +1362,7 @@ export class WorkbenchService {
         const text = await readFile(file, 'utf8')
         const { tags } = JSON.parse(text.replace(/^\uFEFF/, '')) as { tags?: unknown }
         if (!Array.isArray(tags)) continue
-        const next = [...new Set(tags.map((tag) => (typeof tag === 'string' ? resolve(tag) : tag)))] as string[]
+        const next = change(tags.filter((tag): tag is string => typeof tag === 'string'))
         if (JSON.stringify(next) === JSON.stringify(tags)) continue
         const temporary = `${file}.${process.pid}.tmp`
         await writeFile(temporary, replaceTags(text, next))
