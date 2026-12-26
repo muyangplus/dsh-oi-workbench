@@ -126,7 +126,7 @@ test('批量改难度与知识点：先预览，只改选中的，保留原来�
   assert.deepEqual(readdirSync(join(root, 'a')).filter((name) => name.endsWith('.tmp')), [])
 })
 
-test('批量停用知识点，记住批量操作的显示位置', async (t) => {
+test('批量停用知识点，记住批量操作与知识点大类的显示位置', async (t) => {
   const { service, home } = workbench(t, ['a'])
   const { id } = await service.act({ kind: 'preset-copy', id: (await service.state()).presets.current, name: '试用' })
   const ids = (await service.preset(id)).topics.slice(0, 3).map((topic) => topic.id)
@@ -140,11 +140,15 @@ test('批量停用知识点，记住批量操作的显示位置', async (t) => {
   assert.equal((await service.act({ kind: 'batch-view', view: 'page' })).state.batchView, 'page')
   assert.equal((await service.state()).batchJobs, null)
   const chosen = (await service.act({ kind: 'batch-jobs', jobs: 3 })).state
-  assert.deepEqual([chosen.batchJobs, chosen.batchView], [3, 'page'])
+  assert.deepEqual([chosen.batchJobs, chosen.batchView, chosen.topicView], [3, 'page', 'side'])
+  const moved = (await service.act({ kind: 'knowledge-view', view: 'top' })).state
+  assert.deepEqual([moved.batchJobs, moved.batchView, moved.topicView], [3, 'page', 'top'])
+  await assert.rejects(service.act({ kind: 'knowledge-view', view: 'x' }), /view 无效/)
   await assert.rejects(service.act({ kind: 'batch-jobs', jobs: 0 }), /1 到 256/)
   assert.equal((await service.act({ kind: 'batch-jobs', jobs: null })).state.batchJobs, null)
   mkdirSync(join(home, 'data'), { recursive: true })
   writeFileSync(join(home, 'data/panel.json'), '坏')
-  assert.equal((await service.state()).batchView, 'bar')
+  const reset = await service.state()
+  assert.deepEqual([reset.batchView, reset.topicView], ['bar', 'side'])
   await assert.rejects(service.act({ kind: 'batch-view', view: 'x' }), /view 无效/)
 })

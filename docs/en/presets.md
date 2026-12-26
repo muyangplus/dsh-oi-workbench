@@ -88,6 +88,16 @@ algohone template code none                   # restore the default
 
 Open Topics and difficulty (知识点与难度) of a preset in the Templates (模板) tab to add, rename, merge, or disable topics, give them aliases, move them between groups, and adjust their difficulty.
 
+The list shows 20 topics per page, or 50 or 100 if you choose so:
+
+- The search box takes a name, an alias, a group, or a difficulty level. The field beside it limits the list to topics available for new problems (新题可用), disabled ones (已停用), or your own (自己添加的).
+- Click difficulty levels and groups to filter. The number after each is how many topics meet the other conditions. Click Difficulty (难度) or Problems (题数) in the table header to sort.
+- Groups are on the left of the list by default, one at a time. Move groups to the top (大类放到上方) turns them into tags, so that you can choose several. The choice is kept for the next visit.
+- Ticked topics stay ticked while you turn pages or filter, and can be enabled, disabled, or merged together.
+- Manage groups (管理大类) and Adjust levels (调整等级) open their settings. The levels of built-in presets cannot be changed.
+
+Rules for changes:
+
 - Names, aliases, and groups are shared by all presets. After a rename or merge, the old name becomes an alias, so picking problems by either name works.
 - Difficulty, whether a topic can be used for new problems, and the names and ranges of difficulty levels are separate for each preset.
 - When you rename or merge a topic, the problems that use it are listed, and the ones you tick have their tags changed too. If a published problem's tags change, you are reminded to update the judge.

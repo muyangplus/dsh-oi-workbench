@@ -1202,22 +1202,6 @@ export const STYLES = `
   min-width: 0;
   padding: 6px 0 10px;
 }
-.aho-level {
-  display: inline-flex;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid var(--aho-border);
-  border-radius: 7px;
-}
-.aho-level > span {
-  color: var(--aho-text-3);
-}
-.aho-topic-group {
-  margin: 14px 0 0;
-  color: var(--aho-text-2);
-  font-size: 12px;
-  font-weight: 500;
-}
 .aho-rows > li:has(> .aho-diff) > .aho-hint {
   flex-basis: 0;
 }
@@ -2657,10 +2641,276 @@ export const STYLES = `
   display: block;
   width: 100%;
 }
-.aho-topic-ticks > li > input {
+
+/* --- knowledge points of a preset ------------------------------------------ */
+.aho-section.aho-topics {
+  container: aho-topics / inline-size;
+}
+.aho-topics-split {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr);
+  gap: 18px;
+  scroll-margin-top: 16px;
+}
+.aho-topics-split.is-top {
+  grid-template-columns: minmax(0, 1fr);
+}
+.aho-topics-rail {
+  padding-right: 12px;
+  border-right: 1px solid var(--aho-border);
+}
+.aho-topics-rail > button {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 31px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.aho-topics-rail > button:hover {
+  background: var(--aho-hover);
+}
+.aho-topics-rail > button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--aho-brand) 14%, transparent);
+  color: var(--aho-brand);
+  font-weight: 600;
+}
+.aho-topics-rail > button > i.aho-tag {
   flex: none;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: var(--aho-tint);
+}
+.aho-topics-rail > button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aho-topics-rail > button > small {
+  margin-left: auto;
+  color: var(--aho-text-2);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.aho-topics-rail > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 10px;
+}
+.aho-topics-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.aho-topics-main .aho-select {
+  flex: none;
+  width: auto;
+}
+.aho-topics-main .aho-topics-narrow {
+  display: none;
+}
+:is(.aho-topics-levels, .aho-topics-tags) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+:is(.aho-topics-levels, .aho-topics-tags) > .aho-tag-choices {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.aho-topics-tools {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.aho-topics-levels > .aho-btn {
+  flex: none;
+}
+.aho-topics-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.aho-topics-table :is(th, td) {
+  height: 38px;
+  padding: 0 10px 0 0;
+  border-bottom: 1px solid var(--aho-border);
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aho-topics-table th {
+  height: 30px;
+  color: var(--aho-text-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+.aho-topics-table th > button {
+  appearance: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.aho-topics-table th > button:is(:hover, .is-active) {
+  color: var(--aho-text);
+}
+.aho-topics-table th > button > span {
+  margin-left: 3px;
+}
+.aho-topics-table th.is-tick {
+  width: 26px;
+}
+.aho-topics-table th.is-group {
+  width: 92px;
+}
+.aho-topics-table th.is-difficulty {
+  width: 82px;
+}
+.aho-topics-table th.is-count {
+  width: 56px;
+}
+.aho-topics-table th.is-edit {
+  width: 50px;
+}
+.aho-topics-table :is(th, td):is(.is-edit, :last-child) {
+  padding-right: 0;
+  text-align: right;
+}
+.aho-topics-table input[type='checkbox'] {
   margin: 0;
+  vertical-align: middle;
   accent-color: var(--aho-brand-fill);
+}
+.aho-topics-table td > .aho-tag {
+  max-width: 100%;
+  vertical-align: middle;
+}
+.aho-topics-table td.is-alias {
+  color: var(--aho-text-2);
+  font-size: 12.5px;
+}
+.aho-topics-table td.is-count {
+  font-variant-numeric: tabular-nums;
+}
+.aho-topics-table td > small {
+  margin-left: 6px;
+  color: var(--aho-text-3);
+  font-size: 12px;
+}
+.aho-topics-table tr.is-off > td > strong {
+  color: var(--aho-text-3);
+}
+.aho-topics-table tr.is-open > td {
+  border-bottom-color: transparent;
+}
+.aho-topics-table tr.is-form > td {
+  overflow: visible;
+  text-align: left;
+  white-space: normal;
+}
+.aho-pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.aho-pager > span {
+  margin-right: auto;
+  color: var(--aho-text-2);
+  font-size: 12.5px;
+}
+.aho-pager > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.aho-pager > div > span {
+  width: 20px;
+  color: var(--aho-text-2);
+  text-align: center;
+}
+.aho-pager button {
+  appearance: none;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.aho-pager button:hover:not(:disabled) {
+  background: var(--aho-hover);
+}
+.aho-pager button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.aho-pager button.is-active {
+  background: var(--aho-brand-fill);
+  color: var(--aho-on-brand);
+  font-weight: 600;
+}
+@container aho-topics (max-width: 640px) {
+  .aho-topics-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aho-topics-rail {
+    display: none;
+  }
+  .aho-topics-main select.aho-topics-narrow {
+    display: block;
+  }
+  .aho-topics-main div.aho-topics-narrow {
+    display: flex;
+  }
+}
+@container aho-topics (max-width: 480px) {
+  .aho-topics-main .aho-search-row {
+    flex-wrap: wrap;
+  }
+  .aho-topics-main .aho-search-row > .aho-input {
+    flex-basis: 100%;
+  }
+  .aho-topics-main .aho-search-row > .aho-select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  :is(.aho-topics-levels, .aho-topics-tags) {
+    flex-wrap: wrap;
+  }
+  :is(.aho-topics-levels, .aho-topics-tags) > .aho-tag-choices {
+    flex-basis: 100%;
+  }
+  .aho-topics-table .is-alias,
+  .aho-topics-table .is-group {
+    display: none;
+  }
 }
 
 @container (max-width: 900px) {

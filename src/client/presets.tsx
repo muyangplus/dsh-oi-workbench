@@ -82,7 +82,7 @@ export function PresetsTab(props: { readonly state: WorkbenchState; readonly bus
       onSelect={(id) => { setSelected(id); setKnowledge(false) }}
     >
       {shown === null ? <p className={error === null ? 'aho-hint' : 'aho-form-error'}>{error ?? '正在读取'}</p>
-        : knowledge ? <KnowledgeView key={shown.id} preset={shown} problems={state.problems} disabled={disabled} run={run} onBack={() => setKnowledge(false)} />
+        : knowledge ? <KnowledgeView key={shown.id} view={state.topicView} preset={shown} problems={state.problems} disabled={disabled} run={run} onBack={() => setKnowledge(false)} />
           : <PresetPage key={shown.id} preset={shown} current={current} disabled={disabled} run={run} onSelect={setSelected} onKnowledge={() => setKnowledge(true)} />}
     </SplitView>
   )
