@@ -117,6 +117,10 @@ class Qduoj:
         """按编号查找不属于比赛的题目，没有时返回 None。"""
         return next((row for row in self._pages("/admin/problem", {"keyword": pid}) if row.get("_id") == pid), None)
 
+    def ids(self):
+        """不属于比赛的题目的编号。"""
+        return [row["_id"] for row in self._pages("/admin/problem", {})]
+
     def _require(self, pid):
         row = self.find(pid)
         if row is None:

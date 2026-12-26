@@ -38,6 +38,7 @@ import type {
   PickGroup,
   ProblemBadges,
   ProblemEdit,
+  NextIds,
   ProblemEntry,
   ProblemFiles,
   ProblemFileText,
@@ -62,7 +63,7 @@ import type {
   PresetItem,
   Topic,
 } from './contract.js'
-import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, SHARED_PROGRAMS, STATEMENT_PARTS, TEMPLATE_LABELS, hasTeams, isBasicOj, isPublishedAt, placeName } from './contract.js'
+import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, SHARED_PROGRAMS, STATEMENT_PARTS, TEMPLATE_LABELS, choosesIds, hasTeams, isBasicOj, isPublishedAt, placeName } from './contract.js'
 import { ProcessCredentials, type CredentialStore } from './credentials.js'
 import { COMMAND_TIMEOUT_MS, runCommand, type RunOptions } from './command.js'
 import { openDirectory } from './desktop.js'
@@ -85,6 +86,7 @@ import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
 import { listProblemFiles, readProblemFile } from './files.js'
+import { DEFAULT_RULE, assignIds, detectRule, ruleProblem } from './numbering.js'
 import { PasswordVault } from './passwords.js'
 import { readLogin } from './login-text.js'
 import { renderStatement } from './statement.js'
@@ -183,6 +185,9 @@ const SYNCOJ_COMPARE = 'SyncOJ 上的题目请用「预演」核对，再选择�
 
 /** Bridge scripts that write to an OJ. */
 type PublishScript = 'publish_problem.py' | 'update_problem.py' | 'publish_contest.py'
+
+/** How long the ids read from an OJ are used again; publishing checks once more that an id is free. */
+const ONLINE_IDS_MS = 60_000
 
 /** Score table formats `analyze_contest.py` reads. */
 const SCORE_TABLE = /\.(?:csv|tsv|txt|xlsx)$/i
@@ -395,6 +400,8 @@ export class WorkbenchService {
   private job: PublishJob | null = null
   /** Settles when the publication in {@link job} has ended. */
   private jobDone: Promise<void> = Promise.resolve()
+  /** Problem ids read from each connection, by {@link tokenName}. */
+  private readonly onlineIds = new Map<string, { readonly at: number; readonly ids: readonly string[] }>()
   /** Operations on many problems. */
   readonly batch = new BatchRunner()
   /** Latest verification of each problem, by path relative to the root. */
@@ -732,6 +739,7 @@ export class WorkbenchService {
       case 'publish': return this.publish(action)
       case 'oj-teams': return this.ojTeams(action)
       case 'syncoj-contests': return this.syncojContests(action)
+      case 'oj-next-ids': return this.ojNextIds(action)
       case 'oj-compare': return this.ojCompare(action)
       case 'oj-update': return this.ojUpdate(action)
       case 'syncoj-publish': return this.syncojPublish(action)
@@ -988,18 +996,22 @@ export class WorkbenchService {
     const team = requireTeam(action.team, profile)
     const target = { profileId: profile.id, ...(team === undefined ? {} : { team }) }
     const known = new Map((await this.problems()).map((problem) => [problem.name, problem.publications.find((entry) => isPublishedAt(entry, profile, team))]))
+    const fresh = [...names.keys()].filter((name) => known.get(name) === undefined)
+    let numbers: Promise<NextIds> | undefined
+    const numberOf = async (name: string) => (await (numbers ??= this.numberProblems(profile, team, fresh.map((entry) => names.get(entry)!)))).items[fresh.indexOf(name)]!
     const taken = new Map<string, string>()
     return this.startBatch({ op: 'publish-plan', title: `核对 ${names.size} 道题`, ...target }, [...names.keys()], names.size, () => this.batch.each(async (name) => {
       const dir = names.get(name)!
       const published = known.get(name)
       if (published === undefined) {
-        const result = await this.publish({ kind: 'publish', dir, ...target, hidden: true, dryRun: true })
+        const { id: pid, exists, origin, problem } = choosesIds(profile.kind) ? await numberOf(name) : { id: '', exists: false, origin: 'rule', problem: undefined }
+        if (problem !== undefined) return { status: 'failed', message: problem, local: true }
+        if (exists) return { status: 'failed', message: `编号 ${pid} 在 OJ 上已经存在。如果就是这道题，请到题目页核对线上题目；否则请${origin === 'spec' ? '改 spec.json 的 pid' : '到题目页填写其他编号'}`, local: true }
+        const result = await this.publish({ kind: 'publish', dir, ...target, pid, hidden: true, dryRun: true })
         // A dry run does not contact the OJ.
         if (!result.ok) return { status: 'failed', message: failureText(result.command, result.message), local: true }
-        const spec = await readJsonFile(join(dir, 'spec.json'))
-        const pid = profile.kind === 'uoj' || !isRecord(spec) || !['string', 'number'].includes(typeof spec.pid) ? '' : String(spec.pid).trim()
         const other = pid === '' ? undefined : taken.get(pid)
-        if (other !== undefined) return { status: 'failed', message: `编号 ${pid} 与 ${other} 相同，请先改 spec.json`, local: true }
+        if (other !== undefined) return { status: 'failed', message: `编号 ${pid} 与 ${other} 相同，请先改其中一个的 spec.json`, local: true }
         if (pid !== '') taken.set(pid, name)
         return { status: 'ok', message: pid === '' ? '新建，编号由 OJ 分配' : `新建，编号 ${pid}`, plan: { change: 'create', pid } }
       }
@@ -1030,8 +1042,7 @@ export class WorkbenchService {
       const dir = names.get(name)!
       const { pid = '', expect } = wanted.get(dir)!
       const target = { dir, ...place }
-      // The id of a new problem comes from its `spec.json`, as in the dry run.
-      await (expect === undefined ? this.publish({ kind: 'publish', ...target, hidden: true, dryRun: false }) : this.ojUpdate({ kind: 'oj-update', ...target, pid, expect }))
+      await (expect === undefined ? this.publish({ kind: 'publish', ...target, pid, hidden: true, dryRun: false }) : this.ojUpdate({ kind: 'oj-update', ...target, pid, expect }))
       await this.jobDone
       const { status, message, command } = this.job!
       return { status: status === 'ok' ? 'ok' : 'failed', message: status === 'ok' ? message : failureText(command, message) }
@@ -1595,6 +1606,7 @@ export class WorkbenchService {
     const spec = given === '' ? await readJsonFile(join(dir, 'spec.json')) : undefined
     const own = isRecord(spec) && (typeof spec.pid === 'string' || typeof spec.pid === 'number') ? String(spec.pid).trim() : ''
     await recordPublication(dir, profile.id, { pid: given || own, base: profile.base, at, ...(team === undefined ? {} : { team }) })
+    this.onlineIds.clear()
   }
 
   /** Problem, connection and script arguments shared by publishing, comparing and updating one problem. */
@@ -1610,6 +1622,59 @@ export class WorkbenchService {
     const team = requireTeam(action.team, profile)
     if (pid !== '' && !problemIdOf(team).test(pid)) throw new BadRequestError(`题目编号无效: ${pid}`)
     return { dir, profile, team, args: ['--problem-dir', dir, ...(pid === '' ? [] : [profile.kind === 'hydro' ? '--pid' : '--problem-id', pid]), ...teamArgs(team)] }
+  }
+
+  private async ojNextIds(action: Extract<WorkbenchAction, { kind: 'oj-next-ids' }>): Promise<ActionOutcome> {
+    const profile = await this.requireOjProfile(action.profileId)
+    if (!choosesIds(profile.kind)) throw new BadRequestError(`${OJ_LABELS[profile.kind]} 不需要编排题目编号`)
+    const plan = await this.numberProblems(profile, requireTeam(action.team, profile), await this.requireProblemDirs(action.dirs))
+    return { ok: true, message: `编号：${plan.items.map(({ id }) => id).join('、')}`, nextIds: plan }
+  }
+
+  /**
+   * Ids for problems that are new on an OJ. With a rule on the connection, all of them follow it.
+   * Otherwise a problem keeps the `pid` of its `spec.json`, and the rest continue the ids found on the OJ.
+   */
+  private async numberProblems(profile: OjProfile, team: TeamRef | undefined, dirs: readonly string[]): Promise<NextIds> {
+    const online = await this.readOnlineIds(profile, team)
+    const local = (await this.problems()).flatMap((problem) => problem.publications.filter((entry) => isPublishedAt(entry, profile, team)).map((entry) => entry.pid))
+    const detected = profile.idRule === undefined ? detectRule(online.ids) : undefined
+    const from = profile.idRule ?? detected ?? DEFAULT_RULE
+    const problems = await Promise.all(dirs.map(async (dir) => {
+      const spec = await readJsonFile(join(dir, 'spec.json'))
+      const { pid, difficulty } = isRecord(spec) ? spec : {}
+      return {
+        path: this.toRootRelative(dir), difficulty: typeof difficulty === 'number' ? difficulty : undefined,
+        own: profile.idRule === undefined && ['string', 'number'].includes(typeof pid) ? String(pid).trim() : '',
+      }
+    }))
+    const rest = problems.filter(({ own }) => own === '')
+    const { items: numbered, next } = assignIds(profile.kind, from, rest.length === 0 ? problems.slice(0, 1) : rest, [...online.ids, ...local, ...problems.map(({ own }) => own)])
+    const taken = new Set(online.ids.map((id) => id.toLowerCase()))
+    let at = 0
+    return {
+      items: problems.map(({ own }) => (own === '' ? { ...numbered[at++]!, origin: 'rule' } as const : { id: own, origin: 'spec', exists: taken.has(own.toLowerCase()) } as const)),
+      next: rest.length === 0 ? numbered[0]!.id : next, from, source: profile.idRule !== undefined ? 'rule' : detected !== undefined ? 'detected' : 'default',
+      checked: online.checked, ...(online.failure === undefined ? {} : { failure: online.failure }),
+    }
+  }
+
+  /** The problem ids an OJ has, or one team there, without what the OJ puts in front of them. A connection that is not signed in, or a failure, gives none: numbering still works without them. */
+  private async readOnlineIds(profile: OjProfile, team: TeamRef | undefined): Promise<{ readonly ids: readonly string[]; readonly checked: boolean; readonly failure?: string }> {
+    const name = `${profile.id} ${team?.id ?? ''} ${tokenName(profile)}`
+    const known = this.onlineIds.get(name)
+    if (known !== undefined && Date.now() - known.at < ONLINE_IDS_MS) return { ids: known.ids, checked: true }
+    let secret: Secret
+    try {
+      secret = await this.requireSecret(profile)
+    } catch {
+      return { ids: [], checked: false }
+    }
+    const command = await this.runPublisher(profile, teamArgs(team), secret, { timeoutMs: OJ_TEST_TIMEOUT_MS }, 'list_ids.py')
+    const [ids] = takeReport<readonly string[]>(command, 'ids')
+    if (ids === undefined) return { ids: [], checked: false, failure: resultLine(command, '读取超时') }
+    this.onlineIds.set(name, { at: Date.now(), ids })
+    return { ids, checked: true }
   }
 
   /** Fetch a published problem and compare it with the local one. Nothing on the OJ changes. */
@@ -2003,7 +2068,7 @@ export class WorkbenchService {
     args: readonly string[],
     secret?: Secret,
     options: Pick<RunOptions, 'timeoutMs' | 'onStdout'> = {},
-    name: PublishScript | 'fetch_results.py' = 'publish_problem.py',
+    name: PublishScript | 'fetch_results.py' | 'list_ids.py' = 'publish_problem.py',
   ): Promise<CommandResult> {
     const bridge = BRIDGES[profile.kind]
     const script = this.requireScript(join(this.skillsDir, bridge.dir, name))
@@ -2532,6 +2597,7 @@ export class WorkbenchService {
    */
   private async writeOjConfig(config: OjConfig): Promise<void> {
     await this.writeJsonAtomic(this.ojFile, config)
+    this.onlineIds.clear()
   }
 
   /**
@@ -2766,7 +2832,17 @@ function normalizeOjProfile(value: unknown): OjProfile {
     user: typeof value.user === 'string' ? value.user.trim() : '',
     credentialEnv,
     ...normalizeRoute(value),
+    ...normalizeIdRule(kind, value.idRule),
   }
+}
+
+/** Check the id rule of a profile sent by the panel. */
+function normalizeIdRule(kind: OjKind, value: unknown): Pick<OjProfile, 'idRule'> {
+  const idRule = typeof value === 'string' ? value.trim() : ''
+  if (idRule === '' || !choosesIds(kind)) return {}
+  const problem = ruleProblem(kind, idRule)
+  if (problem !== undefined) throw new BadRequestError(problem)
+  return { idRule }
 }
 
 /** Check the route of a profile sent by the panel. */
@@ -2839,6 +2915,7 @@ function coerceOjProfile(value: unknown): OjProfile | undefined {
     credentialEnv: typeof value.credentialEnv === 'string' ? value.credentialEnv : '',
     ...(value.route === 'direct' || value.route === 'proxy' ? { route: value.route } : {}),
     ...(value.route === 'proxy' && typeof value.proxy === 'string' ? { proxy: value.proxy } : {}),
+    ...(typeof value.idRule === 'string' && choosesIds(kind) && ruleProblem(kind, value.idRule) === undefined ? { idRule: value.idRule } : {}),
   }
 }
 
