@@ -19,6 +19,7 @@ PASSWORDS = ["p\"a'ss $w\\ord %PATH% `x`", "密码 é " + "长" * 60]
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows 重定向输出时默认不是 UTF-8
     with tempfile.TemporaryDirectory() as folder:
         record = Path(folder) / "中文 目录" / "passwords.json"
         names = ["AHO_TEST_" + uuid.uuid4().hex.upper() for _ in PASSWORDS]
