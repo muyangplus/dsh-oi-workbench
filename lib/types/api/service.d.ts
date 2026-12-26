@@ -243,6 +243,12 @@ export declare class WorkbenchService {
     private ojDelete;
     /** Mark one OJ profile as the default; an empty id clears the selection. */
     private ojSetActive;
+    /** Read the languages of an OJ. A map that exists keeps its choices, without languages that are gone. */
+    private ojLanguages;
+    private ojLanguagesSave;
+    private requireMappedProfile;
+    /** Change the languages of a connection, unless it was changed to another server or deleted meanwhile. */
+    private changeLanguages;
     /** Probe one OJ profile with an unauthenticated GET; only the HTTP status is reported. */
     private ojTest;
     /** Sign in with the stored credential and report the account; nothing on the OJ changes. */

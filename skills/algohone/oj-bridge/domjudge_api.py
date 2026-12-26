@@ -29,6 +29,7 @@ class Domjudge:
     # 编号由发布者指定；题目加入比赛之前参赛队看不到
     ASSIGNS_ID = False
     CONTEST_TEXT = False
+    LIMITS_LANGUAGES = False
 
     def __init__(self, base, user, password, cookie=""):
         self.http = Session(self.LABEL, re.sub(r"/(api(/v\d+)?|jury|public)$", "", base.rstrip("/")))
