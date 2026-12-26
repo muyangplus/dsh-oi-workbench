@@ -13,6 +13,11 @@ export declare class PasswordVault {
     available(): boolean;
     /** Whether a password is remembered under this name; does not ask the operating system. */
     has(name: string): boolean;
+    /**
+     * Names of the passwords that sit readable in an unencrypted keyring file. Versions before the encryption check put
+     * them there, and could also lose track of them when deleting failed.
+     */
+    exposed(): string[];
     get(name: string): Promise<string>;
     set(name: string, password: string): Promise<void>;
     delete(name: string): Promise<void>;

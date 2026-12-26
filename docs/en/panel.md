@@ -348,12 +348,16 @@ The operating system keeps the password:
 |---|---|
 | Windows | Encrypted with DPAPI in `passwords.json` in the data directory of the workbench. Windows manages the key |
 | macOS | The login keychain |
-| Linux | The desktop keyring. It needs `secret-tool` (package `libsecret-tools` on Debian and Ubuntu), and cannot be selected without it |
+| Linux | The GNOME keyring. It needs `secret-tool` (package `libsecret-tools` on Debian and Ubuntu), and cannot be selected without it. The keyring must be encrypted |
 
-- Only the current system user can read the password. Someone who copies the files or a backup, or another user of the computer, cannot.
+- Someone who only has the files or a backup, or another user of the computer, cannot read the password directly. On Linux and macOS this is only as safe as the password of the keyring itself.
+- On Linux, a default keyring with an empty password is a plain-text file, which is common in WSL. The panel checks this before saving. If the keyring is not encrypted, or this cannot be confirmed, the password is not saved, and the login still works.
+  To fix it, install `seahorse`, open Passwords and Keys, right-click the default keyring, choose Change Password, set a password that is not empty, and log in again.
+- Early betas of 0.9.0 did not check this. If the panel says that passwords are in an unencrypted keyring, click 清除这些密码 (clear these passwords). If the keyring file was ever backed up or synced, change the password on the judge as well.
 - Malicious programs running as you, or anyone who can use your unlocked computer, can still use it.
 - After the judge refuses the remembered password, it is not tried again until you log in.
 - To delete it, click 重新登录 (log in again), then 清除登录状态与密码 (clear login and password). It is also deleted when you change the address or user name, paste a login instead, or delete the connection.
+  If it cannot be deleted, for example because the keyring is locked, you get an error and can try again after unlocking it.
 
 ### Network route
 

@@ -1200,6 +1200,8 @@ export interface WorkbenchState {
     readonly credentials: Readonly<Record<string, CredentialStatus>>;
     /** Whether the operating system can keep passwords. */
     readonly canRemember: boolean;
+    /** How many remembered passwords sit in a keyring that is not encrypted. */
+    readonly exposedPasswords: number;
     readonly contests: readonly ContestEntry[];
     /** Ids of the contests with saved scores of every contestant. */
     readonly scored: readonly string[];
@@ -1714,6 +1716,10 @@ export type WorkbenchAction =
 } | {
     readonly kind: 'oj-credential-clear';
     readonly id: string;
+}
+/** Delete the remembered passwords that sit in a keyring that is not encrypted. */
+ | {
+    readonly kind: 'oj-exposed-clear';
 } | {
     readonly kind: 'publish';
     readonly dir: string;

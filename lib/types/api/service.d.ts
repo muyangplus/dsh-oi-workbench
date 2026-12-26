@@ -262,6 +262,8 @@ export declare class WorkbenchService {
     /** Sign in with a password. `login` is what to keep: the password for DOMjudge, a cookie or token for the others. */
     private exchange;
     private keepLogin;
+    /** Delete the passwords in an unencrypted keyring, including those of connections that are gone. */
+    private clearExposed;
     /** Store or forget the credential of one OJ profile. */
     private changeCredential;
     /**
