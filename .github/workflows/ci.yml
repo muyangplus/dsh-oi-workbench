@@ -102,3 +102,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y gnome-keyring libsecret-tools dbus
           dbus-run-session -- bash -c 'printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && python tools/test_password_vault.py'
+          # 密码为空的默认钥匙串是明文文件，应当拒绝保存。
+          export XDG_DATA_HOME="$RUNNER_TEMP/plain"
+          mkdir -p -m 700 "$XDG_DATA_HOME/keyrings"
+          printf '[keyring]\ndisplay-name=plain\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n' > "$XDG_DATA_HOME/keyrings/plain.keyring"
+          printf plain > "$XDG_DATA_HOME/keyrings/default"
+          dbus-run-session -- bash -c 'gnome-keyring-daemon --start --components=secrets >/dev/null && python tools/test_password_vault.py --plain'

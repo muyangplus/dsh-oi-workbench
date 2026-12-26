@@ -5,7 +5,8 @@ password_vault.py —— 把面板记住的 OJ 密码交给操作系统保管（
 
 - Windows：用 DPAPI 加密，密文写在 --file 中，只有同一台电脑上的同一个系统用户能解开。
 - macOS：存入登录钥匙串。
-- Linux：用 secret-tool 存入桌面的密钥环（GNOME Keyring、KWallet 等），没有它时不能保存。
+- Linux：用 secret-tool 存入 GNOME 钥匙串。密码为空的钥匙串是明文文件，所以保存前先试写一个随机值，
+  确认写进的文件已加密；没有加密或确认不了时拒绝保存。
 
 --file 记录记住了哪些名称，除 Windows 的密文外不含密码。密码只经环境变量 AHO_VAULT_VALUE 传入，不出现在命令行参数里。
 
@@ -17,9 +18,11 @@ import argparse
 import base64
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 SERVICE = "algohone"
 VALUE = "AHO_VAULT_VALUE"
@@ -54,25 +57,63 @@ class Keychain:
         return out
 
     def delete(self, name):
-        run(["security", "delete-generic-password", "-s", SERVICE, "-a", name])
+        code, _, err = run(["security", "delete-generic-password", "-s", SERVICE, "-a", name])
+        if code not in (0, 44):  # 44：本来就没有
+            raise VaultError(err or "钥匙串没有删除，错误码 %d" % code)
 
 
 class SecretService:
-    """Linux 桌面的密钥环。"""
+    """Linux 的 GNOME 钥匙串。"""
+
+    ENCRYPTED = b"GnomeKeyring\n\r\0\n"  # 加密的钥匙串文件的开头，明文的以 [keyring] 开头
+
+    @staticmethod
+    def _files():
+        folder = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "keyrings"
+        return {path: path.read_bytes() for path in folder.glob("*.keyring")}
+
+    def _require_encrypted(self):
+        name, value = "AHO_CHECK_" + secrets.token_hex(8), secrets.token_hex(16)
+        before = self._files()
+        self._store(name, value)
+        try:
+            after = self._files()
+        finally:
+            self.delete(name)
+        changed = [content for path, content in after.items() if before.get(path) != content]
+        if any(value.encode("ascii") in content for content in changed):
+            raise VaultError("这台电脑的默认钥匙串没有加密，密码会以明文写进文件，所以没有保存。请用「密码和密钥」程序（软件包名 seahorse）给默认钥匙串设置一个非空的密码，再重新登录")
+        if not changed or not all(content.startswith(self.ENCRYPTED) for content in changed):
+            raise VaultError("确认不了这台电脑的钥匙串是否加密，所以没有保存。目前只支持 GNOME 钥匙串")
 
     def set(self, name, value):
+        self._require_encrypted()
+        self._store(name, value)
+
+    @staticmethod
+    def _store(name, value):
         code, _, err = run(["secret-tool", "store", "--label=AlgoHone", "service", SERVICE, "account", name], value)
         if code:
-            raise VaultError(err or "密钥环没有保存")
+            raise VaultError(err or "钥匙串没有保存，可能是没有解锁")
 
     def get(self, name, _):
         code, out, err = run(["secret-tool", "lookup", "service", SERVICE, "account", name])
         if code or not out:
-            raise VaultError(err or "密钥环里没有这个密码")
+            raise VaultError(err or ("钥匙串没有解锁" if self._holds(name) else "钥匙串里没有这个密码"))
         return out
 
+    @staticmethod
+    def _holds(name):
+        """是否还存着这个名称。钥匙串锁定时 clear 与 lookup 都不说明原因，search 仍会列出条目。"""
+        code, out, err = run(["secret-tool", "search", "--all", "service", SERVICE, "account", name])
+        if code and not out:
+            raise VaultError(err or "钥匙串没有回应")
+        return bool(out)
+
     def delete(self, name):
-        run(["secret-tool", "clear", "service", SERVICE, "account", name])
+        _, _, err = run(["secret-tool", "clear", "service", SERVICE, "account", name])
+        if self._holds(name):
+            raise VaultError(err or "密码还在钥匙串里，可能是钥匙串没有解锁。解锁后请再试一次")
 
 
 class Dpapi:

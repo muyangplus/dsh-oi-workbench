@@ -448,6 +448,7 @@ export class WorkbenchService {
       oj,
       credentials: await this.describeCredentials(oj),
       canRemember: this.vault.available(),
+      exposedPasswords: this.vault.exposed().length,
       contests,
       scored: contests.filter(({ id }) => this.scoreStore.has(id)).map(({ id }) => id),
       presets: { current: this.presets.current(), list: this.presets.list() },
@@ -737,6 +738,7 @@ export class WorkbenchService {
       case 'oj-languages-save': return this.ojLanguagesSave(action)
       case 'oj-login': return this.ojLogin(action)
       case 'oj-sign-in': return this.ojSignIn(action)
+      case 'oj-exposed-clear': return this.clearExposed()
       case 'oj-credential-set':
       case 'oj-credential-clear': return this.changeCredential(action)
       case 'publish': return this.publish(action)
@@ -1572,13 +1574,11 @@ export class WorkbenchService {
     if (!ok) return { ok, message, command }
     const name = tokenName(profile)
     let note = ''
-    if (action.remember !== true) await this.forgetLogin(profile)
-    else {
-      try {
-        await this.vault.set(name, password)
-      } catch (error) {
-        note = `。没能记住密码：${(error as Error).message}`
-      }
+    try {
+      if (action.remember === true) await this.vault.set(name, password)
+      else await this.vault.delete(name)
+    } catch (error) {
+      note = `。但${action.remember === true ? '没有记住密码' : '以前记住的密码没有清除'}：${(error as Error).message}`
     }
     await this.keepLogin(profile, login)
     this.refused.delete(name)
@@ -1600,6 +1600,20 @@ export class WorkbenchService {
     if (login.token) await this.credentials.set(name, login.value)
     else this.passwords.set(name, login.value)
     this.checkedAt.set(name, Date.now())
+  }
+
+  /** Delete the passwords in an unencrypted keyring, including those of connections that are gone. */
+  private async clearExposed(): Promise<ActionOutcome> {
+    const names = this.vault.exposed()
+    const failures: string[] = []
+    for (const name of names) {
+      await this.vault.delete(name).then(() => this.refused.delete(name), (error: Error) => failures.push(error.message))
+    }
+    return {
+      ok: failures.length === 0,
+      message: failures.length === 0 ? `已从未加密的钥匙串中清除 ${names.length} 个密码` : `有 ${failures.length} 个密码没有清除，可以再试一次：${failures[0]}`,
+      state: await this.state(),
+    }
   }
 
   /** Store or forget the credential of one OJ profile. */
@@ -2613,7 +2627,7 @@ export class WorkbenchService {
     await this.credentials.unset(tokenName(profile))
     this.checkedAt.delete(tokenName(profile))
     this.refused.delete(tokenName(profile))
-    await this.vault.delete(tokenName(profile)).catch((error: Error) => { throw new BadRequestError(`没能清除记住的密码：${error.message}`) })
+    await this.vault.delete(tokenName(profile)).catch((error: Error) => { throw new BadRequestError(`记住的密码没有清除，可以再试一次：${error.message}`) })
   }
 
   /** Whether each OJ profile has a credential. */

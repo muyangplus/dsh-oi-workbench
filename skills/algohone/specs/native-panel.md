@@ -149,6 +149,7 @@
 | `oj-login` | `id` | 用凭据登录并确认权限，不改动 OJ | `publish_problem.py --check-login` |
 | `oj-sign-in` | `id`、`password`、`remember` | 用档案的 `user` 与密码登录，只保留取得的登录状态；`remember` 为真时另由操作系统保管密码，见 §4 | 设置同名环境变量 |
 | `oj-credential-set` | `id`、`value`、`token` | 保存凭据；`token` 为真时 `value` 是从浏览器复制的内容，从中识别 Cookie 或 Token，见 §4 | 设置同名环境变量 |
+| `oj-exposed-clear` | 无 | 清除未加密钥匙串中记住的密码，见 §4 | 无 |
 | `oj-credential-clear` | `id` | 清除登录状态与已保存的凭据 | 无 |
 | `oj-teams` | `id` | 列出当前账号可以管理的团队，结果在 `teams`。目前只有 HOJ | `hoj-bridge/publish_problem.py --list-teams` |
 | `publish` | `dir`、`profileId`、`team`、`pid`、`hidden`、`dryRun` | 检查题目后发布；`hidden` 与 `dryRun` 缺省为真。实际发布在后台进行，用 §3.3 查询 | `publish_problem.py --problem-dir <dir> [--dry-run]` |
@@ -253,7 +254,9 @@
   填了 `user` 时它是密码；没填时是 Cookie 或 Token。SyncOJ 的总是访问令牌。Hydro 的非默认域写在 `base` 里：`https://hydro.example.com/d/<域>`。
 - 在面板中登录后使用登录状态，忽略 `credentialEnv`。登录状态按档案的 `id`、`kind`、`base` 与 `user` 保存，改动其中一项或删除档案时清除。
   DOMjudge 的会话很快失效，所以改为把密码留在进程内存中。
-- 用户勾选「记住密码」时，密码经 `password_vault.py` 交给操作系统保管（DPAPI、钥匙串或密钥环），名称与登录状态相同，一起清除。
+- 用户勾选「记住密码」时，密码经 `password_vault.py` 交给操作系统保管（DPAPI、macOS 钥匙串或 GNOME 钥匙串），名称与登录状态相同，一起清除。
+  Linux 上保存前试写一个随机值，确认钥匙串文件已加密，否则拒绝保存。删除后核对条目确实消失，没有消失时报错并保留记录。
+  `exposedPasswords` 是未加密钥匙串中的密码数，`oj-exposed-clear` 清除它们。
   使用前确认登录仍有效，失效时用它重新登录；被 OJ 拒绝的密码只试一次，等用户重新登录。
 - 档案的 `route` 为 `direct` 或 `proxy` 时固定线路，`proxy` 是代理地址，省略时使用系统代理。没有 `route` 时按环境变量与系统代理选择。
 - 在 DSH 中，登录状态由它的凭据服务保存与读取。独立面板读取环境变量，在面板里填写的值只留在进程内存中。
