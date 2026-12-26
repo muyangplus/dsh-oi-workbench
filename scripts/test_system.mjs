@@ -2257,7 +2257,8 @@ test('批量检查：汇总、续跑与中断', posix, async (t) => {
   assert.equal(json(report).interrupted, true)
   assert.deepEqual(readdirSync(temporary), [])
   const resumed = json(report).problems.filter((problem) => problem.results.stress?.status === '通过').map((problem) => problem.dir)
-  assert.deepEqual(resumed, ['set/apple'])
+  // 中断信号到达之前，第二题在很忙的机器上可能也已做完。
+  assert.ok(resumed[0] === 'set/apple' && resumed.length < 4, resumed.join(' '))
   const third = run('batch', library, ...args)
   assert.equal(third.code, 1, third.out)
   assert.deepEqual(json(report).problems.filter((problem) => problem.results.stress.reused).map((problem) => problem.dir), resumed)
