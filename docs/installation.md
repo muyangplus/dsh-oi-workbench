@@ -125,7 +125,7 @@ npx @muyangplus/algohone install --agent cursor,copilot --project .
 
 ## 更新
 
-工作台默认每天检查一次新版本并自动安装，重新启动 DeepSeek Harness、面板或 agent 会话后生效。
+工作台默认每天检查一次新版本。面板打开时先弹窗询问，没有打开时在后台自动安装。
 检查在面板、MCP 服务或 DeepSeek Harness 插件运行时进行。0.4.3 及更早的版本没有这项功能，需要先手动更新一次。
 
 | 安装方式 | 自动更新 | 手动更新 |
@@ -136,6 +136,21 @@ npx @muyangplus/algohone install --agent cursor,copilot --project .
 | DeepSeek Harness，从 npm 安装 | 有 | `dsh plugin --profile web add @muyangplus/algohone@latest` |
 | DeepSeek Harness，从 GitHub 安装 | 没有 | 用原来的命令重新安装 |
 | Claude Code 插件市场、Gemini CLI 扩展 | 由该环境自己管理 | 用该环境自己的插件或扩展更新功能 |
+
+### 安装与重启
+
+| 情况 | 怎样更新 |
+|---|---|
+| `algohone panel` 打开着 | 弹窗显示更新日志，点击「更新并重启」后安装，面板随后自动重启并重新载入，地址不变 |
+| DeepSeek Harness 中的面板打开过 | 同样先弹窗确认。插件不能重启 DeepSeek Harness，安装后需要自己重新启动它 |
+| 没有打开面板 | 由 MCP 服务或插件在后台安装，新的 agent 会话使用新版本 |
+
+- 重启会丢失面板中没有保存的内容，请先保存。
+- 选择「稍后」后，同一个版本一天内不会再次弹窗，仍可以在「更新」页随时安装。
+- 评测、验题、批量操作、发布等任务运行时不更新，等它们完成。任务可以在面板、MCP 服务或命令行中运行，
+  直接运行的 Python 脚本不计算在内。
+- 在命令行运行 `algohone update` 后，打开着的面板会提示重启。
+- 用 `npx` 启动的面板不会被替换，更新的是已接入 agent 的技能与 MCP 服务。
 
 在面板的「更新」页可以查看更新日志、关闭自动更新、选择来源与镜像。也可以使用命令：
 

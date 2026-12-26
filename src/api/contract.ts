@@ -977,12 +977,24 @@ export interface UpdateState {
   readonly available: boolean
   /** At least one outdated part can be installed from here. */
   readonly installable: boolean
+  /** Installing also replaces the running program, which then has to restart. */
+  readonly replaces: boolean
   /** Commands for the outdated parts the user has to update. */
   readonly manual: readonly string[]
   /** Notes of the versions between the installed one and `latest`, newest first. */
   readonly notes: readonly ReleaseNote[]
   /** The most recent update installed from here. */
   readonly last?: { readonly from: string; readonly to: string; readonly at: string; readonly notes: readonly ReleaseNote[] }
+}
+
+/** {@link UpdateState} with what the panel needs to ask the user. */
+export interface PanelUpdate extends UpdateState {
+  /** The panel should bring up the update or the pending restart by itself. */
+  readonly ask: boolean
+  /** Tasks that are running, in any process; an update waits for them. */
+  readonly tasks: readonly string[]
+  /** The panel can restart itself; otherwise the user restarts its host. */
+  readonly restartable: boolean
 }
 
 /** What serves the panel: the DSH Web GUI, or the system's own local server. */
@@ -1187,7 +1199,7 @@ export interface WorkbenchState {
   }
   readonly host: PanelHost
   readonly environments: readonly EnvironmentEntry[]
-  readonly update: UpdateState
+  readonly update: PanelUpdate
   readonly retest: RetestSettings
   /** Colors of code in the panel. */
   readonly codeTheme: CodeTheme
@@ -1710,6 +1722,8 @@ export type WorkbenchAction =
   | { readonly kind: 'proposal-dismiss'; readonly id: string; readonly keys?: readonly string[] }
   | { readonly kind: 'update-check' }
   | { readonly kind: 'update-install' }
+  | { readonly kind: 'update-restart' }
+  | { readonly kind: 'update-later' }
   | { readonly kind: 'update-settings'; readonly settings: Partial<UpdateSettings> }
 
 /** Payload of a successful `/action` response. */

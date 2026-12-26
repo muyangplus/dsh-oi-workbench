@@ -55,6 +55,7 @@ import type {
   SyncojPreview,
   TagChange,
   TeamRef,
+  PanelUpdate,
   UpdateSettings,
   VerifyJob,
   VerifyReport,
@@ -89,6 +90,7 @@ import { isCodeTheme, readCodeTheme, saveCodeTheme } from './appearance.js'
 import { CODE_THEMES } from './contract.js'
 import { isRetestTimes, readRetest, saveRetest } from './retest.js'
 import { isUpdateSource, normalizeProxy, UPDATE_SOURCES } from './update-source.js'
+import { Running } from './running.js'
 import { updateSummary, Updater } from './update.js'
 import { listNames, packagePath, problemStages } from './progress.js'
 import { localDate, ScoreError, ScoreStore, TABLE_SOURCE, type BookContext, type SavedScores } from './scores.js'
@@ -116,6 +118,16 @@ const HEAVY_TIMEOUT_MS = 10 * 60_000
 
 /** Judging every case with every solution. */
 const VERIFY_TIMEOUT_MS = 30 * 60_000
+
+/** Time for the answer to reach the page before the panel restarts. */
+const RESTART_DELAY_MS = 300
+
+/** What the user sees when an update has to wait for an action. */
+const TASK_LABELS: Partial<Record<WorkbenchAction['kind'], string>> = {
+  check: '检查题目', build: '打包', judge: '评测', verify: '验题', validate: '校验数据', stress: '对拍', generate: '重造数据',
+  'speed-check': '测速', doctor: '体检', similar: '原题查重', import: '导入题目包', 'contest-build': '打包比赛', 'contest-analyze': '赛后分析',
+  'git-save': '保存版本', 'git-push': '推送版本', 'git-move': '搬移版本记录', 'git-copy': '复制版本记录', 'git-relocate': '搬移题库',
+}
 
 /** Running every generator twice and the reference solution on every case. */
 const GENERATE_TIMEOUT_MS = 30 * 60_000
@@ -260,6 +272,8 @@ export interface WorkbenchServiceOptions {
   readonly host?: PanelHost
   /** Where OJ credentials come from; defaults to the process environment. */
   readonly credentials?: CredentialStore
+  /** Replaces this process with the installed version; absent when the host cannot do that. */
+  readonly restart?: () => void
 }
 
 /** Runtime JSON shapes tolerated from disk; anything else falls back to empty. */
@@ -405,6 +419,10 @@ export class WorkbenchService {
   readonly host: PanelHost
   /** Self-update of this system; the host decides whether it runs in the background. */
   readonly updater: Updater
+  /** Open panels and running tasks of every process that uses this data directory. */
+  private readonly running: Running
+  private readonly restart: (() => void) | undefined
+  private leavePanel: (() => void) | undefined
   /** Instructions from the panel to an agent. */
   readonly inbox: Inbox
   /** Changes that agents suggest and the user confirms. */
@@ -450,6 +468,8 @@ export class WorkbenchService {
     this.vault = new PasswordVault(join(this.homeDir, 'passwords.json'), (args, env) =>
       this.runPython(this.requireScript(join(this.skillsDir, 'generator', 'password_vault.py')), args, { env, timeoutMs: 90_000 }))
     this.scoreStore = new ScoreStore(this.homeDir)
+    this.running = new Running(this.homeDir)
+    this.restart = options.restart
     this.updater = new Updater({ homeDir: this.homeDir })
     this.inbox = new Inbox(this.homeDir, this.rootDir)
     this.proposals = new ProposalStore(this.homeDir, this.rootDir, { 'problem-facts': this.factProposals(), 'unlisted-tag': this.tagProposals() })
@@ -478,7 +498,7 @@ export class WorkbenchService {
       presets: { current: this.presets.current(), list: this.presets.list() },
       host: this.host,
       environments: [new HarnessPlugin().entry(), ...this.environments.list()],
-      update: this.updater.state(),
+      update: this.updateState(),
       retest: readRetest(this.homeDir),
       codeTheme: readCodeTheme(this.homeDir),
       judging: readJudging(this.homeDir),
@@ -697,6 +717,11 @@ export class WorkbenchService {
    */
   async act(action: WorkbenchAction): Promise<ActionOutcome> {
     if (!isRecord(action)) throw new BadRequestError('action 必须是 JSON 对象')
+    if (String(action.kind).startsWith('update-')) return this.perform(action)
+    return this.running.during(TASK_LABELS[action.kind] ?? '其他操作', () => this.perform(action))
+  }
+
+  private async perform(action: WorkbenchAction): Promise<ActionOutcome> {
     switch (action.kind) {
       case 'problem-create': return configTurn(() => this.createProblem(action))
       case 'check': return this.check(action)
@@ -816,6 +841,8 @@ export class WorkbenchService {
       case 'git-push': return this.gitAct(action)
       case 'update-check':
       case 'update-install':
+      case 'update-restart':
+      case 'update-later':
       case 'update-settings': return this.update(action)
       default:
         throw new BadRequestError(`未知的 action kind: ${String((action as { kind?: unknown }).kind)}`)
@@ -1003,9 +1030,9 @@ export class WorkbenchService {
   }
 
   /** Start a batch, refusing a second one. */
-  private startBatch(...args: Parameters<BatchRunner['start']>): ActionOutcome {
+  private startBatch(...[job, names, total, work]: Parameters<BatchRunner['start']>): ActionOutcome {
     if (this.batch.running) throw new BadRequestError(`${this.batch.job!.title}还没有完成`)
-    return { ok: true, message: args[0].title, batch: this.batch.start(...args) }
+    return { ok: true, message: job.title, batch: this.batch.start(job, names, total, () => this.running.during(job.title, work)) }
   }
 
   /** Run `generator/batch_check.py`, which verifies one problem at a time and keeps finished results when it is stopped. */
@@ -1603,7 +1630,7 @@ export class WorkbenchService {
     const script = this.requireScript(join(this.skillsDir, 'generator', 'import_package.py'))
     const reportFile = join(tmpdir(), `aho-import-${randomUUID()}.json`)
     try {
-      const command = await this.runPython(script, [file, '--out', this.rootDir, '--json', reportFile], { timeoutMs: HEAVY_TIMEOUT_MS })
+      const command = await this.running.during('导入题目包', () => this.runPython(script, [file, '--out', this.rootDir, '--json', reportFile], { timeoutMs: HEAVY_TIMEOUT_MS }))
       const report = await readJsonFile(reportFile)
       const results = isRecord(report) && Array.isArray(report.problems) ? report.problems.filter(isRecord) : []
       const imported = results.flatMap((entry) => entry.ok === true && typeof entry.dir === 'string' ? [relative(this.rootDir, entry.dir).split(sep).join('/')] : [])
@@ -2065,7 +2092,7 @@ export class WorkbenchService {
     if (this.job?.status === 'running') throw new BadRequestError(`正在发布 ${this.job.problem}，请等待完成`)
     const job: PublishJob = { ...start, target, status: 'running', step: 1 }
     this.job = job
-    this.jobDone = work(job).then((result) => { this.job = result }, (error: unknown) => {
+    this.jobDone = this.running.during(`${job.update === true ? '更新' : '发布'} ${job.problem}`, () => work(job)).then((result) => { this.job = result }, (error: unknown) => {
       this.job = { ...job, status: 'failed', message: error instanceof Error ? error.message : String(error) }
     })
     return { ok: true, message: `开始${job.update === true ? `更新 ${job.target} 上的 ${job.problem}` : `发布 ${job.problem} 到 ${job.target}`}`, job }
@@ -2535,7 +2562,7 @@ export class WorkbenchService {
   }
 
   /** Check for, install, or configure updates of this system. */
-  private async update(action: Extract<WorkbenchAction, { kind: 'update-check' | 'update-install' | 'update-settings' }>): Promise<ActionOutcome> {
+  private async update(action: Extract<WorkbenchAction, { kind: 'update-check' | 'update-install' | 'update-restart' | 'update-later' | 'update-settings' }>): Promise<ActionOutcome> {
     try {
       let message = '已保存更新设置'
       if (action.kind === 'update-settings') {
@@ -2545,6 +2572,12 @@ export class WorkbenchService {
         if (source !== undefined && !isUpdateSource(source)) throw new BadRequestError(`更新来源应为 ${UPDATE_SOURCES.join(' / ')}`)
         for (const text of [mirror, proxy]) if (text !== undefined && typeof text !== 'string') throw new BadRequestError('镜像与代理必须是字符串')
         this.updater.configure({ check, auto, channel, source, mirror, proxy } as Partial<UpdateSettings>)
+      } else if (action.kind === 'update-later') {
+        this.updater.postpone()
+        message = '明天再提醒'
+      } else if (action.kind === 'update-restart') {
+        this.restartPanel()
+        return { ok: true, message: '正在重启面板' }
       } else {
         message = updateSummary(action.kind === 'update-check' ? await this.updater.check() : await this.updater.install())
       }
@@ -2553,6 +2586,32 @@ export class WorkbenchService {
       if (!(error instanceof EnvironmentError)) throw error
       return { ok: false, message: error.message, state: await this.state() }
     }
+  }
+
+  /** Self-update facts for the panel; reads local files only. */
+  updateState(): PanelUpdate {
+    const state = this.updater.state()
+    return { ...state, ask: this.updater.shouldAsk(state), tasks: this.running.tasks(), restartable: this.restart !== undefined }
+  }
+
+  /** Count this process as an open panel, so that updates ask first. Calling it again changes nothing. */
+  openPanel(): () => void {
+    this.leavePanel ??= this.running.panel()
+    return () => this.closePanel()
+  }
+
+  closePanel(): void {
+    this.leavePanel?.()
+    this.leavePanel = undefined
+  }
+
+  private restartPanel(): void {
+    const { restart } = this
+    if (restart === undefined) throw new EnvironmentError('请重新启动 DeepSeek Harness')
+    const tasks = this.running.ownTasks()
+    if (tasks.length > 0) throw new EnvironmentError(`正在进行：${tasks.join('、')}。完成后才能重启`)
+    // Let the answer reach the page first.
+    setTimeout(restart, RESTART_DELAY_MS)
   }
 
   // ── discovery ─────────────────────────────────────────────────────────────

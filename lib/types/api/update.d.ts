@@ -6,6 +6,7 @@ export interface UpdaterOptions {
 /** 检查更新、安装更新与更新设置。 */
 export declare class Updater {
     private readonly homeDir;
+    private readonly running;
     private readonly manager;
     private readonly settingsFile;
     private readonly savedFile;
@@ -25,12 +26,20 @@ export declare class Updater {
     state(): UpdateState;
     /** 查询所选通道的最新版本与更新日志。失败时记录原因并抛出 {@link EnvironmentError}。 */
     check(): Promise<UpdateState>;
-    /** 安装最近一次检查到的版本；没有检查过时先检查。 */
+    /**
+     * 是否该由面板主动询问用户：自动更新发现了新版本，或者新版本已经装好、只差重启。
+     * 用户选择稍后处理后，一段时间内不再询问。
+     */
+    shouldAsk(state: UpdateState): boolean;
+    /** 用户选择稍后处理当前的提示。 */
+    postpone(): void;
+    /** 安装最近一次检查到的版本；没有检查过时先检查。有任务正在运行时拒绝，避免任务中途换成新版本的脚本。 */
     install(): Promise<UpdateState>;
     /** 用最近一次检查到的版本更新一个项目的接入。 */
     installProject(projectDir: string): Promise<void>;
     /**
      * 在后台定期检查，并按设置自动安装。失败只记录在状态里，不影响正在进行的工作。
+     * 有面板打开时不自动安装，由面板询问用户；有任务运行时留到下一次。
      * @returns 停止函数。
      */
     start(): () => void;

@@ -19,6 +19,7 @@ import { isJudgingNumber, isTimeoutRule, JUDGING_RANGES, readJudging, saveJudgin
 import { BATCH_JOBS, isBatchJobs, readBatchSettings, saveBatchSettings } from './api/batch.js'
 import { isRetestTimes, readRetest, RETEST_TIMES, saveRetest } from './api/retest.js'
 import { parseSource } from './api/update-source.js'
+import { Running } from './api/running.js'
 import { updateSummary, Updater } from './api/update.js'
 import { nextStage, progressLine } from './api/progress.js'
 import { ProposalError, proposalText } from './api/proposals.js'
@@ -163,7 +164,7 @@ async function update(options: { readonly checkOnly: boolean; readonly project: 
   }
   if (state.installable) {
     state = await updater.install()
-    console.log(`已更新到 v${latest}，重新打开 agent 会话后生效。`)
+    console.log(`已更新到 v${latest}，重新打开 agent 会话后生效。${new Running(homeDir()).hasPanel() ? '打开着的面板会提示重启。' : ''}`)
     printNotes(notes)
   }
   if (state.manual.length > 0) console.log(`\n以下部分需要手工更新：\n${state.manual.map((command) => `  ${command}`).join('\n')}`)
@@ -448,21 +449,22 @@ const LIBRARY_SCRIPTS: Readonly<Record<string, string>> = { batch: 'batch_check.
 
 function runLibraryScript(name: string, args: readonly string[]): Promise<void> {
   const script = fileURLToPath(new URL(`../skills/algohone/generator/${name}`, import.meta.url))
+  const done = new Running(homeDir()).work('命令行的批量操作')
   const child = spawn(findPython(), [script, ...args], { stdio: 'inherit', env: { ...process.env, PYTHONIOENCODING: 'utf-8' } })
   // 终端里的 Ctrl+C 会同时发给脚本，这里等它保存结果并给出汇总。只发给本进程的终止信号要转交。
   const ignore = (): void => undefined
   const forward = (signal: NodeJS.Signals): void => { child.kill(signal) }
   process.on('SIGINT', ignore)
   process.on('SIGTERM', forward)
-  return new Promise((done, fail) => {
+  return new Promise<void>((finish, fail) => {
     child.on('error', fail)
     child.on('close', (code, signal) => {
       process.exitCode = code ?? 128 + (signal === null ? 0 : constants.signals[signal])
       process.off('SIGINT', ignore)
       process.off('SIGTERM', forward)
-      done()
+      finish()
     })
-  })
+  }).finally(done)
 }
 
 async function main(argv: string[]): Promise<void> {
@@ -607,13 +609,10 @@ async function main(argv: string[]): Promise<void> {
     case 'panel': {
       const port = Number(values.port ?? 0)
       if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new UsageError(`端口无效：${values.port}`)
-      const { openBrowser, startPanel } = await import('./server.js')
-      const panel = await startPanel({ root: root ?? process.cwd(), python: findPython(), port }).catch((error: NodeJS.ErrnoException) => {
+      const { runPanel } = await import('./panel-process.js')
+      return runPanel({ root: resolve(root ?? process.cwd()), python: findPython(), port, open: values['no-open'] !== true }).catch((error: NodeJS.ErrnoException) => {
         throw error.code === 'EADDRINUSE' ? new UsageError(`端口 ${port} 已被占用`) : error
       })
-      console.log(`管理面板：${panel.url}\n按 Ctrl+C 停止。`)
-      if (!values['no-open']) openBrowser(panel.url)
-      return
     }
     default: throw new UsageError(`未知的命令：${positionals[0]}，可用 algohone --help 查看用法`)
   }

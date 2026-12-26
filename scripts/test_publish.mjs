@@ -543,6 +543,11 @@ function workbench(t) {
   }
 }
 
+/** 数据目录中全部文件的内容，含子目录。 */
+function savedTexts(home) {
+  return readdirSync(join(home, 'data'), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
+}
+
 test('Hydro：登录、预演、发布与重复编号', async (t) => {
   const { home, service, connect, publish } = workbench(t)
   const oj = await hydro(t, home)
@@ -582,7 +587,7 @@ test('Hydro：登录、预演、发布与重复编号', async (t) => {
   assert.match(again.job.message, /编号 T1 已存在/)
   assert.equal(oj.requests.filter((line) => line.startsWith('POST') && line.includes('import')).length, 1)
 
-  for (const name of readdirSync(join(home, 'data'))) assert.ok(!readFileSync(join(home, 'data', name), 'utf8').includes(SECRET))
+  for (const text of savedTexts(home)) assert.ok(!text.includes(SECRET))
   await service.act({ kind: 'oj-credential-clear', id: 'oj' })
   await assert.rejects(login, /还没有登录/)
 })
@@ -647,7 +652,7 @@ for (const [kind, open, token] of [
     assert.match(expired.message, /失效|过期|无效/)
     await act({ kind: 'oj-credential-clear' })
     assert.deepEqual(await kept(), { configured: false })
-    for (const name of readdirSync(join(home, 'data'))) assert.ok(![SECRET, token].some((text) => readFileSync(join(home, 'data', name), 'utf8').includes(text)))
+    for (const text of savedTexts(home)) assert.ok(![SECRET, token].some((secret) => text.includes(secret)))
   })
 }
 

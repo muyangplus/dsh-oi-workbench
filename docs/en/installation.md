@@ -125,7 +125,7 @@ If you connected with `algohone install`, `algohone list` shows the actual locat
 
 ## Updating
 
-By default, the workbench checks for a new version once a day and installs it automatically. It takes effect after you restart DeepSeek Harness, the panel, or the agent session.
+By default, the workbench checks for a new version once a day. If a panel is open, it asks first; otherwise the new version is installed in the background.
 Checks run while the panel, the MCP server, or the DeepSeek Harness plugin is running. Version 0.4.3 and earlier do not have this feature and must be updated manually once.
 
 | Installation method | Automatic updates | Manual update |
@@ -136,6 +136,21 @@ Checks run while the panel, the MCP server, or the DeepSeek Harness plugin is ru
 | DeepSeek Harness, from npm | Yes | `dsh plugin --profile web add @muyangplus/algohone@latest` |
 | DeepSeek Harness, from GitHub | No | Install again with the original command |
 | Claude Code plugin marketplace, Gemini CLI extension | Managed by the environment | Use the environment's own plugin or extension updates |
+
+### Installing and restarting
+
+| Situation | How the update happens |
+|---|---|
+| `algohone panel` is open | A window shows the changelog. Click Update and restart (更新并重启) to install; the panel then restarts and reloads by itself at the same address |
+| The panel was opened in DeepSeek Harness | A window asks first as well. The plugin cannot restart DeepSeek Harness, so restart it yourself after the installation |
+| No panel is open | The MCP server or the plugin installs it in the background, and new agent sessions use the new version |
+
+- Restarting discards anything unsaved in the panel, so save it first.
+- After you choose Later (稍后), the window does not come back for the same version for a day. You can still install it from the Updates (更新) tab at any time.
+- Updates wait while a task such as judging, verification, a batch operation, or publishing is running in the panel, the MCP server, or the command line.
+  Python scripts you run directly are not detected.
+- After you run `algohone update` on the command line, open panels ask to be restarted.
+- A panel started with `npx` is not replaced. The update covers the skills and MCP servers of connected agents.
 
 In the Updates (更新) tab of the panel you can read the changelog, turn off automatic updates, and choose the source and mirror. There are also commands:
 
