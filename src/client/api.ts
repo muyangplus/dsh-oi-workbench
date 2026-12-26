@@ -20,6 +20,7 @@ import type {
   GitState,
   GitVersion,
   InboxState,
+  PanelUpdate,
   PresetDetail,
   ProblemFiles,
   ProblemFileText,
@@ -150,6 +151,11 @@ async function request<T>(
  */
 export function fetchState(): Promise<ApiResult<WorkbenchState>> {
   return request<WorkbenchState>('/state', { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read the update status; much cheaper than the whole state. */
+export function fetchUpdate(): Promise<ApiResult<PanelUpdate>> {
+  return request<PanelUpdate>('/update', { method: 'GET' }, STATE_TIMEOUT_MS)
 }
 
 /** Read the rendered statement of one problem. */

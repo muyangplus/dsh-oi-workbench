@@ -54,7 +54,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | 名称 | 取值 | 默认 |
 |---|---|---|
 | `check-update` | `on`、`off`：每天检查一次更新 | `on` |
-| `auto-update` | `on`、`off`：检查到新版本后自动安装，关闭检查时不生效 | `on` |
+| `auto-update` | `on`、`off`：检查到新版本后自动安装，面板打开时先询问，关闭检查时不生效 | `on` |
 | `update-channel` | `stable`（只收到正式版）、`beta`（同时收到测试版） | `stable` |
 | `update-source` | `auto`（自动选择最快的）、`npm`、`github` | `auto` |
 | `update-mirror` | 所选来源的镜像：`auto`（自动选择最快的）、`direct`（直连）、镜像代号（例如 `registry.npmmirror.com`、`gh-proxy.com`，以更新页列出的为准），或以 `https://` 开头的镜像地址。来源为 `npm` 时还可以是 `npm-config`（沿用 npm 配置） | `auto` |
@@ -129,6 +129,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `~/.algohone/inbox/`、`inbox.json` | 从面板[发送给 agent 的指令](panel.md#把指令发送给-agent)与结果，只有当前用户能读取，完成七天后清理；发送前是否确认 |
 | `~/.algohone/proposals/` | agent 提交、还没有[确认](panel.md#确认-agent-的建议)的修改建议，只有当前用户能读取 |
 | `~/.algohone/update.json` | 更新设置 |
+| `~/.algohone/cache/running/` | 正在运行的面板与任务的登记，更新前用来判断是否需要询问或等待 |
 | `~/.algohone/retest.json`、`benchmark.json` | [重测](checking.md#超时后重测)与[判断超时](checking.md#怎样判断超时)的设置，包括标准环境 |
 | `~/.algohone/panel.json`、`guide.json` | 批量操作与知识点大类的显示位置，同时处理的题数；是否看过[引导](panel.md#引导)，最近一次测速的结果 |
 | `~/.algohone/cache/` | checker、interactor、校验程序与加速内核的编译缓存、最近一次检查更新的结果，可以随时删除 |

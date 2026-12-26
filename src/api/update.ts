@@ -15,6 +15,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import type { ReleaseNote, UpdateSettings, UpdateState } from './contract.js'
 import { currentProfile, runningLauncher } from './harness.js'
 import { LEGACY_NAME, setting } from './legacy.js'
+import { isAlive, Running } from './running.js'
 import type { Lines } from './lines.js'
 import { bestLines, environmentProxy, fetchBytes, isMirrorCode, LINES, measureAll, orderWays, readLines } from './lines.js'
 import {
@@ -32,6 +33,8 @@ const HOUR_MS = 3_600_000
 /** 两次自动检查的间隔；失败后更早重试。 */
 const CHECK_INTERVAL_MS = 24 * HOUR_MS
 const RETRY_INTERVAL_MS = 4 * HOUR_MS
+/** 用户选择稍后更新后，隔多久再次询问。 */
+const LATER_MS = 24 * HOUR_MS
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000
 /**
@@ -64,6 +67,8 @@ interface Saved {
   readonly notes?: readonly ReleaseNote[]
   readonly error?: string
   readonly last?: UpdateState['last']
+  /** 用户选择稍后处理的提示，与再次提示的时间。 */
+  readonly later?: { readonly subject: string; readonly until: number }
 }
 
 /** 保存的线路清单原文。 */
@@ -85,6 +90,8 @@ interface SavedSpeeds {
 interface Target {
   readonly version: string
   readonly command: string
+  /** 就是正在运行的这一份程序。 */
+  readonly own?: boolean
   readonly install?: (version: string, registryFlag: string) => Promise<void>
 }
 
@@ -96,6 +103,7 @@ export interface UpdaterOptions {
 /** 检查更新、安装更新与更新设置。 */
 export class Updater {
   private readonly homeDir: string
+  private readonly running: Running
   private readonly manager: EnvironmentManager
   private readonly settingsFile: string
   private readonly savedFile: string
@@ -107,6 +115,7 @@ export class Updater {
 
   constructor(options: UpdaterOptions = {}) {
     this.homeDir = resolve(options.homeDir ?? setting('AHO_HOME') ?? defaultHomeDir())
+    this.running = new Running(this.homeDir)
     this.manager = new EnvironmentManager({ projectDir: homedir(), homeDir: this.homeDir })
     this.settingsFile = join(this.homeDir, 'update.json')
     this.savedFile = join(this.homeDir, 'cache', 'update.json')
@@ -175,7 +184,8 @@ export class Updater {
       settings: this.settings(),
       mirrors: { npm: mirrorsOf(lines, 'npm'), github: mirrorsOf(lines, 'github') },
       running: RUNNING_VERSION,
-      restart: installed !== RUNNING_VERSION,
+      // 替换程序文件的一瞬间读不到版本。
+      restart: installed !== '' && installed !== RUNNING_VERSION,
       ...(this.active === undefined ? {} : { active: this.active }),
       ...(checkedAt === undefined ? {} : { checkedAt }),
       ...(latest === undefined ? {} : { latest }),
@@ -185,6 +195,7 @@ export class Updater {
       ...(last === undefined ? {} : { last }),
       available: targets.length > 0,
       installable: targets.some((target) => target.install !== undefined),
+      replaces: targets.some((target) => target.install !== undefined && (target.own === true || this.manager.isAppCopy())),
       manual: targets.filter((target) => target.install === undefined).map((target) => target.command),
       notes: targets.length > 0 ? notes : [],
     }
@@ -196,8 +207,26 @@ export class Updater {
     return this.state()
   }
 
-  /** 安装最近一次检查到的版本；没有检查过时先检查。 */
+  /**
+   * 是否该由面板主动询问用户：自动更新发现了新版本，或者新版本已经装好、只差重启。
+   * 用户选择稍后处理后，一段时间内不再询问。
+   */
+  shouldAsk(state: UpdateState): boolean {
+    const { check, auto } = state.settings
+    if (!state.restart && !(check && auto && state.installable)) return false
+    const { later } = this.saved()
+    return later?.subject !== subjectOf(state) || later.until < Date.now()
+  }
+
+  /** 用户选择稍后处理当前的提示。 */
+  postpone(): void {
+    this.save({ ...this.saved(), later: { subject: subjectOf(this.state()), until: Date.now() + LATER_MS } })
+  }
+
+  /** 安装最近一次检查到的版本；没有检查过时先检查。有任务正在运行时拒绝，避免任务中途换成新版本的脚本。 */
   async install(): Promise<UpdateState> {
+    const tasks = this.running.tasks()
+    if (tasks.length > 0) throw new EnvironmentError(`正在进行：${tasks.join('、')}。完成后才能更新`)
     await this.exclusive('install', async () => {
       if (this.release() === undefined) await this.query()
       await this.installLatest()
@@ -218,6 +247,7 @@ export class Updater {
 
   /**
    * 在后台定期检查，并按设置自动安装。失败只记录在状态里，不影响正在进行的工作。
+   * 有面板打开时不自动安装，由面板询问用户；有任务运行时留到下一次。
    * @returns 停止函数。
    */
   start(): () => void {
@@ -241,7 +271,7 @@ export class Updater {
     const due = !(age >= 0 && age < (error === undefined ? CHECK_INTERVAL_MS : RETRY_INTERVAL_MS))
     if (!due && error !== undefined) return
     if (due) await this.check()
-    if (auto && this.state().installable) await this.install()
+    if (auto && this.state().installable && !this.running.hasPanel() && this.running.tasks().length === 0) await this.install()
   }
 
   private async query(): Promise<void> {
@@ -253,8 +283,8 @@ export class Updater {
     const found = await this.firstOf(origins, (origin) => this.client().latest(origin, origins.length > 1, (version) => this.oldest(version)))
     if (!found.ok) this.fail(`检查更新失败：${found.reason}`)
     const { value: { version, ...release }, label } = found
-    const { last } = this.saved()
-    this.save({ checkedAt: new Date().toISOString(), latest: version, ...release, via: label, ...(last === undefined ? {} : { last }) })
+    const { last, later } = this.saved()
+    this.save({ checkedAt: new Date().toISOString(), latest: version, ...release, via: label, ...(last === undefined ? {} : { last }), ...(later === undefined ? {} : { later }) })
   }
 
   /** 依次尝试各个来源，直到有一个成功；全部失败时逐个说明原因。 */
@@ -450,12 +480,12 @@ export class Updater {
       const command = `dsh plugin --profile ${profile.name} add ${PACKAGE_NAME}@${latest}`
       const launcher = runningLauncher()
       // 只有从 npm 安装、并且由 dsh 命令启动时，才能用同一个 dsh 安装新版本。
-      return { version, command, ...(profile.fromRegistry && launcher !== undefined ? { install: (next: string, flag: string) => this.installDsh(launcher, profile.name, next, flag) } : {}) }
+      return { version, command, own: true, ...(profile.fromRegistry && launcher !== undefined ? { install: (next: string, flag: string) => this.installDsh(launcher, profile.name, next, flag) } : {}) }
     }
     if (PACKAGE_ROOT.split(sep).includes('_npx')) return { version, command: `npx ${PACKAGE_NAME}@${latest} panel` }
     if (/[\\/](?:\.claude|\.gemini)[\\/]/.test(PACKAGE_ROOT)) return undefined
     const command = `npm install -g ${PACKAGE_NAME}@${latest}`
-    return { version, command, ...(isGlobalInstall() ? { install: (next: string, flag: string) => this.installGlobal(next, flag) } : {}) }
+    return { version, command, own: true, ...(isGlobalInstall() ? { install: (next: string, flag: string) => this.installGlobal(next, flag) } : {}) }
   }
 
   /** 让新版本自己更新接入内容：技能、程序副本与 MCP 配置。 */
@@ -538,7 +568,9 @@ export class Updater {
     }
     if (take()) return true
     const age = Date.now() - (statSync(this.lockDir, { throwIfNoEntry: false })?.mtimeMs ?? 0)
-    if (age < LOCK_STALE_MS && isAlive(Number(readText(join(this.lockDir, 'pid')) ?? NaN))) return false
+    const pid = Number(readText(join(this.lockDir, 'pid')) ?? NaN)
+    // 还没写入进程号时按仍在运行处理。
+    if (age < LOCK_STALE_MS && (!Number.isInteger(pid) || pid <= 0 || isAlive(pid))) return false
     rmSync(this.lockDir, { recursive: true, force: true })
     return take()
   }
@@ -567,15 +599,9 @@ function isRecent(at: number, age: number): boolean {
   return passed >= 0 && passed < age
 }
 
-/** 锁的主人是否仍在运行；还没写入进程号时按仍在运行处理。 */
-function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return true
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
+/** 一次提示对应的事情；换了版本或进入下一步后算作新的提示。 */
+function subjectOf(state: UpdateState): string {
+  return state.restart ? `restart ${packageVersion()}` : `install ${state.latest}`
 }
 
 function messageOf(error: unknown): string {

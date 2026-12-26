@@ -43,9 +43,15 @@ export interface PanelOptions {
   readonly python: string
   /** 监听端口；0 表示由系统分配。 */
   readonly port: number
+  /** 沿用的令牌；缺省时新生成一个。 */
+  readonly token?: string
+  /** 用户确认重启时调用，此时回复已经发出。缺省时面板不提供重启。 */
+  readonly onRestart?: () => void
 }
 
 export interface RunningPanel {
+  readonly port: number
+  readonly token: string
   /** 带令牌的打开地址。 */
   readonly url: string
   readonly server: Server
@@ -59,11 +65,11 @@ function sameSecret(actual: string | null | undefined, expected: string): boolea
 
 /** 启动面板服务。 */
 export async function startPanel(options: PanelOptions): Promise<RunningPanel> {
-  const service = new WorkbenchService({ rootDir: options.root, python: options.python, host: 'standalone' })
+  const service = new WorkbenchService({ rootDir: options.root, python: options.python, host: 'standalone', ...(options.onRestart === undefined ? {} : { restart: options.onRestart }) })
   const routes = new Map(createRoutes(service).map((route) => [route.path, route]))
   // 启动时读入：运行期间程序文件可能被自动更新，页面要与正在运行的接口保持同一版本。
   const panelScript = await readFile(PANEL_SCRIPT)
-  const token = randomBytes(24).toString('hex')
+  const token = options.token ?? randomBytes(24).toString('hex')
   let origin = ''
   let cookieName = ''
 
@@ -108,7 +114,8 @@ export async function startPanel(options: PanelOptions): Promise<RunningPanel> {
   // Cookie 不区分端口，名字带上端口才能同时打开多个工作台。
   cookieName = `aho_${port}`
   server.once('close', service.updater.start())
-  return { url: `${origin}/?token=${token}`, server }
+  server.once('close', service.openPanel())
+  return { url: `${origin}/?token=${token}`, port, token, server }
 }
 
 /** 用系统默认浏览器打开地址；打不开时用户仍可手工访问。 */

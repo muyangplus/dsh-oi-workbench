@@ -1,4 +1,4 @@
-import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemFiles, ProblemFileText, ProblemStatement, PublishJob, SavedCheck, ScoreBook, SimilarReport, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
+import type { ActionOutcome, AnalysisJob, GitDiff, GitState, GitVersion, PanelHost, ProblemEntry, ProblemFiles, ProblemFileText, ProblemStatement, PublishJob, SavedCheck, ScoreBook, SimilarReport, PanelUpdate, VerifyJob, WorkbenchAction, WorkbenchState, PresetDetail, Topic } from './contract.js';
 import { type CredentialStore } from './credentials.js';
 import { BatchRunner } from './batch.js';
 import { Inbox } from './inbox.js';
@@ -24,6 +24,8 @@ export interface WorkbenchServiceOptions {
     readonly host?: PanelHost;
     /** Where OJ credentials come from; defaults to the process environment. */
     readonly credentials?: CredentialStore;
+    /** Replaces this process with the installed version; absent when the host cannot do that. */
+    readonly restart?: () => void;
 }
 /** Runtime JSON shapes tolerated from disk; anything else falls back to empty. */
 type JsonRecord = Record<string, unknown>;
@@ -63,6 +65,10 @@ export declare class WorkbenchService {
     readonly host: PanelHost;
     /** Self-update of this system; the host decides whether it runs in the background. */
     readonly updater: Updater;
+    /** Open panels and running tasks of every process that uses this data directory. */
+    private readonly running;
+    private readonly restart;
+    private leavePanel;
     /** Instructions from the panel to an agent. */
     readonly inbox: Inbox;
     /** Changes that agents suggest and the user confirms. */
@@ -161,6 +167,7 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} for an unknown action or a malformed field.
      */
     act(action: WorkbenchAction): Promise<ActionOutcome>;
+    private perform;
     /** Save, restore, push or move versions; a refusal of git is an answer, not a crash. */
     private gitAct;
     private gitAnswer;
@@ -352,6 +359,12 @@ export declare class WorkbenchService {
     private instruct;
     /** Check for, install, or configure updates of this system. */
     private update;
+    /** Self-update facts for the panel; reads local files only. */
+    updateState(): PanelUpdate;
+    /** Count this process as an open panel, so that updates ask first. Calling it again changes nothing. */
+    openPanel(): () => void;
+    closePanel(): void;
+    private restartPanel;
     /**
      * Walk the root for directories holding `spec.json`.
      * @returns absolute paths, ordered by relative name.

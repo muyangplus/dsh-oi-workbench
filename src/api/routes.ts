@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
-import { API_PREFIX, type ActionOutcome, type AnalysisJob, type BatchJob, type ScoreBook, type ApiEnvelope, type GitDiff, type GitState, type GitVersion, type InboxState, type PresetDetail, type ProblemFiles, ProblemFileText, ProblemStatement, type PublishJob, type RenderedMarkdown, type SavedCheck, type VerifyJob, type WorkbenchAction, type WorkbenchState } from './contract.js'
+import { API_PREFIX, type ActionOutcome, type AnalysisJob, type BatchJob, type ScoreBook, type ApiEnvelope, type GitDiff, type GitState, type GitVersion, type InboxState, type PanelUpdate, type PresetDetail, type ProblemFiles, ProblemFileText, ProblemStatement, type PublishJob, type RenderedMarkdown, type SavedCheck, type VerifyJob, type WorkbenchAction, type WorkbenchState } from './contract.js'
 import { BadRequestError, type WorkbenchService } from './service.js'
 import { renderTemplate } from './statement.js'
 
@@ -129,6 +129,8 @@ const ACTION_KINDS: Readonly<Record<Exclude<WorkbenchAction['kind'], 'import'>, 
   'proposal-dismiss': true,
   'update-check': true,
   'update-install': true,
+  'update-restart': true,
+  'update-later': true,
   'update-settings': true,
 }
 
@@ -251,6 +253,8 @@ export function createRoutes(service: WorkbenchService): WebRoute[] {
         return
       }
       try {
+        // In DeepSeek Harness the panel counts as open once a page was shown.
+        service.openPanel()
         const value: WorkbenchState = await service.state()
         writeJson(res, 200, { ok: true, value } satisfies ApiEnvelope<WorkbenchState>)
       } catch (error) {
@@ -362,6 +366,7 @@ export function createRoutes(service: WorkbenchService): WebRoute[] {
     readRoute<ProblemFiles>('files', '读取题目文件失败', (query) => service.files(query.get('dir'))),
     readRoute<ProblemFileText>('file', '读取文件失败', (query) => service.fileText(query.get('dir'), query.get('path'))),
     readRoute<string>('program', '读取程序失败', (query) => service.program(query.get('name'))),
+    readRoute<PanelUpdate>('update', '读取更新状态失败', async () => service.updateState()),
     readRoute<ScoreBook>('scores', '读取成绩失败', () => service.scores()),
     readRoute<InboxState>('inbox', '读取指令失败', async () => service.inbox.state()),
     readRoute<GitState>('git', '读取 git 仓库失败', () => service.git()),

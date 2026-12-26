@@ -39,6 +39,7 @@ import { toMessage } from './shared.js'
 import type { RunAction, TabKey } from './shared.js'
 import { STYLES } from './styles.js'
 import { UpdateTab } from './update.js'
+import { UpdatePrompt } from './update-prompt.js'
 
 /** Panel identity shared with the sidebar row key. */
 export const WORKBENCH_PANEL_ID = 'algohone'
@@ -156,6 +157,7 @@ function Workbench(): ReactElement {
   const [connecting, setConnecting] = useState<TabKey | null>(null)
   const refreshedAt = useRef(0)
   const [guiding, setGuiding] = useState(false)
+  const [updating, setUpdating] = useState(false)
   // Opens by itself once, on a computer that has not used the workbench.
   const welcomed = useRef(false)
   const guideStatus = state?.guide.status
@@ -409,7 +411,7 @@ function Workbench(): ReactElement {
   } else if (tab === 'environments') {
     body = <EnvironmentsTab state={state} busy={busy} run={run} />
   } else if (tab === 'update') {
-    body = <UpdateTab state={state} busy={busy} run={run} />
+    body = <UpdateTab state={state} busy={busy} run={run} onUpdate={() => setUpdating(true)} />
   } else if (tab === 'help') {
     body = <HelpTab state={state} onGuide={() => setGuiding(true)} />
   } else {
@@ -477,6 +479,7 @@ function Workbench(): ReactElement {
             )}
           </div>
         </div>
+        {state === null ? null : <UpdatePrompt update={state.update} host={state.host} busy={busy !== null} open={updating} onOpen={() => setUpdating(true)} onClose={() => setUpdating(false)} onState={setState} />}
         {!guiding || state === null ? null : (
           <Guide
             state={state}

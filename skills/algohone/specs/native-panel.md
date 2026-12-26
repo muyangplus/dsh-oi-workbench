@@ -72,7 +72,7 @@
 | `presets` | 对象 | `current` 是正在使用的预设，`list` 是全部预设：`id`、`name`、`builtin`、`base`、`changed`（修改过的项目）、`rules`、`cover`、`levels`。完整内容用 §3.11 读取 |
 | `host` | `dsh` / `standalone` | 面板由谁提供 |
 | `environments` | EnvironmentEntry[] | 各 agent 在各范围内的 `skill` 与 `mcp` 状态；`panel` 是内置面板的状态，只有支持它的环境才有；`native` 是通过 agent 自带插件或扩展安装的版本。`agent` 为 `dsh` 的一项是 DeepSeek Harness，只有插件状态 `plugin`、所在的 `profile` 与手动安装的命令 `command` |
-| `update` | UpdateState | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last` 等，只读本地记录，不联网 |
+| `update` | PanelUpdate | 更新设置 `settings`、最新版本 `latest`、更新日志 `notes`、是否等待重启 `restart`、最近一次更新 `last`、是否该弹窗询问 `ask`、正在运行的任务 `tasks`、面板能否自己重启 `restartable` 等，只读本地记录，不联网。单独读取用 `GET /update` |
 | `retest` | 对象 | 超时后的重测设置：`enabled`、`times` |
 | `judging` | 对象 | 判断超时的设置：`limitFactor`，`onTimeout`（不该超时的解法超时后怎么办，`strict`、`wide` 或 `accept`），`wideFactor`（`wide` 时放宽到的倍数），`standardMs`（没有标准环境时为 `null`），`standardOutdated`（以前填写的用时来自旧版基准程序，需要重新填写时为 `true`） |
 
@@ -185,7 +185,9 @@
 | `git-copy` | `path` | 设置每次保存后另存的一份并立即同步，为空时停止 | `git push <path>` |
 | `git-relocate` | `path` | 把题目与版本复制到新的根目录，原目录保留 | 复制整个目录 |
 | `update-check` | 无 | 检查更新并取得更新日志 | `algohone update --check` |
-| `update-install` | 无 | 安装检查到的新版本 | `algohone update` |
+| `update-install` | 无 | 安装检查到的新版本；有任务运行时拒绝 | `algohone update` |
+| `update-restart` | 无 | 用装好的新版本重启独立面板，端口与令牌不变；在 DeepSeek Harness 中拒绝 | 无 |
+| `update-later` | 无 | 当前的更新推迟一天再询问 | 无 |
 | `update-settings` | `settings`：`check`、`auto`、`source`、`proxy` 中的若干项 | 修改更新设置 | `algohone config` |
 | `problems-edit` | `dirs`、`difficulty`、`add`、`remove`、`dryRun` | 修改多道题的难度与知识点，改动前后的内容在 `edits`。`dryRun` 缺省为真 | 写入 `spec.json` |
 | `blind-export` | `dirs` | 导出多道题的盲审题面 | `algohone blind export` |

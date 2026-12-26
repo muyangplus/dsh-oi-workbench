@@ -31,6 +31,8 @@ export function UpdateTab(props: {
   readonly state: WorkbenchState
   readonly busy: string | null
   readonly run: RunAction
+  /** Opens the window that confirms the update or the restart. */
+  readonly onUpdate: () => void
 }): ReactElement {
   const { update } = props.state
   const disabled = props.busy !== null || update.active !== undefined
@@ -66,9 +68,11 @@ export function UpdateTab(props: {
             <RefreshIcon size={13} />检查更新
           </button>
           {update.installable ? (
-            <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => void props.run('update', `更新到 v${update.latest}`, { kind: 'update-install' })}>
+            <button type="button" className="aho-btn primary" disabled={disabled} onClick={props.onUpdate}>
               更新到 v{update.latest}
             </button>
+          ) : update.restart && update.restartable ? (
+            <button type="button" className="aho-btn primary" disabled={disabled} onClick={props.onUpdate}>重启面板</button>
           ) : null}
         </div>
         {update.manual.length === 0 ? null : (
@@ -168,6 +172,7 @@ function UpdateSource(props: {
           接收测试版
         </label>
       </div>
+      {settings.check && settings.auto ? <p className="aho-hint">面板打开时，安装前会先询问；没有打开时在后台安装。有任务运行时会等它结束。</p> : null}
       {settings.channel === 'beta' ? <p className="aho-hint">测试版可能不稳定。取消后不会退回旧版本，会停在当前版本，直到有更新的正式版。</p> : null}
       <div className="aho-form-grid">
         <label className="aho-field">
@@ -223,7 +228,7 @@ function changeCounts(text: string): string {
 }
 
 /** Release notes of several versions; only the newest starts expanded. */
-function ReleaseNotes(props: { readonly notes: readonly ReleaseNote[] }): ReactElement {
+export function ReleaseNotes(props: { readonly notes: readonly ReleaseNote[] }): ReactElement {
   if (props.notes.length === 0) return <p className="aho-hint">没有取得更新日志。</p>
   return (
     <>

@@ -54,7 +54,7 @@ Agent names are `claude`, `codex`, `cursor`, `gemini`, `copilot`, `opencode`, an
 | Name | Values | Default |
 |---|---|---|
 | `check-update` | `on`, `off`: check for updates once a day | `on` |
-| `auto-update` | `on`, `off`: install a new version automatically when found. Has no effect if checking is off | `on` |
+| `auto-update` | `on`, `off`: install a new version automatically when found, asking first if a panel is open. Has no effect if checking is off | `on` |
 | `update-channel` | `stable` (stable versions only), `beta` (beta versions too) | `stable` |
 | `update-source` | `auto` (use the fastest), `npm`, `github` | `auto` |
 | `update-mirror` | Mirror of the chosen source: `auto` (use the fastest), `direct`, the code of a mirror (such as `registry.npmmirror.com` or `gh-proxy.com`, as listed in the Updates tab), or the address of a mirror starting with `https://`. For `npm` also `npm-config` (your npm configuration) | `auto` |
@@ -129,6 +129,7 @@ Mirror and proxy addresses cannot contain an account or password. Put registries
 | `~/.algohone/inbox/`, `inbox.json` | [Instructions sent to agents](panel.md#send-instructions-to-an-agent) from the panel and their results, readable only by the current user and removed seven days after they are done, and whether to ask before sending |
 | `~/.algohone/proposals/` | Suggested changes from agents that you have not [confirmed](panel.md#confirm-suggestions-from-an-agent) yet, readable only by the current user |
 | `~/.algohone/update.json` | Update settings |
+| `~/.algohone/cache/running/` | Open panels and running tasks, used before an update to decide whether to ask or wait |
 | `~/.algohone/retest.json`, `benchmark.json` | Settings for [retesting](checking.md#retesting-after-a-timeout) and [timeouts](checking.md#how-timeouts-are-decided), including the standard environment |
 | `~/.algohone/panel.json`, `guide.json` | Where batch operations and topic groups are shown, how many problems run at once; whether the [guide](panel.md#guide) was shown, and the latest speed comparison |
 | `~/.algohone/cache/` | Compiled checkers, interactors, validators, and acceleration core, and the latest update check. Can be deleted at any time |
