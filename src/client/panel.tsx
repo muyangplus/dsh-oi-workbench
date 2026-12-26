@@ -470,6 +470,12 @@ function Workbench(): ReactElement {
                   <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
                 </div>
               ) : null}
+              {state === null || !(state.exposedPasswords > 0) || (tab !== 'overview' && tab !== 'oj') ? null : (
+                <div className="aho-banner is-warn is-top" role="alert">
+                  <span>有 {state.exposedPasswords} 个记住的 OJ 密码存在没有加密的钥匙串里，能读取你文件的程序可以直接看到。请清除，给钥匙串设置密码后再重新登录。</span>
+                  <button type="button" className="aho-btn" disabled={busy !== null} onClick={() => void run('oj-exposed', '清除未加密的密码', { kind: 'oj-exposed-clear' })}>清除这些密码</button>
+                </div>
+              )}
               {state === null ? null : <Proposals state={state} disabled={busy !== null} run={run} />}
               {body}
             </div>

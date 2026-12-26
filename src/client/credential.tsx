@@ -35,7 +35,7 @@ const PASSWORD_HINTS: Readonly<Record<OjKind, string>> = {
   uoj: ONCE,
 }
 
-const REMEMBER_HINT = '密码由操作系统加密保管，只有当前系统用户能取出。能操作这台已解锁电脑的人和程序也能用它登录。'
+const REMEMBER_HINT = '密码交给系统的钥匙串保存，钥匙串没有加密时不会保存。以你的身份运行的程序，以及能操作这台已解锁电脑的人，仍能取出它。'
 
 export function signInHint(kind: OjKind, mode: SignInMode, remember: boolean): string {
   return mode === 'token' ? PASTE_HINTS[kind] : remember ? REMEMBER_HINT : PASSWORD_HINTS[kind]
@@ -50,7 +50,7 @@ export function RememberCheck(props: { readonly checked: boolean; readonly onCha
   return (
     <label className="aho-check">
       <input type="checkbox" checked={able && props.checked} disabled={!able} onChange={(event) => props.onChange(event.target.checked)} />
-      {able ? '记住密码，登录失效后自动重新登录' : '记住密码（需要先安装 secret-tool 与桌面密钥环）'}
+      {able ? '记住密码，登录失效后自动重新登录' : '记住密码（需要先安装 secret-tool 与 GNOME 钥匙串）'}
     </label>
   )
 }

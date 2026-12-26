@@ -1720,22 +1720,33 @@ test('连接测试与登录走同一条线路，失败时说明是代理还是�
   assert.match((await run('oj-test')).message, /网络线路改为走代理/)
 })
 
-/** 用文件代替桌面密钥环的 secret-tool。 */
+/** 用文件代替 GNOME 钥匙串与 secret-tool。`mode` 可以是 encrypted、plain 或 locked。 */
 function keyring(t, home) {
-  const [bin, store, path] = [join(home, 'bin'), join(home, 'keyring'), process.env.PATH]
-  mkdirSync(bin)
-  mkdirSync(store)
+  const [bin, store, data, path, dataHome] = [join(home, 'bin'), join(home, 'keyring'), join(home, 'xdg'), process.env.PATH, process.env.XDG_DATA_HOME]
+  for (const dir of [bin, store, join(data, 'keyrings')]) mkdirSync(dir, { recursive: true })
+  const setMode = (mode) => writeFileSync(join(home, 'mode'), mode)
+  setMode('encrypted')
   writeFileSync(join(bin, 'secret-tool'), `#!/bin/sh
 for last; do :; done
+mode=$(cat "${home}/mode")
+sync() {
+  { if [ $mode = plain ]; then echo '[keyring]'; for f in "${store}"/*; do [ -f "$f" ] && printf 'secret=%s\nvalue=%s\n' "$(cat "$f")" "$(basename "$f")"; done
+    else printf 'GnomeKeyring\n\r\\000\n'; head -c 16 /dev/urandom; fi; true; } > "${data}/keyrings/test.keyring"
+}
 case $1 in
-  store) cat > "${store}/$last" ;;
-  lookup) cat "${store}/$last" 2>/dev/null ;;
-  clear) rm -f "${store}/$last" ;;
+  store) [ $mode = locked ] && exit 1; cat > "${store}/$last"; sync ;;
+  lookup) [ $mode = locked ] && exit 1; cat "${store}/$last" 2>/dev/null ;;
+  clear) [ $mode = locked ] && exit 1; [ -f "${store}/$last" ] || exit 1; rm "${store}/$last"; sync ;;
+  search) [ -f "${store}/$last" ] && echo '[/1]'; exit 0 ;;
 esac
 `, { mode: 0o755 })
   process.env.PATH = `${bin}:${path}`
-  t.after(() => { process.env.PATH = path })
-  return () => readdirSync(store)
+  process.env.XDG_DATA_HOME = data
+  t.after(() => {
+    process.env.PATH = path
+    dataHome === undefined ? delete process.env.XDG_DATA_HOME : process.env.XDG_DATA_HOME = dataHome
+  })
+  return Object.assign(() => readdirSync(store), { setMode })
 }
 
 test('记住密码：由系统保管，重开面板或登录失效后自动重新登录，被拒绝后不再重试', { skip: process.platform !== 'linux' }, async (t) => {
@@ -1794,6 +1805,62 @@ test('记住密码：DOMjudge 重开后取出密码，换账号或删除连接�
   assert.equal((await next.act({ kind: 'oj-login', id: 'oj' })).ok, true)
   await connect({ kind: 'domjudge', base: oj.base, user: 'other' })
   assert.deepEqual(kept(), [])
+})
+
+test('记住密码：钥匙串没有加密时不保存，已经存进去的提醒清除', { skip: process.platform !== 'linux' }, async (t) => {
+  const { home, service, connect } = workbench(t)
+  const kept = keyring(t, home)
+  const oj = await hoj(t)
+  const signIn = () => service.act({ kind: 'oj-sign-in', id: 'oj', password: SECRET, remember: true })
+  await connect({ kind: 'hoj', base: oj.base })
+  await signIn()
+  const [name] = kept()
+  assert.equal((await service.state()).exposedPasswords, 0)
+
+  // 以前的版本不检查，会留下明文；其中一个已经没有记录。
+  kept.setMode('plain')
+  writeFileSync(join(home, 'keyring', `AHO_LOGIN_${'0'.repeat(24)}`), 'x')
+  const refused = await signIn()
+  assert.equal(refused.ok, true, '登录本身应当成功')
+  assert.match(refused.message, /但没有记住密码：.*没有加密/)
+  assert.equal(refused.state.exposedPasswords, 2)
+  assert.equal(kept().length, 2, '试写的随机值应当删除')
+
+  kept.setMode('locked')
+  const failed = await service.act({ kind: 'oj-exposed-clear' })
+  assert.equal(failed.ok, false)
+  assert.match(failed.message, /有 2 个密码没有清除，可以再试一次/)
+  assert.equal(failed.state.exposedPasswords, 2)
+  kept.setMode('plain')
+  const cleared = await service.act({ kind: 'oj-exposed-clear' })
+  assert.equal(cleared.ok, true, cleared.message)
+  assert.equal(cleared.state.exposedPasswords, 0)
+  assert.equal(cleared.state.credentials.oj.remembered, undefined)
+  assert.ok(!kept().includes(name))
+  assert.match((await signIn()).message, /没有记住密码/)
+  assert.deepEqual(kept(), [])
+})
+
+test('记住密码：钥匙串没有删除时如实报错，解锁后可以再删', { skip: process.platform !== 'linux' }, async (t) => {
+  const { home, service, connect } = workbench(t)
+  const kept = keyring(t, home)
+  const oj = await hoj(t)
+  await connect({ kind: 'hoj', base: oj.base })
+  await service.act({ kind: 'oj-sign-in', id: 'oj', password: SECRET, remember: true })
+  kept.setMode('locked')
+  const failure = /记住的密码没有清除，可以再试一次.*没有解锁/
+  for (const action of [{ kind: 'oj-credential-clear', id: 'oj' }, { kind: 'oj-delete', id: 'oj' }]) await assert.rejects(service.act(action), failure)
+  await assert.rejects(connect({ kind: 'hoj', base: oj.base, user: 'other' }), failure)
+  const signedIn = await service.act({ kind: 'oj-sign-in', id: 'oj', password: SECRET })
+  assert.equal(signedIn.ok, true)
+  assert.match(signedIn.message, /以前记住的密码没有清除/)
+  const { oj: { profiles }, credentials } = await service.state()
+  assert.equal(profiles[0].user, 'root')
+  assert.equal(credentials.oj.remembered, true)
+  kept.setMode('encrypted')
+  assert.match((await service.act({ kind: 'oj-credential-clear', id: 'oj' })).message, /已清除/)
+  assert.deepEqual(kept(), [])
+  assert.deepEqual((await service.state()).credentials.oj, { configured: false })
 })
 
 test('网络线路：直连忽略代理，走代理忽略 NO_PROXY，没有代理时说明', async (t) => {
