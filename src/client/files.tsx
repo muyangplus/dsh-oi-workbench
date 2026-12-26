@@ -8,8 +8,10 @@ import { useEffect, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
 import type { ProblemEntry, ProblemFile, ProblemFileGroup, ProblemFiles, ProblemFileText, WorkbenchState } from '../api/contract.js'
+import { languageOf } from '../vendor/highlight.js'
 import { fetchFiles, fetchFileText, KATEX_STYLESHEET } from './api.js'
 import type { ApiResult } from './api.js'
+import { CodeText } from './code.js'
 import { missingFiles } from './flow.js'
 import type { RunAction } from './shared.js'
 import { StatementPreview } from './statement.js'
@@ -187,7 +189,7 @@ function FileView(props: {
         <div className="aho-statement" dangerouslySetInnerHTML={{ __html: file.html }} />
       </>
     )
-  } else body = <pre className="aho-files-text" tabIndex={0}>{text}</pre>
+  } else body = <CodeText className="aho-files-text" text={text} language={languageOf(path)} />
 
   return (
     <div className="aho-files-view">

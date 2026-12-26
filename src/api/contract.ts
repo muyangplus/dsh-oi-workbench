@@ -57,12 +57,16 @@ export interface ProblemBadges {
   readonly partial: boolean
 }
 
-/** One rendered `problem.md`. */
-export interface ProblemStatement {
+/** Rendered Markdown. */
+export interface RenderedMarkdown {
   /** Safe to insert as is: raw HTML of the source is escaped. */
   readonly html: string
   /** Formulas or images that could not be shown. */
   readonly warnings: readonly string[]
+}
+
+/** One rendered `problem.md`. */
+export interface ProblemStatement extends RenderedMarkdown {
   /** What the statement consists of; the fixed parts are left out. Empty when it could not be analysed. */
   readonly parts: readonly StatementPart[]
   /** The sample explanation follows a wrong solution on purpose. */

@@ -166,7 +166,7 @@ When you open a problem, the left side lists its files by statement, solutions, 
 Files can only be viewed here. After editing a file, click refresh.
 
 - Directories such as `data/` and `sample/` are folded. Click one to open it. Missing files are marked in the list.
-- Markdown files can be switched between Preview (预览) and Source (原文). Other files are shown as they are.
+- Markdown files can be switched between Preview (预览) and Source (原文). Other files are shown as they are. Code is colored by language and follows the light or dark theme.
 - Only the beginning of a large file is shown: 1 MB for Markdown and 64 KB for others. Binary files, files starting with a dot, and symbolic links cannot be viewed here.
 
 ### Preview a statement

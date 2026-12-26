@@ -9,6 +9,7 @@ import type { ReactElement } from 'react'
 import type { GitChange, GitDiff, GitPushPlan, GitState, GitVersion, ProblemEntry } from '../api/contract.ts'
 import { fetchGit, fetchGitDiff, fetchGitVersions, type ApiResult } from './api.js'
 import { localTime } from './checks.js'
+import { CodeText } from './code.js'
 import { BranchIcon, CheckIcon, RefreshIcon, UploadIcon } from './icons.js'
 import type { RunAction } from './shared.js'
 
@@ -60,7 +61,7 @@ function DiffText(props: { readonly result: ApiResult<GitDiff> | undefined }): R
   if (!result.ok) return <p className="aho-form-error">{result.error}</p>
   return (
     <>
-      <pre className="aho-pre">{result.value.text === '' ? '没有文字改动' : result.value.text}</pre>
+      {result.value.text === '' ? <p className="aho-hint">没有文字改动</p> : <CodeText className="aho-pre" text={result.value.text} language="diff" />}
       {result.value.truncated ? <p className="aho-hint">内容过长，只显示开头部分。</p> : null}
     </>
   )

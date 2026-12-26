@@ -41,6 +41,9 @@ Items you have not changed follow the built-in preset that the copy came from:
 | Contest description (比赛说明) | The description used when creating a contest on a judge. You can use `{{比赛名称}}` (contest name), `{{开始时间}}` (start time), and others |
 | Topics and difficulty (知识点与难度) | See the [next section](#topics-and-difficulty) |
 
+Markdown templates such as the editorial and statement open in Preview (预览). Switch to Source (原文) to edit, or to Two columns (两栏) to see the result while you type.
+The preview includes unsaved changes and shades the fill-in notes in `{{ }}`. The code template has no preview; its editor shows syntax colors directly.
+
 The languages are printed on the cover and told to the agent. They do not change which languages the judge accepts.
 
 ### Contest series

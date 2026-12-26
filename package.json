@@ -118,6 +118,7 @@
     "@types/react": "~19.3.4",
     "@types/react-dom": "~19.3.0",
     "@vscode/markdown-it-katex": "^1.1.2",
+    "highlight.js": "^11.13.0",
     "katex": "^0.16.47",
     "markdown-it": "^14.3.4",
     "react": "^19.3.1",

@@ -9,3 +9,4 @@ import katexPlugin from '@vscode/markdown-it-katex'
 
 // 插件的类型引用 CommonJS 版的 markdown-it 声明，与这里的 ESM 版不互通，运行时是同一个库。
 export const markdownItKatex = katexPlugin.default as unknown as PluginWithOptions<KatexOptions>
+export { highlight, markSlots } from './highlight.js'

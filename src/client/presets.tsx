@@ -3,12 +3,14 @@
  *
  * @module @muyangplus/algohone/client/presets
  */
-import { useEffect, useState } from 'react'
-import type { ReactElement } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactElement, RefObject } from 'react'
 
 import { CONTEST_LANGUAGES, CPP_STANDARDS, MAX_TIME_FACTOR, OPTIMIZE_LEVELS, RELAXED_LANGUAGES, STATEMENT_PARTS, TEMPLATE_LABELS } from '../api/contract.js'
-import type { ContestLanguage, ContestRule, CppStandard, OptimizeLevel, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, RelaxedLanguage, StatementPartKey, TemplateKind, WorkbenchState } from '../api/contract.js'
-import { fetchPreset } from './api.js'
+import type { ContestLanguage, ContestRule, CppStandard, OptimizeLevel, Preset, PresetCover, PresetDetail, PresetItem, PresetParts, PresetRules, RelaxedLanguage, RenderedMarkdown, StatementPartKey, TemplateKind, WorkbenchState } from '../api/contract.js'
+import { fetchPreset, fetchPreview, KATEX_STYLESHEET } from './api.js'
+import type { ApiResult } from './api.js'
+import { CodeEditor } from './code.js'
 import { PlusIcon, TrashIcon } from './icons.js'
 import { DetailHead, SplitView } from './layout.js'
 import type { RunAction } from './shared.js'
@@ -195,23 +197,76 @@ function EditorButtons(props: { readonly disabled: boolean; readonly changed: bo
   )
 }
 
+type TextView = 'preview' | 'source' | 'both'
+
+const TEXT_VIEWS: Readonly<Record<TextView, string>> = { preview: '预览', source: '原文', both: '两栏' }
+
+/** Wait for a pause in typing before rendering again. */
+const PREVIEW_DELAY_MS = 250
+
+/** The draft as it will look. The previous result stays on screen while a new one is on its way. */
+function TemplatePreview(props: { readonly text: string; readonly pane: RefObject<HTMLDivElement | null> }): ReactElement {
+  const { text } = props
+  const [result, setResult] = useState<ApiResult<RenderedMarkdown> | null>(null)
+  const first = useRef(true)
+  useEffect(() => {
+    let current = true
+    const timer = setTimeout(() => {
+      first.current = false
+      void fetchPreview(text).then((next) => { if (current) setResult(next) })
+    }, first.current ? 0 : PREVIEW_DELAY_MS)
+    return () => { current = false; clearTimeout(timer) }
+  }, [text])
+  return (
+    <div ref={props.pane} className="aho-template-preview" role="region" aria-label="预览" tabIndex={0}>
+      <link rel="stylesheet" href={KATEX_STYLESHEET} />
+      {text.trim() === '' ? <p className="aho-hint">没有内容</p>
+        : result === null ? <p className="aho-hint">正在渲染…</p>
+          : !result.ok ? <p className="aho-form-error">{result.error}</p> : (
+            <>
+              {result.value.warnings.map((warning, index) => <p key={index} className="aho-form-error">{warning}</p>)}
+              <div className="aho-statement" dangerouslySetInnerHTML={{ __html: result.value.html }} />
+            </>
+          )}
+    </div>
+  )
+}
+
 function TextEditor(props: EditorProps<string> & { readonly kind: TemplateKind; readonly preset: PresetDetail }): ReactElement {
   const { kind, preset, readOnly } = props
   const { text, example, path } = preset.texts[kind]
   const [draft, setDraft] = useState(text === '' && !readOnly ? example : text)
+  const code = kind === 'code'
+  const [view, setView] = useState<TextView>(code ? 'source' : 'preview')
+  const pane = useRef<HTMLDivElement>(null)
+  const follow = (ratio: number): void => {
+    if (pane.current !== null) pane.current.scrollTop = ratio * (pane.current.scrollHeight - pane.current.clientHeight)
+  }
   return (
-    <div className="aho-preset-editor">
-      <textarea
-        className="aho-input aho-textarea aho-source"
-        aria-label={TEMPLATE_LABELS[kind]}
-        rows={kind === 'requirements' || kind === 'contest' ? 10 : 18}
-        spellCheck={false}
-        readOnly={readOnly}
-        value={draft}
-        placeholder={readOnly ? '没有设置' : undefined}
-        disabled={props.disabled}
-        onChange={(event) => setDraft(event.target.value)}
-      />
+    <div className="aho-preset-editor is-text">
+      {code ? null : (
+        <div className="aho-files-mode" role="group" aria-label="显示方式">
+          {(Object.keys(TEXT_VIEWS) as TextView[]).map((key) => (
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>{TEXT_VIEWS[key]}</button>
+          ))}
+        </div>
+      )}
+      <div className={view === 'both' ? 'aho-template is-both' : 'aho-template'}>
+        {view === 'preview' ? null : (
+          <CodeEditor
+            value={draft}
+            language={code ? 'cpp' : 'markdown'}
+            label={TEMPLATE_LABELS[kind]}
+            rows={kind === 'requirements' || kind === 'contest' ? 12 : 22}
+            readOnly={readOnly}
+            disabled={props.disabled}
+            placeholder={readOnly ? '没有设置' : undefined}
+            onChange={setDraft}
+            onScroll={follow}
+          />
+        )}
+        {view === 'source' ? null : <TemplatePreview text={draft} pane={pane} />}
+      </div>
       <span className="aho-hint">{TEXTS[kind].editing}{preset.changed.includes(kind) || (readOnly && text !== '') ? <>位置：<code className="aho-code">{path}</code></> : null}</span>
       {readOnly ? null : (
         <EditorButtons disabled={props.disabled} changed={preset.changed.includes(kind)} onReset={() => props.onSave(null)} onCancel={props.onCancel} onSave={() => props.onSave(draft)} />
