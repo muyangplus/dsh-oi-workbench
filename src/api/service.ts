@@ -1254,7 +1254,7 @@ export class WorkbenchService {
         // Only what this suggestion changes: the other tags may change with another one that is confirmed at the same time.
         const without = (tags: readonly string[], others: readonly string[]): string => tags.filter((tag) => !others.includes(tag)).join('、')
         return {
-          title: tag, before: `不在知识点列表中，${planned.edits.length} 道题在用`, after: planned.summary,
+          title: tag, before: `不在知识点列表中，${planned.used} 道题在用`, after: planned.summary,
           details: planned.edits.map(({ name, before, after }) => `${name}：${without(before, after)} → ${without(after, before) || '去掉'}`),
         }
       },

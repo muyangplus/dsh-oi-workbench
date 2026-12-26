@@ -50,6 +50,8 @@ export interface TagPlan {
   readonly tags: readonly string[]
   /** The topic that gets the tag as an alias. */
   readonly target?: Topic
+  /** How many problems have one of the tags, also those that need no edit because the tag becomes a topic as it is. */
+  readonly used: number
   readonly edits: readonly TagEdit[]
 }
 
@@ -78,6 +80,7 @@ export function planTagChange(tag: string, change: TagChange, preset: Pick<Prese
     names,
     tags,
     ...(target === undefined ? {} : { target }),
+    used: usedBy(tags).length,
     edits: usedBy(tags).map(({ name, path, badges }) => ({ name, path, before: badges.tags, after: replaceListed(badges.tags, tags, names, resolve) }))
       .filter(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after)),
   })
