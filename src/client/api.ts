@@ -25,6 +25,7 @@ import type {
   ProblemFileText,
   ScoreBook, ProblemStatement,
   PublishJob,
+  RenderedMarkdown,
   SavedCheck,
   SharedProgram,
   VerifyJob,
@@ -66,6 +67,9 @@ const LONG_ACTION_TIMEOUTS_MS: Partial<Record<WorkbenchAction['kind'], number>> 
   'contest-analyze': 33 * 60_000,
   'update-install': 15 * 60_000,
   'git-push': 12 * 60_000,
+  'git-move': 31 * 60_000,
+  'git-copy': 31 * 60_000,
+  'git-relocate': 61 * 60_000,
 }
 
 /** Uploading and unpacking a package with large data. */
@@ -171,6 +175,11 @@ export function fetchProgram(name: SharedProgram): Promise<ApiResult<string>> {
 /** Read the texts and topics of one template preset. */
 export function fetchPreset(id: string): Promise<ApiResult<PresetDetail>> {
   return request<PresetDetail>(`/preset?id=${encodeURIComponent(id)}`, { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Render a Markdown template, which may be an unsaved draft. */
+export function fetchPreview(text: string): Promise<ApiResult<RenderedMarkdown>> {
+  return request<RenderedMarkdown>('/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }, STATE_TIMEOUT_MS)
 }
 
 /** Read the saved results of the checks of one problem. */

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { CommandResult, PublishJob } from '../api/contract.js';
+import type { Instruction } from './send.js';
 /** One entry of the command log drawer. */
 export interface LogEntry {
     readonly title: string;
@@ -13,6 +14,8 @@ export interface LogEntry {
     };
     /** Directory or name of the problem the command ran on. */
     readonly problem?: string;
+    /** Hands the result to an agent. */
+    readonly prompt?: Instruction;
 }
 /** Log entry of one publication. */
 export declare function publishLog(job: PublishJob): LogEntry;

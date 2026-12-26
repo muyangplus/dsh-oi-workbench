@@ -6,13 +6,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 
-import type { ScoreBook, ScoreContest, WorkbenchState } from '../api/contract.js'
+import type { ProblemEntry, ScoreBook, ScoreContest, WorkbenchState } from '../api/contract.js'
 import { isUncertain, isWeak, levelRows, pickGroupFor, studentRows, topicRows, WEAK } from '../api/multi.js'
 import type { Cell, TopicGroupRow } from '../api/multi.js'
 import { fetchScores } from './api.js'
+import { factsPrompt } from './flow.js'
 import { DetailHead, Highlight, SplitView } from './layout.js'
 import type { PickStart } from './pick.js'
 import { ScoresPage } from './scores.js'
+import { SendPrompt } from './send.js'
 import type { RunAction } from './shared.js'
 
 /** The two halves of the contests page. */
@@ -154,7 +156,7 @@ export function MultiPage(props: {
       {error !== null ? <div className="aho-banner is-error" role="alert"><span>{error}</span></div>
         : book === null ? <p className="aho-hint" role="status">正在读取成绩…</p>
           : managing ? <ScoresPage book={book} state={state} hidden={hidden} onHide={hide} disabled={props.disabled} run={props.run} onClose={() => setManaging(false)} onBook={setBook} onOpenContest={props.onOpenContest} />
-            : <Analysis book={book} contests={contests} hidden={hidden} onHide={hide} disabled={props.disabled} onPick={props.onPick} onManage={() => setManaging(true)} />}
+            : <Analysis book={book} contests={contests} hidden={hidden} onHide={hide} disabled={props.disabled} problems={state.problems} onPick={props.onPick} onManage={() => setManaging(true)} />}
     </SplitView>
   )
 }
@@ -162,6 +164,8 @@ export function MultiPage(props: {
 function Analysis(props: {
   readonly book: ScoreBook
   readonly contests: readonly ScoreContest[]
+  /** Problems of the workbench. */
+  readonly problems: readonly ProblemEntry[]
   readonly hidden: boolean
   readonly onHide: (value: boolean) => void
   readonly disabled: boolean
@@ -212,7 +216,10 @@ function Analysis(props: {
 
   const weak = rows.filter(isWeak)
   const chosen = weak.filter(({ name }) => !skipped.has(name))
-  const untagged = contests.flatMap((contest) => contest.problems).filter(({ topics }) => topics.length === 0).length
+  const bare = contests.flatMap((contest) => contest.problems).filter(({ topics }) => topics.length === 0).map(({ name }) => name)
+  const untagged = bare.length
+  // Those that were deleted or renamed cannot be tagged.
+  const taggable = props.problems.filter((problem) => bare.includes(problem.name))
   const undecided = book.suggestions.filter(({ ids }) => ids.every((id) => present.has(id))).length
   const below = (group: TopicGroupRow): string => {
     const all = studentRows(book, contests, group.name)
@@ -252,6 +259,7 @@ function Analysis(props: {
           </Heat>
         )}
         {untagged === 0 ? null : <p className="aho-hint aho-warn">有 {untagged} 道题没有知识点或已经找不到，没有计入上表。</p>}
+        {taggable.length === 0 ? null : <div className="aho-row"><SendPrompt {...factsPrompt(taggable)} action={`让 agent 判断这 ${taggable.length} 道题的知识点`} /></div>}
       </section>
       <section className="aho-section">
         <h3>薄弱点</h3>

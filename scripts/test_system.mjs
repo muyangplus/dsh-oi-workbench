@@ -34,6 +34,7 @@ function sandbox(t) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: `${bin}${delimiter}${process.env.PATH}` }
   for (const name of ['HOME', 'ROOT', 'PYTHON']) for (const prefix of ['AHO_', 'OIWB_']) delete env[prefix + name] // 含旧名称
   delete env.CLAUDE_PROJECT_DIR
+  delete env.DSH_HOME
   // 假的 claude 命令只记录参数，避免测试改动真实的 Claude Code 配置。
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "$@" >> "$HOME/claude.log"\n')
   chmodSync(join(bin, 'claude'), 0o755)
@@ -423,6 +424,36 @@ test('题面包含的部分：预设决定新题，单题可以单独选择，�
   await act('parts', null, id)
   assert.deepEqual((await service.preset(id)).parts, { hide: [], misleading: false })
   for (const value of [{ hide: ['输入格式'], misleading: false }, { hide: ['explanation'], misleading: true }, { hide: [] }]) await assert.rejects(act('parts', value), /题面|样例解释/)
+})
+
+test('模板预览：标出填写说明，代码块高亮，不执行原始 HTML', async () => {
+  const { renderTemplate, renderStatement } = await import('../lib/api/statement.js')
+  const { html, warnings } = await renderTemplate([
+    '{{外层 {{内层}} 与 $n$}}，$1\\le n\\le {{上限}}$，$O({{10^2}})$，没有结束的 {{ 括号', '', '<script>x</script>', '', '![图](pic.png)', '',
+    '```cpp', 'int a[2][2] = {{1, 2}}; // {{说明}}', '```', '', '```', '{{小样例}} <1', '```',
+  ].join('\n'))
+  assert.match(html, /^<p><span class="aho-slot">外层 <span class="aho-slot">内层<\/span> 与 <span class="katex">/)
+  assert.equal(html.match(/class="enclosing aho-slot"/g)?.length, 2, '公式中的填写说明')
+  assert.ok(html.includes('没有结束的 {{ 括号') && !html.includes('<script') && !html.includes('katex-error'))
+  assert.ok(html.includes('<span class="aho-hl-type">int</span>') && html.includes('}}; <span class="aho-hl-comment">'))
+  assert.ok(html.includes('<span class="aho-slot">小样例</span> &lt;1'))
+  assert.deepEqual(warnings, ['图片没有显示：pic.png'])
+  const plain = (await renderStatement('{{x}} $\\htmlClass{a}{x}$', ROOT)).html
+  assert.ok(plain.includes('{{x}}') && !plain.includes('class="enclosing a"'), '题面不受影响')
+  for (const kind of ['solution', 'statement']) assert.deepEqual((await renderTemplate(readFileSync(join(ROOT, `skills/algohone/templates/${kind}.md`), 'utf8'))).warnings, [], kind)
+})
+
+test('代码配色：默认蓝色，选择后保存，文件损坏时回到默认', async (t) => {
+  const { home } = sandbox(t)
+  const { WorkbenchService } = await import('../lib/api/service.js')
+  const service = new WorkbenchService({ rootDir: join(home, 'bank'), homeDir: join(home, 'data') })
+  const theme = async () => (await service.state()).codeTheme
+  assert.equal(await theme(), 'blue')
+  await service.act({ kind: 'code-theme', theme: 'purple' })
+  assert.equal(await theme(), 'purple')
+  await assert.rejects(service.act({ kind: 'code-theme', theme: 'toString' }), /没有这种代码配色/)
+  put(join(home, 'data/appearance.json'), 'null')
+  assert.equal(await theme(), 'blue')
 })
 
 test('题目文件：按用途列出，只读取题目目录中的文本，大文件只给开头', posix, async (t) => {
@@ -1227,6 +1258,86 @@ test('OpenCode 内置面板随接入安装、更新与卸载', (t) => {
   assert.ok(!shared.includes(home), '项目级面板会随仓库共享，不能含本机路径')
 })
 
+/** 假的 dsh 命令：像真实的那样改写 profile 的 package.json，并记录收到的参数。 */
+const FAKE_DSH = `#!/usr/bin/env node
+const { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const [, , , profile, verb, ...rest] = process.argv.slice(1)
+appendFileSync(join(process.env.HOME, 'dsh.log'), process.argv.slice(2).join(' ') + '\\n')
+if (existsSync(join(process.env.HOME, 'offline'))) { console.error('request failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org'); process.exit(1) }
+const dir = join(process.env.HOME, '.dsh/profiles', profile)
+const file = join(dir, 'package.json')
+const manifest = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { dsh: {} }
+manifest.dependencies ??= {}
+for (const arg of rest.filter((item) => !item.startsWith('--'))) {
+  const at = arg.lastIndexOf('@')
+  const [name, version] = verb === 'add' ? [arg.slice(0, at), arg.slice(at + 1)] : [arg]
+  const target = join(dir, 'node_modules', name)
+  if (verb === 'remove') { delete manifest.dependencies[name]; rmSync(target, { recursive: true, force: true }); continue }
+  manifest.dependencies[name] = '^' + version
+  mkdirSync(target, { recursive: true })
+  writeFileSync(join(target, 'package.json'), JSON.stringify({ name, version }))
+}
+mkdirSync(dir, { recursive: true })
+writeFileSync(file, JSON.stringify(manifest))
+`
+
+test('DeepSeek Harness 用 dsh 命令安装、更新与移除插件', posix, (t) => {
+  const { home, env, run } = sandbox(t)
+  const name = '@muyangplus/algohone'
+  const web = join(home, '.dsh/profiles/web')
+  const log = () => readFileSync(join(home, 'dsh.log'), 'utf8').trim().split('\n')
+  const install = (dir, dependency, installed, spec = `^${installed}`) => {
+    const manifest = existsSync(join(dir, 'package.json')) ? json(join(dir, 'package.json')) : { dsh: {}, dependencies: {} }
+    manifest.dependencies[dependency] = spec
+    put(join(dir, 'package.json'), JSON.stringify(manifest))
+    put(join(dir, 'node_modules', dependency, 'package.json'), JSON.stringify({ name: dependency, version: installed }))
+  }
+
+  // 找不到命令时给出可以照抄的命令。只保留 node 所在的目录，避免用到这台电脑上真实的 dsh。
+  const bare = spawnSync(process.execPath, [CLI, 'install', '-a', 'dsh'], { cwd: home, encoding: 'utf8', env: { ...env, PATH: join(home, 'bin') } })
+  assert.equal(bare.status, 2)
+  assert.ok(bare.stderr.includes(`没有找到 dsh 命令`) && bare.stderr.includes(`dsh plugin --profile web add ${name}@${version}`), bare.stderr)
+
+  put(join(home, 'bin/dsh'), FAKE_DSH)
+  chmodSync(join(home, 'bin/dsh'), 0o755)
+  assert.match(run('list').out, /DeepSeek Harness\n {2}插件 {2}未安装/)
+  assert.equal(run('install', '-a', 'dsh', '--dry-run').code, 0)
+  assert.equal(run('install', '-a', 'all').code, 0)
+  assert.ok(!existsSync(join(home, 'dsh.log')), '--dry-run 与 all 都不调用 dsh')
+  for (const extra of [['--link'], ['--skill-only'], ['-p', '.']]) assert.equal(run('install', '-a', 'dsh', ...extra).code, 2)
+
+  const added = run('install', '-a', 'dsh')
+  assert.equal(added.code, 0, added.err)
+  assert.deepEqual(log(), [`plugin --profile web add ${name}@${version}`])
+  assert.ok(run('list').out.includes(`插件  已安装 v${version}`))
+
+  // 旧版本可以更新；失败时说明原因。
+  install(web, name, '0.0.1')
+  assert.match(run('list').out, /插件 {2}可更新 v0\.0\.1/)
+  put(join(home, 'offline'), '')
+  assert.match(run('install', '-a', 'dsh').err, /域名解析失败/)
+  rmSync(join(home, 'offline'))
+  // 改名前的插件不能与新的同时存在：装好新的以后移除。
+  install(web, '@muyangplus/oi-workbench', '0.5.0') // 旧名称
+  assert.equal(run('install', '-a', 'dsh').code, 0)
+  assert.deepEqual(log().slice(-2), [`plugin --profile web add ${name}@${version}`, 'plugin --profile web remove @muyangplus/oi-workbench']) // 旧名称
+  assert.deepEqual(Object.keys(json(join(web, 'package.json')).dependencies), [name])
+
+  assert.equal(run('uninstall', '-a', 'dsh').code, 0)
+  assert.match(run('list').out, /插件 {2}未安装/)
+  assert.match(run('uninstall', '-a', 'dsh').out, /没有需要卸载/)
+
+  // 装在其他 profile 时沿用它；从 GitHub 安装的更新时不换来源。
+  const custom = join(home, '.dsh/profiles/custom')
+  install(custom, name, '0.0.1', 'github:muyangplus/algohone')
+  run('install', '-a', 'dsh')
+  assert.equal(log().at(-1), 'plugin --profile custom add github:muyangplus/algohone')
+  // 链接到本机目录的不提示更新。
+  install(custom, name, '0.0.1', 'link:../algohone')
+  assert.match(run('list').out, /插件 {2}已安装 v0\.0\.1/)
+})
+
 test('--link 与 --dry-run', (t) => {
   const { home, run, shared, app } = sandbox(t)
   assert.equal(run('install', '-a', 'cursor', '--dry-run').code, 0)
@@ -1562,6 +1673,49 @@ test('知识点列表：搜索、筛选、计数、排序与页码', async () =>
   assert.equal(pages(3, 6), '1 2 3 4 5 6', '只隔一页时直接写出页码')
 })
 
+test('列表里没有的标签：并入、添加、只改题目，确认前看到的与写入的一致', posix, async (t) => {
+  const { home } = sandbox(t)
+  const root = join(home, 'bank')
+  bankProblem(home, 'a', { tags: ['树状 数组优化', 'BIT', '贪心'] })
+  bankProblem(home, 'b', { tags: ['树状数组优化'] })
+  bankProblem(home, 'c', { tags: ['末日算法', '贪心', '杂题'] })
+  const { WorkbenchService } = await import(pathToFileURL(join(ROOT, 'lib/api/service.js')))
+  const { planTagChange, unlistedTags } = await import(pathToFileURL(join(ROOT, 'lib/api/tag-change.js')))
+  const service = new WorkbenchService({ rootDir: root, homeDir: join(home, 'data') })
+  const listed = async () => unlistedTags((await service.state()).problems, (await service.preset()).topics).map(({ tag, problems }) => [tag, problems.length])
+  const tagsOf = (name) => json(join(root, name, 'spec.json')).tags
+  // 写入的结果必须等于面板上显示的改动。
+  const settle = async (tag, change) => {
+    const plan = planTagChange(tag, change, await service.preset(), (await service.state()).problems)
+    const { message } = await service.act({ kind: 'tag-settle', tag, change })
+    for (const { name, after } of plan.edits) assert.deepEqual(tagsOf(name), after, name)
+    return message
+  }
+
+  assert.deepEqual(await listed(), [['树状 数组优化', 2], ['末日算法', 1], ['杂题', 1]], '只差空格的是同一个标签')
+  assert.match(await settle('树状数组优化', { how: 'alias', into: 'bit' }), /作为「树状数组」的别名，改了 2 道题的标签/)
+  assert.deepEqual([tagsOf('a'), tagsOf('b')], [['BIT', '贪心'], ['树状数组']], '题目已有这个知识点时不重复写')
+  assert.ok((await service.preset('xcpc')).topics.find((topic) => topic.name === '树状数组').aliases.includes('树状数组优化'), '别名由所有预设共用')
+
+  assert.match(await settle('末日算法', { how: 'add', name: '蔡勒公式', group: '数论', difficulty: 4 }), /添加知识点「蔡勒公式」/)
+  const added = (await service.preset()).topics.find((topic) => topic.name === '蔡勒公式')
+  assert.deepEqual([added.aliases, added.group, added.difficulty], [['末日算法'], '数论', 4])
+  await settle('杂题', { how: 'replace', topics: ['模拟', 'BIT'] })
+  assert.deepEqual(tagsOf('c'), ['蔡勒公式', '贪心', '模拟', '树状数组'])
+  assert.deepEqual(await listed(), [])
+
+  bankProblem(home, 'd', { tags: ['待定', '贪心'] })
+  for (const [tag, change, reason] of [
+    ['贪心', { how: 'replace', topics: [] }, /已经在知识点列表里/], ['没人用', { how: 'replace', topics: [] }, /没有题目在用/],
+    ['待定', { how: 'alias', into: '没有这个' }, /列表里没有知识点/], ['待定', { how: 'add', name: 'BIT', group: '数论', difficulty: 4 }, /已经是知识点/],
+    ['待定', { how: 'add', name: '待定', group: '没有', difficulty: 4 }, /没有大类/], ['待定', { how: 'add', name: '待定', group: '数论', difficulty: 11 }, /难度需为/],
+    ['待定', { how: 'x' }, /change 无效/],
+  ]) await assert.rejects(service.act({ kind: 'tag-settle', tag, change }), reason)
+  assert.deepEqual(tagsOf('d'), ['待定', '贪心'])
+  await settle('待定', { how: 'replace', topics: [] })
+  assert.deepEqual(tagsOf('d'), ['贪心'])
+})
+
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   const { home, env } = sandbox(t)
   const root = workspace(home)
@@ -1573,7 +1727,7 @@ test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   const { result } = await client.send('tools/list')
   assert.deepEqual(result.tools.map((tool) => tool.name).sort(), [
     'algohone_build', 'algohone_check', 'algohone_contest_build', 'algohone_contest_pick', 'algohone_contest_save', 'algohone_contest_solutions', 'algohone_doctor', 'algohone_generate', 'algohone_import', 'algohone_inbox', 'algohone_inbox_done', 'algohone_judge',
-    'algohone_oj_test', 'algohone_preset', 'algohone_review', 'algohone_similar', 'algohone_status', 'algohone_stress', 'algohone_validate', 'algohone_verify',
+    'algohone_oj_test', 'algohone_preset', 'algohone_propose', 'algohone_review', 'algohone_similar', 'algohone_status', 'algohone_stress', 'algohone_validate', 'algohone_verify',
   ])
   const status = JSON.parse((await client.call('algohone_status')).text)
   assert.equal(status.root, root)
@@ -1712,7 +1866,7 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   assert.equal((await hit('/', { headers: { cookie, host: `evil.example:${url.port}` } })).status, 403)
   const state = JSON.parse((await hit('/algohone/api/state', { headers: { cookie } })).text).value
   assert.equal(state.host, 'standalone')
-  assert.equal(state.environments.length, 12)
+  assert.equal(state.environments.length, 13)
   const problem = state.problems.find((entry) => entry.badges.hasProblemMd)
   const statement = (headers) => hit(`/algohone/api/statement?dir=${encodeURIComponent(problem.path)}`, { headers })
   assert.equal((await statement({})).status, 403)
@@ -1724,6 +1878,10 @@ test('独立面板：令牌、Host 与来源校验，以及环境接入', async 
   assert.match(css.headers['content-type'], /^text\/css/)
   const font = /url\(([^)]+)\)/.exec(css.text)[1]
   assert.equal((await hit(`/algohone/api/katex/${font}`, { headers: { cookie } })).headers['content-type'], 'font/woff2')
+  const preview = (body, headers = { cookie, origin: url.origin }) => hit('/algohone/api/preview', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })
+  assert.equal((await preview('{"text":"# x"}', { origin: url.origin })).status, 403)
+  assert.equal(JSON.parse((await preview('{"text":"# {{题名}}"}')).text).value.html, '<h1><span class="aho-slot">题名</span></h1>\n')
+  assert.deepEqual([(await preview('null')).status, (await preview('{')).status, (await preview('{"text":"x"}', { cookie, origin: url.origin, 'content-type': 'text/plain' })).status], [400, 400, 415])
   const pack = spawnSync(process.execPath, [CLI, 'build', problem.path, '--target', 'hydro', '--root', root], { cwd: root, env, encoding: 'utf8' })
   assert.equal(pack.status, 0, pack.stderr)
   const zip = readFileSync(`${problem.path}.zip`)
@@ -1827,6 +1985,91 @@ test('面板发送指令：排队、只被取走一次、报告结果与撤回',
     await stopped.done
     assert.deepEqual(service.inbox.state().listeners, [], '停止等待后不再显示为正在接收')
   }
+})
+
+test('导入后有需要核对的事项时，提供交给 agent 的指令', async (t) => {
+  // 界面源码不单独编译到 lib，这里现场转换；没有安装开发依赖时跳过。
+  const typescript = await import('typescript').then((module) => module.default, () => undefined)
+  if (typescript === undefined) return t.skip('没有安装 typescript')
+  const source = readFileSync(join(ROOT, 'src/client/flow.ts'), 'utf8')
+  const { outputText } = typescript.transpileModule(source, { compilerOptions: { module: typescript.ModuleKind.ESNext, target: typescript.ScriptTarget.ES2022 } })
+  const { outputPrompt } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
+  const entry = (stdout) => ({ kind: 'import', title: '导入 a.zip', ok: true, message: '', imported: ['P1'], command: { stdout, stderr: '' } })
+  // import_package.py 输出的提醒带缩进。
+  const prompt = outputPrompt(entry('[ok] 苹果（Hydro）-> /ws/P1\n     [note] 包里没有可以使用的标程\n[result] 导入 1 道题'))
+  assert.match(prompt.text, /核对刚导入的题目 P1/)
+  assert.match(prompt.text, /包里没有可以使用的标程/)
+  assert.equal(prompt.about, 'P1')
+  assert.equal(outputPrompt(entry('[ok] 苹果（Hydro）-> /ws/P1\n[result] 导入 1 道题')), undefined)
+})
+
+test('agent 的修改建议：先保存，用户确认后才写入，内容变化时拒绝', async (t) => {
+  const { home, env } = sandbox(t)
+  const root = workspace(home)
+  const data = join(home, 'data')
+  const { WorkbenchService } = await import('../lib/api/service.js')
+  const service = new WorkbenchService({ rootDir: root, homeDir: data, python: 'python3' })
+  const file = join(root, 'apple/spec.json')
+  const before = readFileSync(file, 'utf8')
+  const facts = () => { const { difficulty, tags } = json(file); return { difficulty, tags } }
+  const waiting = async () => (await service.state()).proposals
+  const pick = ({ key, before: old, after }) => ({ key, before: old, after })
+  const client = mcpClient(t, { cwd: root, env: { ...env, AHO_HOME: data }, name: 'codex-mcp-client' })
+  await client.open()
+  const propose = (...items) => client.call('algohone_propose', { kind: 'problem-facts', items, note: '只看了一道' })
+
+  for (const [item, message] of [
+    [{ dir: 'apple', difficulty: 7 }, /第 1 条：缺少 reason/],
+    [{ dir: 'apple', reason: 'x' }, /至少写一项/],
+    [{ dir: 'apple', difficulty: 11, reason: 'x' }, /难度应为/],
+    [{ dir: 'apple', tags: ['没有的知识点'], reason: 'x' }, /列表中没有 没有的知识点/],
+    [{ dir: '..', difficulty: 3, reason: 'x' }, /不在工作台根目录内/],
+  ]) {
+    const refused = await propose({ dir: 'apple', difficulty: 7, reason: '好的一条' }, item)
+    const alone = await propose(item)
+    assert.ok(refused.isError && alone.isError && message.test(alone.text), alone.text)
+  }
+  assert.deepEqual(await waiting(), [], '有一条不正确时全部不保存')
+
+  assert.match((await propose({ dir: 'apple', difficulty: 7, tags: ['BIT', '贪心'], reason: '需要数据结构' })).text, /已保存 1 条建议，还没有写入/)
+  assert.equal(readFileSync(file, 'utf8'), before, '确认前不改动题目')
+  const [first] = await waiting()
+  assert.deepEqual([first.agent, first.note, first.items.length, first.items[0].title, first.items[0].reason], ['Codex', '只看了一道', 1, 'apple', '需要数据结构'])
+  assert.match(first.items[0].after, /^难度 7，.*贪心$/)
+
+  // 新的建议代替同一道题的旧建议。
+  await propose({ dir: 'apple', difficulty: 8, reason: '再看了一遍' })
+  const [second, ...rest] = await waiting()
+  assert.equal(rest.length, 0)
+  const { id, items: [item] } = second
+  assert.match((await service.act({ kind: 'proposal-edit', id, key: item.key, data: { dir: 'apple', difficulty: 6 } })).message, /还没有写入/)
+  await assert.rejects(service.act({ kind: 'proposal-edit', id, key: item.key, data: { dir: 'apple', difficulty: 99 } }), /难度应为/)
+  const stale = await service.act({ kind: 'proposal-apply', id, items: [pick(item)] })
+  assert.ok(!stale.ok && /请重新核对/.test(stale.message), '用户看到的内容已经变化')
+  assert.equal(readFileSync(file, 'utf8'), before)
+  const [{ items: [now] }] = await waiting()
+  assert.equal(now.reason, '再看了一遍', '修改后保留理由')
+  const applied = await service.act({ kind: 'proposal-apply', id, items: [pick(now)] })
+  assert.ok(applied.ok, applied.message)
+  assert.deepEqual(facts(), { difficulty: 6, tags: JSON.parse(before).tags }, '没有写的一项不变')
+  assert.deepEqual(applied.state.proposals, [])
+  await assert.rejects(service.act({ kind: 'proposal-apply', id, items: [pick(now)] }), /已经处理过/)
+
+  assert.match((await propose({ dir: 'apple', difficulty: 6, reason: '不变' })).text, /与现状相同/)
+  await propose({ dir: 'apple', difficulty: 9, reason: '更难' })
+  if (process.platform !== 'win32') assert.equal(lstatSync(join(data, 'proposals', readdirSync(join(data, 'proposals'))[0])).mode & 0o077, 0, '只有当前用户能读')
+  const elsewhere = new WorkbenchService({ rootDir: join(home, 'bin'), homeDir: data, python: 'python3' })
+  assert.deepEqual((await elsewhere.state()).proposals, [], '其他工作台看不到')
+  assert.deepEqual((await service.act({ kind: 'proposal-dismiss', id: (await waiting())[0].id })).state.proposals, [])
+  assert.equal(facts().difficulty, 6)
+
+  // 没有 MCP 工具时用命令提交。
+  put(join(home, 'p.json'), JSON.stringify({ kind: 'problem-facts', items: [{ dir: 'apple', difficulty: 5, reason: '偏易' }] }))
+  const cli = (...args) => spawnSync(process.execPath, [CLI, 'propose', ...args, '--root', root], { cwd: home, env: { ...env, AHO_HOME: data }, encoding: 'utf8' })
+  assert.match(cli(join(home, 'p.json')).stdout, /已保存 1 条建议/)
+  assert.equal((await waiting()).length, 1)
+  put(join(home, 'bad.json'), '{"kind":"nope","items":[]}')
+  assert.match(cli(join(home, 'bad.json')).stderr, /未知的建议类型/)
 })
 
 test('MCP：接收面板的指令，Claude Code 改用后台命令等待', async (t) => {

@@ -13,6 +13,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import z from '@deepseek-ai/schemastery'
 import { ProcessCredentials, type CredentialStore } from './api/credentials.js'
 import { progressLine } from './api/progress.js'
+import { PROPOSAL_FORMATS, proposalText } from './api/proposals.js'
 import { createRoutes, requireAddressHost } from './api/routes.js'
 import { findPython } from './api/command.js'
 import { presetSummary, WorkbenchService } from './api/service.js'
@@ -134,4 +135,23 @@ export function apply(ctx: Context, config: Config): void {
       return service.inbox.finish(id, ok, summary) ? '已记录' : '没有这条指令，可能已在面板中移除'
     },
   })), 'algohone: inbox tool')
+
+  // ── Suggestions that the user confirms in the panel ──
+  ctx.effect(() => ctx.tools.register(defineTool({
+    name: 'algohone_propose',
+    description: '提交修改建议。只保存建议，不改动任何文件，用户在算砚面板中逐条确认后才写入。用户要求判断或整理某类内容、并在面板中确认时使用；有一条不正确时全部不保存，修正后重新提交。'
+      + `kind 与 items 的写法：${Object.entries(PROPOSAL_FORMATS).map(([kind, format]) => `${kind}：${format}`).join('；')}`,
+    parameters: {
+      kind: { type: 'string', required: true, description: `建议的类型：${Object.keys(PROPOSAL_FORMATS).join('、')}` },
+      items: { type: 'array', required: true, description: '全部建议，写法见工具说明' },
+      note: { type: 'string', description: '对这批建议的说明，例如没有处理哪些、为什么' },
+    },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: String(value) }],
+    },
+    async execute({ kind, items, note }): Promise<string> {
+      return proposalText(await service.proposals.add({ kind, items, note, agent: 'DeepSeek Harness' }))
+    },
+  })), 'algohone: propose tool')
 }

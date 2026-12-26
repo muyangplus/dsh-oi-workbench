@@ -8,7 +8,8 @@
  */
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, extname, sep } from 'node:path'
-import type { ProblemStatement } from './contract.js'
+import type { StateInline } from 'markdown-it'
+import type { RenderedMarkdown } from './contract.js'
 
 /** 内嵌图片的大小上限。 */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -46,16 +47,66 @@ function readImage(dir: string, source: string): string | undefined {
  * @param text - `problem.md` 的内容。
  * @param dir - 题目目录，用于查找图片。
  */
-export async function renderStatement(text: string, dir: string): Promise<Pick<ProblemStatement, 'html' | 'warnings'>> {
+export function renderStatement(text: string, dir: string): Promise<RenderedMarkdown> {
+  return render(text, dir)
+}
+
+/**
+ * 渲染一份 Markdown 模板，标出其中 `{{ }}` 的填写说明。模板不属于任何题目，不显示本地图片。
+ * @param text - 模板的内容。
+ */
+export function renderTemplate(text: string): Promise<RenderedMarkdown> {
+  return render(text, undefined)
+}
+
+/** 行内的 `{{ }}`：里面可以再有公式、代码和一层 `{{ }}`。 */
+function slotRule(state: StateInline, silent: boolean): boolean {
+  const { src, pos, posMax } = state
+  if (!src.startsWith('{{', pos)) return false
+  let depth = 0
+  let end = pos
+  do {
+    if (src.startsWith('{{', end)) { depth += 1; end += 2 } else if (src.startsWith('}}', end)) { depth -= 1; end += 2 } else end += 1
+  } while (depth > 0 && end < posMax)
+  if (depth > 0 || end > posMax) return false
+  if (!silent) {
+    state.push('slot_open', 'span', 1).attrs = [['class', 'aho-slot']]
+    state.pos = pos + 2
+    state.posMax = end - 2
+    state.md.inline.tokenize(state)
+    state.push('slot_close', 'span', -1)
+    state.posMax = posMax
+  }
+  state.pos = end
+  return true
+}
+
+async function render(text: string, dir: string | undefined): Promise<RenderedMarkdown> {
   // 首次预览时才加载，不拖慢启动。
-  const { MarkdownIt, markdownItKatex } = await import('../vendor/markdown.js')
+  const { MarkdownIt, markdownItKatex, highlight, markSlots } = await import('../vendor/markdown.js')
+  const template = dir === undefined
   const warnings: string[] = []
-  const md = new MarkdownIt({ html: true })
+  const md = new MarkdownIt({
+    html: true,
+    highlight: (code, language) => {
+      const html = highlight(code, language === '' ? undefined : language.toLowerCase())
+      return template ? markSlots(html, false) : html
+    },
+  })
   const { escapeHtml } = md.utils
   // 缺省规则拒绝 `file://`，题面用它引用附件；下面的渲染规则决定哪些真正成为链接。
   const validateLink = md.validateLink.bind(md)
   md.validateLink = (url: string): boolean => /^file:\/\//i.test(url) || validateLink(url)
-  md.use(markdownItKatex, { throwOnError: false, trust: false, strict: 'ignore', maxSize: 50 })
+  md.use(markdownItKatex, { throwOnError: false, trust: template ? ({ command }: { command: string }) => command === '\\htmlClass' : false, strict: 'ignore', maxSize: 50 })
+  if (template) {
+    md.inline.ruler.before('escape', 'slot', slotRule)
+    md.core.ruler.push('slot_in_math', ({ tokens }) => {
+      for (const token of tokens.flatMap((entry) => [entry, ...(entry.children ?? [])])) {
+        if (!token.type.startsWith('math_')) continue
+        token.content = token.content.replace(/\{\{([^{}]*)\}\}/g, (_, slot: string) => `\\htmlClass{aho-slot}{${/^[\p{L}\p{N}\s]*\p{Script=Han}[\p{L}\p{N}\s]*$/u.test(slot) ? `\\text{${slot}}` : slot}}`)
+      }
+    })
+  }
 
   const literal = (html: string): string => html
     .split(/(<!--[\s\S]*?(?:-->|$)|<br\s*\/?>)/i)
@@ -84,7 +135,7 @@ export async function renderStatement(text: string, dir: string): Promise<Pick<P
     const token = tokens[index]!
     const source = String(token.attrGet('src') ?? '')
     const alt = escapeHtml(token.content)
-    const data = /^(?!file:)[a-z][a-z0-9+.-]*:|^\/\//i.test(source) ? undefined : readImage(dir, source)
+    const data = dir === undefined || /^(?!file:)[a-z][a-z0-9+.-]*:|^\/\//i.test(source) ? undefined : readImage(dir, source)
     if (data !== undefined) return `<img src="${data}" alt="${alt}">`
     warnings.push(`图片没有显示：${source}`)
     return `<span class="aho-attachment" title="${escapeHtml(source)}">[图片：${alt === '' ? escapeHtml(source) : alt}]</span>`

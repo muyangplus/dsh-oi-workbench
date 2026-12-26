@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { PACKAGE_LABELS, SERIES, TEMPLATE_LABELS, TIMEOUT_RULES, type AgentId, type BuildTarget, type EnvironmentPart, type PickGroup, type ReleaseNote, type SeriesId, type TemplateKind, type WorkbenchAction } from './api/contract.js'
 import { AGENT_IDS, compareVersions, EnvironmentError, EnvironmentManager, agentLabel, defaultHomeDir, packageVersion } from './api/environments.js'
+import { HARNESS_ID, HARNESS_LABEL, HarnessPlugin } from './api/harness.js'
 import { findPython } from './api/command.js'
 import { nextContestId } from './api/pick.js'
 import { isJudgingNumber, isTimeoutRule, JUDGING_RANGES, readJudging, saveJudging } from './api/judging.js'
@@ -20,6 +21,7 @@ import { isRetestTimes, readRetest, RETEST_TIMES, saveRetest } from './api/retes
 import { parseSource } from './api/update-source.js'
 import { updateSummary, Updater } from './api/update.js'
 import { nextStage, progressLine } from './api/progress.js'
+import { ProposalError, proposalText } from './api/proposals.js'
 import { setting } from './api/legacy.js'
 import { speedText } from './api/speed.js'
 import { BadRequestError, similarText, WorkbenchService } from './api/service.js'
@@ -38,6 +40,7 @@ const HELP = `用法：
   algohone review     <题目目录> [--root <目录>] [--json]          查看上次的题目审查结果，审查由 agent 进行
   algohone inbox      wait [--agent <名称>] [--timeout <秒>] [--root <目录>] [--json]  等待面板发送的指令，收到后输出并结束
   algohone inbox      done <编号> [--summary <结果>] [--failed]    报告一条指令的结果
+  algohone propose    <JSON 文件> [--root <目录>] [--json]         提交修改建议，用户在面板中确认后才写入，由 agent 使用
   algohone doctor     [--json]                                     检查 Python、g++、其他解法语言与 XeLaTeX
   algohone speed      [--share] [--json]                           比对这台电脑与参考环境的速度，判断标程会不会被误判超时
   algohone series     [<系列>] [--dry-run] [--json]                查看或选择赛事系列，新题与比赛的默认值按它来
@@ -63,6 +66,7 @@ const HELP = `用法：
 
 agent 名称：
 ${AGENT_IDS.map((id) => `  ${id.padEnd(10)}${agentLabel(id)}`).join('\n')}
+  ${HARNESS_ID.padEnd(10)}${HARNESS_LABEL}，用 dsh 命令安装插件，需要联网；all 不包含它
 
 接入选项：
   --project <目录>  只对该项目生效；缺省对当前用户的所有项目生效
@@ -96,20 +100,25 @@ ${AGENT_IDS.map((id) => `  ${id.padEnd(10)}${agentLabel(id)}`).join('\n')}
   AHO_PYTHON  Python 解释器
   AHO_SOLUTION_PYTHON  运行 Python 解法的解释器，默认优先使用 pypy3
   AHO_HOME    系统数据目录，默认 ~/.algohone；已有旧版本的数据目录时沿用它
-  AHO_NO_UPDATE  设为 1 时关闭后台的检查与自动更新
-
-DeepSeek Harness 请使用：dsh plugin --profile web add @muyangplus/algohone`
+  AHO_NO_UPDATE  设为 1 时关闭后台的检查与自动更新`
 
 /** 用户输入有误；只打印消息，不打印调用栈。 */
 class UsageError extends Error {}
 
-function parseAgents(values: readonly string[] | undefined): readonly AgentId[] {
+/** `--agent` 选中的环境；DeepSeek Harness 的接入方式不同，单独列出。 */
+interface Selected {
+  readonly agents: readonly AgentId[]
+  readonly harness: boolean
+}
+
+function parseAgents(values: readonly string[] | undefined): Selected {
   const ids = (values ?? []).flatMap((value) => value.split(',')).map((id) => id.trim().toLowerCase()).filter((id) => id !== '')
   if (ids.length === 0) throw new UsageError('缺少 --agent，可用 algohone --help 查看名称')
-  if (ids.includes('all')) return AGENT_IDS
-  const unknown = ids.find((id) => !(AGENT_IDS as readonly string[]).includes(id))
-  if (unknown !== undefined) throw new UsageError(`未知的 agent：${unknown}，可选 ${AGENT_IDS.join(' / ')} / all`)
-  return [...new Set(ids)] as AgentId[]
+  const harness = ids.includes(HARNESS_ID)
+  if (ids.includes('all')) return { agents: AGENT_IDS, harness }
+  const unknown = ids.find((id) => id !== HARNESS_ID && !(AGENT_IDS as readonly string[]).includes(id))
+  if (unknown !== undefined) throw new UsageError(`未知的 agent：${unknown}，可选 ${[...AGENT_IDS, HARNESS_ID].join(' / ')} / all`)
+  return { agents: [...new Set(ids.filter((id) => id !== HARNESS_ID))] as AgentId[], harness }
 }
 
 function describe(part: EnvironmentPart): string {
@@ -272,6 +281,23 @@ async function inbox(service: WorkbenchService, [command, id]: readonly string[]
     console.log(`${found.text}\n\n报告结果后，在后台再次运行同一条等待命令，接收下一条指令，直到用户让你停止。`)
   } finally {
     clearInterval(watch)
+  }
+}
+
+/** 保存 agent 的修改建议，等用户在面板中确认。文件内容与 `algohone_propose` 的参数相同。 */
+async function propose(service: WorkbenchService, file: string, asJson: boolean): Promise<void> {
+  let input: unknown
+  try {
+    input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+  } catch (error) {
+    throw new UsageError(`无法读取 ${file}：${(error as Error).message}`)
+  }
+  const { kind, items, note } = (input ?? {}) as Record<string, unknown>
+  try {
+    const result = await service.proposals.add({ kind, items, note })
+    console.log(asJson ? JSON.stringify(result) : proposalText(result))
+  } catch (error) {
+    throw error instanceof ProposalError ? new UsageError(error.message) : error
   }
 }
 
@@ -478,7 +504,7 @@ async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parsed
   if (values.version) return console.log(packageVersion())
   if (values.help || positionals.length === 0) return console.log(HELP)
-  const limit = positionals[0] === 'pick' ? Infinity : positionals[0] === 'preset' ? 4 : positionals[0] === 'config' || positionals[0] === 'template' || positionals[0] === 'inbox' ? 3 : isProblemCommand(positionals[0]) || positionals[0] === 'similar' || positionals[0] === 'review' || positionals[0] === 'series' ? 2 : 1
+  const limit = positionals[0] === 'pick' ? Infinity : positionals[0] === 'preset' ? 4 : positionals[0] === 'config' || positionals[0] === 'template' || positionals[0] === 'inbox' ? 3 : isProblemCommand(positionals[0]) || positionals[0] === 'similar' || positionals[0] === 'review' || positionals[0] === 'series' || positionals[0] === 'propose' ? 2 : 1
   if (positionals.length > limit) throw new UsageError(`多余的参数：${positionals.slice(limit).join(' ')}`)
   for (const dir of [values.project, values.root ?? setting('AHO_ROOT')]) {
     if (dir && !existsSync(dir)) throw new UsageError(`目录不存在：${dir}`)
@@ -520,22 +546,38 @@ async function main(argv: string[]): Promise<void> {
       return review(service(), positionals[1], asJson)
     }
     case 'inbox': return inbox(service(), positionals.slice(1), { agent: values.agent, timeout: values.timeout, summary: values.summary, failed: values.failed === true, asJson })
+    case 'propose': {
+      if (positionals[1] === undefined) throw new UsageError('缺少建议文件：algohone propose <JSON 文件>')
+      return propose(service(), positionals[1], asJson)
+    }
     case 'doctor': return runProblemCommand(service(), { kind: 'doctor' }, asJson)
     case 'speed': return speed(service(), { asJson, share: values.share === true })
     case 'series': return series(service(), positionals[1], { asJson, preview: values['dry-run'] === true })
     case 'preset': return preset(service(), positionals.slice(1), asJson)
     case 'template': return template(service(), positionals[1], positionals[2], asJson)
     case 'install': {
-      print(manager.install(parseAgents(values.agent), scope, {
-        skillOnly: values['skill-only'] === true,
-        force: values.force === true,
-        link: values.link === true,
-        dryRun: values['dry-run'] === true,
-      }))
-      if (!values['dry-run']) console.log('完成。重新打开 agent 会话后，直接描述出题需求即可。')
+      const { agents, harness } = parseAgents(values.agent)
+      if (harness && (scope === 'project' || values['skill-only'] || values.link)) throw new UsageError(`${HARNESS_LABEL} 只能为当前用户安装完整的插件，不支持 --project、--skill-only 与 --link`)
+      if (agents.length > 0) {
+        print(manager.install(agents, scope, {
+          skillOnly: values['skill-only'] === true,
+          force: values.force === true,
+          link: values.link === true,
+          dryRun: values['dry-run'] === true,
+        }))
+      }
+      if (harness) print(await new HarnessPlugin().install(new Updater().harnessFlags(), { dryRun: values['dry-run'] === true }))
+      if (!values['dry-run']) console.log(`完成。${agents.length > 0 ? '重新打开 agent 会话' : `重启 ${HARNESS_LABEL} `}后，直接描述出题需求即可。`)
       return
     }
-    case 'uninstall': return print(manager.uninstall(parseAgents(values.agent), scope, { dryRun: values['dry-run'] === true }))
+    case 'uninstall': {
+      const { agents, harness } = parseAgents(values.agent)
+      if (harness && scope === 'project') throw new UsageError(`${HARNESS_LABEL} 的插件只有用户级安装，不支持 --project`)
+      const options = { dryRun: values['dry-run'] === true }
+      if (agents.length > 0) print(manager.uninstall(agents, scope, options))
+      if (harness) print(await new HarnessPlugin().uninstall(options))
+      return
+    }
     case 'update': {
       const local = (): void => {
         const lines = manager.update(scope)
@@ -551,6 +593,10 @@ async function main(argv: string[]): Promise<void> {
         console.log(`  技能  ${describe(skill)}  ${skill.path}`)
         console.log(`  MCP   ${describe(mcp)}  ${mcp.path}`)
         if (panel !== undefined) console.log(`  面板  ${describe(panel)}  ${panel.path}`)
+      }
+      if (scope === 'user') {
+        const { label, plugin } = new HarnessPlugin().entry()
+        console.log(`${label}\n  插件  ${describe(plugin)}  ${plugin.path}`)
       }
       return
     }

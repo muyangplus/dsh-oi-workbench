@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** 汇总打进 `lib/panel.js` 与 `lib/vendor/` 的第三方包许可证原文。 */
+/** 汇总打进 `lib/client.js`、`lib/panel.js` 与 `lib/vendor/` 的第三方包许可证原文。 */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +10,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGES = [
   'react', 'react-dom', 'scheduler',
   '@modelcontextprotocol/sdk', 'zod', 'zod-to-json-schema', 'ajv', 'ajv-formats', 'fast-deep-equal', 'fast-uri', 'json-schema-traverse',
-  'markdown-it', 'entities', 'linkify-it', 'mdurl', 'punycode.js', 'uc.micro', '@vscode/markdown-it-katex', 'katex',
+  'markdown-it', 'entities', 'linkify-it', 'mdurl', 'punycode.js', 'uc.micro', '@vscode/markdown-it-katex', 'katex', 'highlight.js',
 ]
 
 const sections = PACKAGES.map((name) => {

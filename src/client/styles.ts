@@ -5,6 +5,42 @@
  *
  * @module @muyangplus/algohone/client/styles
  */
+import type { CodeTheme } from '../api/contract.js'
+
+type Token = 'keyword' | 'string' | 'number' | 'title' | 'type' | 'comment' | 'meta'
+/** A plain color, then the same as chroma, hue, and lightness in light and in dark themes. */
+type TokenColor = readonly [plain: string, chroma: number, hue: number, light: number, dark: number]
+
+const CODE_PALETTES: Readonly<Record<CodeTheme, Readonly<Record<Token, TokenColor>>>> = {
+  blue: {
+    keyword: ['#3b82f6', 0.15, 255, 0.5, 0.74],
+    string: ['#d9673f', 0.11, 40, 0.5, 0.76],
+    number: ['#4d9a5a', 0.1, 145, 0.52, 0.82],
+    title: ['#a8892b', 0.09, 95, 0.5, 0.86],
+    type: ['#1f9a8a', 0.09, 185, 0.52, 0.79],
+    comment: ['#5f9a55', 0.1, 140, 0.52, 0.66],
+    meta: ['#b45cc0', 0.13, 320, 0.5, 0.74],
+  },
+  purple: {
+    keyword: ['#a855f7', 0.17, 305, 0.5, 0.79],
+    string: ['#22a05a', 0.13, 150, 0.5, 0.79],
+    number: ['#d97706', 0.13, 60, 0.5, 0.79],
+    title: ['#3b82f6', 0.15, 258, 0.5, 0.79],
+    type: ['#0891b2', 0.1, 210, 0.5, 0.79],
+    comment: ['#7c8798', 0.02, 258, 0.55, 0.68],
+    meta: ['#db2777', 0.17, 0, 0.5, 0.79],
+  },
+}
+
+/** As with the cards, the lightness of the text tells light and dark themes apart. */
+const CODE_COLORS = Object.entries(CODE_PALETTES).map(([theme, palette]) => {
+  const rule = (color: (entry: TokenColor) => string): string => `[data-aho-code="${theme}"] { ${Object.entries(palette).map(([token, entry]) => `--aho-hl-${token}: ${color(entry)};`).join(' ')} }`
+  return `${rule(([plain]) => `color-mix(in srgb, ${plain} 72%, var(--aho-text))`)}
+@supports (color: oklch(from red l c h)) {
+  ${rule(([, chroma, hue, light, dark]) => `oklch(from var(--aho-text) calc(${light} + clamp(0, (l - 0.6) * 10, 1) * ${(dark - light).toFixed(2)}) ${chroma} ${hue})`)}
+}`
+}).join('\n')
+
 export const STYLES = `
 [data-aho-view] {
   --aho-border: var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.24));
@@ -1420,13 +1456,6 @@ export const STYLES = `
   resize: none;
   -webkit-text-security: disc;
 }
-.aho-input.aho-source {
-  font-family: var(--aho-mono);
-  font-size: 12px;
-  white-space: pre;
-  overflow-x: auto;
-  tab-size: 4;
-}
 [data-aho-view] :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--dsw-alias-monitor-focus-ring, var(--aho-brand));
   outline-offset: 1px;
@@ -1733,6 +1762,64 @@ export const STYLES = `
   overflow-wrap: anywhere;
 }
 
+/* --- suggestions of an agent ----------------------------------------------- */
+.aho-proposals {
+  width: min(760px, calc(100vw - 32px));
+}
+.aho-proposal-note {
+  white-space: pre-line;
+}
+.aho-proposal-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aho-proposal-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--aho-border);
+}
+.aho-proposal-list > li:first-child {
+  border-top: none;
+}
+.aho-proposal-list > li > div {
+  flex: 1;
+  min-width: 0;
+}
+.aho-proposal-list dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 4px 0 0;
+}
+.aho-proposal-list dt {
+  color: var(--aho-text-3);
+}
+.aho-proposal-list dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--aho-text-2);
+  overflow-wrap: anywhere;
+}
+.aho-proposal-list dd.is-after {
+  color: var(--aho-text);
+  font-weight: 550;
+}
+.aho-proposal-actions {
+  position: sticky;
+  bottom: -18px;
+  padding: 10px 0;
+  background: var(--dsw-alias-bg-overlay, var(--aho-base));
+}
+.aho-proposal-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 /* --- first-start guide ------------------------------------------------------ */
 .aho-guide {
   width: min(660px, calc(100vw - 32px));
@@ -1785,27 +1872,48 @@ export const STYLES = `
 .aho-guide-checks .aho-hint {
   overflow-wrap: anywhere;
 }
-.aho-guide-series {
+.aho-guide-series,
+.aho-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 10px;
 }
-.aho-guide-series > label {
+.aho-guide-series > label,
+.aho-choices > label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 2px 10px;
   align-items: center;
+  align-content: start;
   padding: 12px 14px;
   border: 1px solid var(--aho-track);
   border-radius: 11px;
   cursor: pointer;
 }
-.aho-guide-series > .is-chosen {
+.aho-guide-series > .is-chosen,
+.aho-choices > .is-chosen {
   border-color: var(--aho-brand-fill);
   background: var(--aho-subtle);
 }
-.aho-guide-series .aho-hint {
+.aho-guide-series .aho-hint,
+.aho-choices .aho-hint {
   grid-column: 2;
+}
+.aho-kv dd.is-editable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.aho-inline-form {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--aho-track);
+  border-radius: 11px;
+}
+.aho-inline-form p {
+  margin: 0;
 }
 .aho-guide-changes {
   display: grid;
@@ -2215,6 +2323,9 @@ export const STYLES = `
 .aho-statement ul,
 .aho-statement ol {
   padding-left: 26px;
+}
+.aho-statement > ul {
+  list-style: disc;
 }
 .aho-statement blockquote {
   padding-left: 14px;
@@ -2841,6 +2952,36 @@ export const STYLES = `
   text-align: left;
   white-space: normal;
 }
+.aho-tag-edits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--aho-hover);
+  font-size: 12.5px;
+  list-style: none;
+}
+.aho-tag-edits > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.aho-tag-edits > li > strong {
+  font-weight: 600;
+}
+.aho-tag-edits > li > small {
+  color: var(--aho-text-2);
+}
+.aho-tag-edits del {
+  color: var(--aho-text-3);
+}
+.aho-tag-edits ins {
+  color: var(--aho-brand);
+  font-weight: 600;
+  text-decoration: none;
+}
 .aho-pager {
   display: flex;
   align-items: center;
@@ -3049,6 +3190,163 @@ export const STYLES = `
   flex-direction: column;
   gap: 12px;
 }
+/* --- code ------------------------------------------------------------------ */
+${CODE_COLORS}
+.aho-select.aho-code-theme {
+  width: auto;
+}
+.aho-template-bar > .aho-code-theme {
+  margin-left: auto;
+}
+.aho-editor {
+  position: relative;
+  min-width: 0;
+  min-height: 120px;
+  overflow: hidden;
+  resize: vertical;
+  border: 1px solid var(--aho-border-strong);
+  border-radius: 9px;
+  background: var(--aho-input-bg);
+}
+.aho-editor:focus-within {
+  border-color: var(--aho-brand);
+}
+.aho-editor.is-disabled {
+  opacity: 0.6;
+}
+[data-aho-view] .aho-editor > :is(pre, textarea) {
+  margin: 0;
+  padding: 8px 10px;
+  border: none;
+  font: 12.5px/20px var(--aho-mono);
+  letter-spacing: normal;
+  white-space: pre;
+  tab-size: 4;
+}
+.aho-editor > pre {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.aho-editor > textarea {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  resize: none;
+  outline: none;
+  background: none;
+  color: transparent;
+  caret-color: var(--aho-text);
+}
+/* Both keep room for a scrollbar, so that lines break at the same place. */
+[data-aho-view] .aho-editor.is-prose > :is(pre, textarea) {
+  width: 100%;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.aho-editor > textarea::selection {
+  background: color-mix(in srgb, var(--aho-blue) 30%, transparent);
+  color: transparent;
+}
+.aho-editor > textarea::placeholder {
+  color: var(--aho-text-3);
+}
+.aho-preset-editor.is-text {
+  container: aho-text / inline-size;
+}
+.aho-template {
+  display: grid;
+  gap: 10px;
+}
+.aho-template.is-both {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.aho-template-preview {
+  min-width: 0;
+  max-height: 75vh;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--aho-border);
+  border-radius: 9px;
+}
+.aho-template-preview:focus-visible {
+  outline: 2px solid var(--aho-brand);
+  outline-offset: -2px;
+}
+/* As tall as the editor beside it, also after the editor is resized. */
+.aho-template.is-both > .aho-template-preview {
+  height: 0;
+  min-height: 100%;
+  max-height: none;
+}
+@container aho-text (max-width: 580px) {
+  .aho-template.is-both {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aho-template.is-both > .aho-template-preview {
+    height: auto;
+    min-height: 0;
+    max-height: 60vh;
+  }
+}
+.aho-slot {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--aho-blue) 14%, transparent);
+  color: var(--aho-brand);
+}
+.aho-statement .aho-slot {
+  padding: 1px 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+/* KaTeX enlarges its text to match the serif letters around it. */
+.aho-statement .katex .aho-slot .text {
+  font-size: 0.85em;
+}
+.aho-hl-comment,
+.aho-hl-quote {
+  color: var(--aho-hl-comment);
+}
+.aho-hl-keyword,
+.aho-hl-literal,
+.aho-hl-section {
+  color: var(--aho-hl-keyword);
+}
+.aho-hl-string,
+.aho-hl-code,
+.aho-hl-regexp {
+  color: var(--aho-hl-string);
+}
+.aho-hl-number,
+.aho-hl-formula,
+.aho-hl-symbol {
+  color: var(--aho-hl-number);
+}
+.aho-hl-title,
+.aho-hl-link {
+  color: var(--aho-hl-title);
+}
+.aho-hl-type,
+.aho-hl-built_in,
+.aho-hl-attr {
+  color: var(--aho-hl-type);
+}
+.aho-hl-meta,
+.aho-hl-bullet {
+  color: var(--aho-hl-meta);
+}
+.aho-hl-addition {
+  background: color-mix(in srgb, var(--aho-success) 14%, transparent);
+}
+.aho-hl-deletion {
+  background: color-mix(in srgb, var(--aho-danger) 14%, transparent);
+}
+
 .aho-files-text {
   max-height: 75vh;
   margin: 0;

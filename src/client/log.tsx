@@ -8,6 +8,8 @@ import type { ReactElement } from 'react'
 
 import type { CommandResult, PublishJob } from '../api/contract.js'
 import { CloseIcon, TerminalIcon } from './icons.js'
+import { SendPrompt } from './send.js'
+import type { Instruction } from './send.js'
 
 /** One entry of the command log drawer. */
 export interface LogEntry {
@@ -19,6 +21,8 @@ export interface LogEntry {
   readonly progress?: { readonly step: number; readonly steps: number }
   /** Directory or name of the problem the command ran on. */
   readonly problem?: string
+  /** Hands the result to an agent. */
+  readonly prompt?: Instruction
 }
 
 /** Log entry of one publication. */
@@ -76,6 +80,7 @@ export function LogDrawer(props: { readonly log: LogEntry; readonly startExpande
           {props.log.message === undefined || props.log.message === ''
             ? null
             : <p className="aho-log-msg">{props.log.message}</p>}
+          {props.log.prompt === undefined ? null : <div className="aho-row"><SendPrompt {...props.log.prompt} action="让 agent 处理" /></div>}
           {props.log.tone === 'running' ? (
             <div className="aho-running"><span className="aho-spinner" />
               {props.log.progress === undefined ? '执行中…' : (

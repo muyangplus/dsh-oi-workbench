@@ -7,7 +7,7 @@
 
 | 环境 | 安装方式 | 技能 | MCP 工具 | 管理面板 |
 |---|---|---|---|---|
-| DeepSeek Harness | `dsh plugin add` | 有 | 只有 `algohone_status` 与 `algohone_inbox_done` 会话工具 | 侧边栏 |
+| DeepSeek Harness | `dsh plugin add`，或 `algohone install` | 有 | 只有 `algohone_status`、`algohone_inbox_done` 与 `algohone_propose` 会话工具 | 侧边栏 |
 | Claude Code | 插件市场，或 `algohone install` | 有 | 有 | `algohone panel`；用 `algohone install` 接入时另有[内置面板](panel.md#claude-code-内置面板) |
 | Gemini CLI | 扩展，或 `algohone install` | 有 | 有 | `algohone panel` |
 | Codex、Cursor、GitHub Copilot、OpenCode | `algohone install` | 有 | 有 | `algohone panel` |
@@ -27,6 +27,13 @@ dsh plugin --profile web add @muyangplus/algohone
 ```bash
 dsh plugin --profile web add github:muyangplus/algohone
 ```
+
+已经在用独立的[管理面板](panel.md)时，可以在「环境」页选择 DeepSeek Harness 并点击「接入」，更新与卸载也在这里。
+它与 `npx @muyangplus/algohone install --agent dsh` 相同，都是代为运行 `dsh` 命令，需要联网：
+
+- 默认装到 `web` 这个 profile。其他 profile 已经装有本插件时，改为更新那一个。
+- 找不到 `dsh` 命令时不做改动，并给出可以自己运行的命令。
+- 桌面版的 profile 只能由桌面版自带的 `dsh` 命令管理。
 
 安装后重启 DeepSeek Harness。侧边栏出现「算砚」，会话中可以使用 `algohone` 技能与 `algohone_status` 工具。
 

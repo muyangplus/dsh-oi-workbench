@@ -3,6 +3,7 @@
  *
  * 一个环境由两部分组成：agent 会扫描的技能目录里的 `algohone` 技能，以及 agent 的
  * MCP 配置里指向本系统的一条服务记录。OpenCode 另有一个显示在终端界面里的面板插件。
+ * DeepSeek Harness 使用自己的插件命令，见 `harness.ts`。
  * 命令行与管理面板共用本模块。
  *
  * 写入原则：只更新或删除自己写入的内容；来源不明的同名目录或同名服务默认不动；无法安全
@@ -17,7 +18,7 @@ import {
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { AgentId, EnvironmentEntry, EnvironmentPart, EnvironmentScope } from './contract.js'
+import type { AgentEntry, AgentId, EnvironmentPart, EnvironmentScope } from './contract.js'
 import { isLegacyArgument, isLegacyLink, LEGACY_HOMES, LEGACY_MARKER, LEGACY_NAME, legacyPath, setting } from './legacy.js'
 
 /** 包根目录，从 `lib/api/environments.js` 推出。 */
@@ -438,13 +439,13 @@ export class EnvironmentManager {
   }
 
   /** 两个范围内全部 agent 的接入状态；项目就是用户主目录时只返回用户级。 */
-  list(): EnvironmentEntry[] {
+  list(): AgentEntry[] {
     const scopes: readonly EnvironmentScope[] = this.projectDir === this.userDir ? ['user'] : ['user', 'project']
     return scopes.flatMap((scope) => AGENT_IDS.map((agent) => this.entry(agent, scope)))
   }
 
   /** 单个环境的接入状态。 */
-  entry(agent: AgentId, scope: EnvironmentScope): EnvironmentEntry {
+  entry(agent: AgentId, scope: EnvironmentScope): AgentEntry {
     const target = this.target(agent, scope)
     const native = scope === 'user' ? this.nativeVersion(agent) : undefined
     return {

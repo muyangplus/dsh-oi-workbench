@@ -50,12 +50,15 @@ export interface ProblemBadges {
     /** Whether a solution can earn part of the score; `false` for problems that must be passed as a whole. */
     readonly partial: boolean;
 }
-/** One rendered `problem.md`. */
-export interface ProblemStatement {
+/** Rendered Markdown. */
+export interface RenderedMarkdown {
     /** Safe to insert as is: raw HTML of the source is escaped. */
     readonly html: string;
     /** Formulas or images that could not be shown. */
     readonly warnings: readonly string[];
+}
+/** One rendered `problem.md`. */
+export interface ProblemStatement extends RenderedMarkdown {
     /** What the statement consists of; the fixed parts are left out. Empty when it could not be analysed. */
     readonly parts: readonly StatementPart[];
     /** The sample explanation follows a wrong solution on purpose. */
@@ -313,6 +316,25 @@ export interface BatchJob {
 export type BatchView = 'bar' | 'page';
 /** Where the groups are in the list of knowledge points: in a column beside it, or as tags above it. */
 export type TopicView = 'side' | 'top';
+/** What to do with a tag that is not in the list of knowledge points. Topics and groups are given by name. */
+export type TagChange = 
+/** Make it an alias of a topic; the problems get the name of the topic. */
+{
+    readonly how: 'alias';
+    readonly into: string;
+}
+/** Add a topic. The tag becomes an alias when the name differs. */
+ | {
+    readonly how: 'add';
+    readonly name: string;
+    readonly group: string;
+    readonly difficulty: number;
+}
+/** Only change the problems: write these topics in its place, or remove it when there are none. */
+ | {
+    readonly how: 'replace';
+    readonly topics: readonly string[];
+};
 /** Difficulty and tags of one problem before and after `problems-edit`. */
 export interface ProblemEdit {
     readonly name: string;
@@ -777,7 +799,7 @@ export interface EnvironmentPart {
     readonly version?: string;
 }
 /** Connection status of one agent in one scope. */
-export interface EnvironmentEntry {
+export interface AgentEntry {
     readonly agent: AgentId;
     readonly label: string;
     readonly scope: EnvironmentScope;
@@ -788,6 +810,18 @@ export interface EnvironmentEntry {
     /** Version installed through the agent's own plugin or extension mechanism. */
     readonly native?: string;
 }
+/** Installation status of the DeepSeek Harness plugin, which its own `dsh plugin` command manages. */
+export interface HarnessEntry {
+    readonly agent: 'dsh';
+    readonly label: string;
+    readonly scope: 'user';
+    /** DeepSeek Harness profile that holds the plugin, or would receive it. */
+    readonly profile: string;
+    readonly plugin: EnvironmentPart;
+    /** Command that installs or updates the plugin by hand. */
+    readonly command: string;
+}
+export type EnvironmentEntry = AgentEntry | HarnessEntry;
 /** Release notes of one version, in Markdown; `text` is empty when that release carries none. */
 export interface ReleaseNote {
     readonly version: string;
@@ -842,6 +876,12 @@ export interface GuideState {
     /** Latest comparison. */
     readonly speed?: SpeedReport;
 }
+/** Colors of code to choose from, with their names in the panel. */
+export declare const CODE_THEMES: {
+    readonly blue: "蓝色关键字";
+    readonly purple: "紫色关键字";
+};
+export type CodeTheme = keyof typeof CODE_THEMES;
 /** Judging again when a test case times out. */
 export interface RetestSettings {
     readonly enabled: boolean;
@@ -1172,6 +1212,8 @@ export interface WorkbenchState {
     readonly environments: readonly EnvironmentEntry[];
     readonly update: UpdateState;
     readonly retest: RetestSettings;
+    /** Colors of code in the panel. */
+    readonly codeTheme: CodeTheme;
     readonly judging: JudgingSettings;
     readonly guide: GuideState;
     /** Judge machines to compare this computer with, and the one that is chosen. */
@@ -1186,6 +1228,8 @@ export interface WorkbenchState {
     /** Processor cores of this computer. */
     readonly cores: number;
     readonly inbox: InboxState;
+    /** Suggested changes that wait for the user, newest first. */
+    readonly proposals: readonly Proposal[];
 }
 /** One instruction sent from the panel to an agent. */
 export interface InboxItem {
@@ -1204,6 +1248,32 @@ export interface InboxItem {
     readonly finishedAt?: string;
     /** Result in the words of the agent. */
     readonly summary?: string;
+}
+/** Changes an agent can suggest: `problem-facts` is the difficulty and the tags of a problem. */
+export type ProposalKind = 'problem-facts';
+/** One suggested change. The texts say all there is to confirm. */
+export interface ProposalItem {
+    /** What it changes, unique within the hand-in. */
+    readonly key: string;
+    readonly title: string;
+    readonly before: string;
+    readonly after: string;
+    /** Everything else that changes with it, one line each, such as the problems that get other tags. */
+    readonly details?: readonly string[];
+    readonly reason?: string;
+    /** The change as the agent wrote it, for `proposal-edit`. */
+    readonly data: Readonly<Record<string, unknown>>;
+}
+/** Changes handed in by an agent; nothing is written until the user confirms them. */
+export interface Proposal {
+    readonly id: string;
+    readonly kind: ProposalKind;
+    readonly agent?: string;
+    /** What the agent says about all of them. */
+    readonly note?: string;
+    /** ISO timestamp. */
+    readonly at: string;
+    readonly items: readonly ProposalItem[];
 }
 /** Instructions of this workbench and the agents that wait for one. */
 export interface InboxState {
@@ -1244,6 +1314,19 @@ export interface GitState {
     readonly reason?: string;
     /** Top directory of the repository, which may lie above the workbench root. */
     readonly top?: string;
+    /** Directory that holds the versions; absent when `.git` belongs to a worktree or a submodule and cannot be moved. */
+    readonly records?: string;
+    /** `records` is not `.git` in `top`. */
+    readonly moved?: boolean;
+    /** With `unavailable`: the versions were moved to this directory, which cannot be read now. */
+    readonly lost?: string;
+    /** A second copy updated after every save; `behind`: it lacks the latest version, `missing`: it cannot be read now. */
+    readonly copy?: {
+        readonly path: string;
+        readonly status: 'current' | 'behind' | 'missing';
+    };
+    /** The whole workbench was copied to this directory; this is the old one. */
+    readonly successor?: string;
     readonly branch?: string;
     /** Why nothing can be saved right now, for example an unfinished merge. */
     readonly blocked?: string;
@@ -1272,6 +1355,18 @@ export interface GitDiff {
 }
 /** Who can read a remote repository; `local` is a directory on this machine. */
 export type GitVisibility = 'public' | 'unknown' | 'private' | 'local';
+/** What is known about a new remote address before it is used. */
+export interface GitRemoteCheck {
+    readonly url: string;
+    readonly visibility: GitVisibility;
+    /**
+     * `new`: a local directory that will be created; `related`: it has versions of this repository;
+     * `other`: it has content this repository does not know, so pushing will be refused.
+     */
+    readonly content: 'new' | 'empty' | 'related' | 'other' | 'unreachable';
+    /** Why it could not be read, for `unreachable`. */
+    readonly reason?: string;
+}
 /** What a push would do, shown before it is confirmed. */
 export interface GitPushPlan {
     readonly remote: string;
@@ -1345,6 +1440,9 @@ export type WorkbenchAction =
 }
 /** For this computer, not for one problem. */
  | {
+    readonly kind: 'code-theme';
+    readonly theme: CodeTheme;
+} | {
     readonly kind: 'retest-save';
     readonly settings: Partial<RetestSettings>;
 } | {
@@ -1524,6 +1622,12 @@ export type WorkbenchAction =
     readonly group?: string;
     /** Problems whose tags are changed to the new name. */
     readonly retag?: readonly string[];
+}
+/** Settle a tag that problems use but the list does not have. The new topic or alias applies to all presets. */
+ | {
+    readonly kind: 'tag-settle';
+    readonly tag: string;
+    readonly change: TagChange;
 }
 /** Make topics aliases of another one. */
  | {
@@ -1772,11 +1876,11 @@ export type WorkbenchAction =
     readonly text: string;
 } | {
     readonly kind: 'env-install';
-    readonly agent: AgentId;
+    readonly agent: EnvironmentEntry['agent'];
     readonly scope: EnvironmentScope;
 } | {
     readonly kind: 'env-uninstall';
-    readonly agent: AgentId;
+    readonly agent: EnvironmentEntry['agent'];
     readonly scope: EnvironmentScope;
 }
 /** Turn the workbench root into a git repository. */
@@ -1807,6 +1911,27 @@ export type WorkbenchAction =
     /** {@link GitPushPlan.ignored} the user confirmed; refused when there are more. */
     readonly ignored?: number;
 }
+/** Use another remote address, or none when `url` is empty. Without `confirm` nothing changes and the check is returned. */
+ | {
+    readonly kind: 'git-remote';
+    readonly url: string;
+    readonly confirm?: boolean;
+}
+/** Keep the versions in another directory, or in `.git` again when `path` is empty; problems stay where they are. */
+ | {
+    readonly kind: 'git-move';
+    readonly path: string;
+}
+/** Keep a second copy of the versions in this directory and bring it up to date; an empty `path` stops doing so. */
+ | {
+    readonly kind: 'git-copy';
+    readonly path: string;
+}
+/** Copy problems and versions to a new workbench root. The old directory is kept. */
+ | {
+    readonly kind: 'git-relocate';
+    readonly path: string;
+}
 /** Send an instruction to an agent that is already open. */
  | {
     readonly kind: 'inbox-send';
@@ -1826,6 +1951,25 @@ export type WorkbenchAction =
 } | {
     readonly kind: 'inbox-confirm';
     readonly confirm: boolean;
+}
+/** Write suggested changes. Each comes with the texts the user saw, so that nothing else is written. */
+ | {
+    readonly kind: 'proposal-apply';
+    readonly id: string;
+    readonly items: readonly Pick<ProposalItem, 'key' | 'before' | 'after' | 'details'>[];
+}
+/** Correct one suggestion before confirming it; `data` has the form of {@link ProposalItem.data}. */
+ | {
+    readonly kind: 'proposal-edit';
+    readonly id: string;
+    readonly key: string;
+    readonly data: Readonly<Record<string, unknown>>;
+}
+/** Drop suggested changes; without `keys` the whole hand-in. */
+ | {
+    readonly kind: 'proposal-dismiss';
+    readonly id: string;
+    readonly keys?: readonly string[];
 } | {
     readonly kind: 'update-check';
 } | {
@@ -1879,6 +2023,8 @@ export interface ActionOutcome {
     readonly scores?: ScoreBook;
     /** Answer of `git-push` without `accept`. */
     readonly push?: GitPushPlan;
+    /** Answer of `git-remote` without `confirm`. */
+    readonly remote?: GitRemoteCheck;
     /** Answer of the `inbox-` actions. */
     readonly inbox?: InboxState;
     /** Answer of `inbox-send` with `direct`: the text for the conversation. */

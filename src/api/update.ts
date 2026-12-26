@@ -9,10 +9,11 @@
  *
  * @module @muyangplus/algohone/api/update
  */
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, networkInterfaces } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import type { ReleaseNote, UpdateSettings, UpdateState } from './contract.js'
+import { currentProfile, runningLauncher } from './harness.js'
 import { LEGACY_NAME, setting } from './legacy.js'
 import type { Lines } from './lines.js'
 import { bestLines, environmentProxy, fetchBytes, isMirrorCode, LINES, measureAll, orderWays, readLines } from './lines.js'
@@ -444,13 +445,12 @@ export class Updater {
   private ownTarget(latest: string): Target | undefined {
     if (isCheckout() || this.manager.isAppCopy()) return undefined
     const version = packageVersion()
-    const profile = dshProfile()
+    const profile = currentProfile()
     if (profile !== undefined) {
       const command = `dsh plugin --profile ${profile.name} add ${PACKAGE_NAME}@${latest}`
-      const launcher = process.argv[1]
+      const launcher = runningLauncher()
       // 只有从 npm 安装、并且由 dsh 命令启动时，才能用同一个 dsh 安装新版本。
-      const known = profile.fromRegistry && launcher !== undefined && existsSync(launcher) && /[\\/]@deepseek-ai[\\/]dsh[\\/]/.test(realpathSync(launcher))
-      return { version, command, ...(known ? { install: (next: string, flag: string) => this.installDsh(launcher, profile.name, next, flag) } : {}) }
+      return { version, command, ...(profile.fromRegistry && launcher !== undefined ? { install: (next: string, flag: string) => this.installDsh(launcher, profile.name, next, flag) } : {}) }
     }
     if (PACKAGE_ROOT.split(sep).includes('_npx')) return { version, command: `npx ${PACKAGE_NAME}@${latest} panel` }
     if (/[\\/](?:\.claude|\.gemini)[\\/]/.test(PACKAGE_ROOT)) return undefined
@@ -470,18 +470,25 @@ export class Updater {
   }
 
   private async installDsh(launcher: string, profile: string, version: string, flag: string): Promise<void> {
+    const direct = [process.env.no_proxy ?? process.env.NO_PROXY, '127.0.0.1'].filter(Boolean).join(',')
+    // dsh 把其余参数交给 pnpm。安装时 pnpm 可能还要核对同一 profile 的其他插件，所以仍带上源与代理。
+    await this.must(run(process.execPath, [
+      launcher, 'plugin', '--profile', profile, 'add', `${PACKAGE_NAME}@${version}`, flag.replace(/^--/, '--config.'), `--config.noproxy=${direct}`,
+      ...this.harnessFlags(),
+    ], { cwd: this.homeDir, timeout: INSTALL_TIMEOUT_MS, env: { ...process.env, NO_PROXY: direct, no_proxy: direct } }))
+  }
+
+  /** `dsh plugin` 使用的源与代理，与更新设置一致。 */
+  harnessFlags(): string[] {
     const settings = this.settings()
     const { proxy } = settings
     // 自动选择时沿用用户自己的 npm 配置。
     const [origin] = settings.source === 'npm' && settings.mirror !== 'auto' ? originsOf(settings, this.lines()) : []
     const registry = origin?.kind === 'npm' ? origin.registry : undefined
-    const direct = [process.env.no_proxy ?? process.env.NO_PROXY, '127.0.0.1'].filter(Boolean).join(',')
-    // dsh 把其余参数交给 pnpm。安装时 pnpm 可能还要核对同一 profile 的其他插件，所以仍带上源与代理。
-    await this.must(run(process.execPath, [
-      launcher, 'plugin', '--profile', profile, 'add', `${PACKAGE_NAME}@${version}`, flag.replace(/^--/, '--config.'), `--config.noproxy=${direct}`,
+    return [
       ...(registry === undefined ? [] : [`--registry=${registry}`]),
       ...(proxy === '' ? [] : [`--config.https-proxy=${proxy}`, `--config.http-proxy=${proxy}`]),
-    ], { cwd: this.homeDir, timeout: INSTALL_TIMEOUT_MS, env: { ...process.env, NO_PROXY: direct, no_proxy: direct } }))
+    ]
   }
 
   private async must(result: Promise<RunResult>): Promise<void> {
@@ -583,17 +590,6 @@ function claudeUpdate(id: string): string {
 /** 是否从 git 检出目录运行；开发者自己管理这份代码。插件与扩展目录也可能是检出，但有各自的更新方式。 */
 function isCheckout(): boolean {
   return existsSync(join(PACKAGE_ROOT, '.git')) && !/[\\/](?:\.claude|\.gemini)[\\/]/.test(PACKAGE_ROOT)
-}
-
-/** 作为 DeepSeek Harness 插件安装时所在的 profile。 */
-function dshProfile(): { readonly name: string; readonly fromRegistry: boolean } | undefined {
-  const match = /^(.*[\\/]profiles[\\/]([\w.-]+))[\\/]node_modules[\\/]/.exec(PACKAGE_ROOT)
-  if (match === null) return undefined
-  const manifest = parseObject(readText(join(match[1]!, 'package.json')))
-  if (!isObject(manifest?.dsh)) return undefined
-  const dependencies = isObject(manifest.dependencies) ? manifest.dependencies : {}
-  const spec = dependencies[PACKAGE_NAME]
-  return { name: match[2]!, fromRegistry: typeof spec === 'string' && !/[:/]/.test(spec) }
 }
 
 /** 是否为当前用户可以改写的 npm 全局安装。 */
