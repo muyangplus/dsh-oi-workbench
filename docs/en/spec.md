@@ -25,7 +25,7 @@ This page lists all common fields of the problem configuration file `spec.json`.
 | `stackLimit` | Stack size, written like `memory` | Same as the memory limit on HOJ, decided by the judge elsewhere |
 | `io` | `{"type": "file", "input": "a.in", "output": "a.out"}` means file I/O | Standard input and output |
 | `compile.cpp` | Compiler options for C++ solutions, for example `-O2 -std=c++20 -static`, see [below](#compiler-options) | `-O2 -std=c++14 -static` |
-| `languages` | Languages allowed on HOJ, using HOJ's names | `["C++"]`, plus the C++ version that matches `compile.cpp` and the C, Java, or Python used by the model solution |
+| `languages` | Languages allowed on HOJ, using HOJ's names. If the connection has a [language mapping](panel.md#language-mapping), names of local languages such as `C++` or `Java` are replaced using it | `["C++"]`, plus the C++ version that matches `compile.cpp` and the C, Java, or Python used by the model solution |
 
 Time limits, factors, compiler options, and memory limits that cannot be recognized cause an error instead of falling back to the default. For file I/O on Hydro, the `.in` and `.out` files must have the same base name.
 

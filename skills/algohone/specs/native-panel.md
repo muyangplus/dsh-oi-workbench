@@ -144,6 +144,8 @@
 | `oj-delete` | `id` | 删除连接档案 | 写入 OJ 配置 |
 | `oj-set-active` | `id` | 设为默认档案 | 写入 OJ 配置 |
 | `oj-test` | `id` | 对档案 `base` 做 HTTP 可达性探测 | 不启动登录：用 `net_route.py` 走与登录相同的线路，只回显状态码、耗时与线路，不发送凭据 |
+| `oj-languages` | `id` | 读取 OJ 上可以提交的语言，写入档案的 `languages.online`；第一次读取时给出初始映射，之后去掉已经没有的语言。只用于 Hydro、HOJ 与 QDUOJ，不改动线上 | `list_languages.py` |
+| `oj-languages-save` | `id`、`choice` | 保存语言映射：`submit` 是允许提交的本地语言，`ids` 是每种本地语言在 OJ 上的编号；`choice` 为 `null` 时停用。`oj-save` 不改动映射，换了网址或类型时清除 | 写入 OJ 配置 |
 | `oj-login` | `id` | 用凭据登录并确认权限，不改动 OJ | `publish_problem.py --check-login` |
 | `oj-sign-in` | `id`、`password`、`remember` | 用档案的 `user` 与密码登录，只保留取得的登录状态；`remember` 为真时另由操作系统保管密码，见 §4 | 设置同名环境变量 |
 | `oj-credential-set` | `id`、`value`、`token` | 保存凭据；`token` 为真时 `value` 是从浏览器复制的内容，从中识别 Cookie 或 Token，见 §4 | 设置同名环境变量 |

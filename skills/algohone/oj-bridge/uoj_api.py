@@ -36,6 +36,7 @@ class Uoj:
     # 新题目的编号由 UOJ 分配
     ASSIGNS_ID = True
     CONTEST_TEXT = False
+    LIMITS_LANGUAGES = False
 
     def __init__(self, base, user, password, cookie=""):
         self.http = Session(self.LABEL, base)

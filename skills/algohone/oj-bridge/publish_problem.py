@@ -33,6 +33,8 @@ from oj_session import OjError
 from qduoj_api import Qduoj
 from remote_problem import examine, problem_diff  # 同时把 generator/ 加入模块路径
 from uoj_api import Uoj
+import oj_languages
+import spec_support
 
 CLIENTS = {"domjudge": Domjudge, "qduoj": Qduoj, "uoj": Uoj}
 
@@ -87,12 +89,22 @@ def publish(args):
     for note in problem.notes:
         if "粘贴" not in note:
             print("[note] " + note)
+    allowed = None
+    if args.languages:
+        allowed = args.languages.allowed(problem.std)
+        if not allowed:
+            raise OjError("语言映射中没有允许提交的语言，没有发布")
+        print("[plan] 允许提交: " + "、".join(allowed))
+        for note in args.languages.notes(allowed, problem.std, spec_support.resolve_compile(problem.spec), None):
+            print("[warn] " + note)
     if args.dry_run:
         print("[dry-run] 未发送任何请求")
         return
 
     print("[step 2/4] 登录", flush=True)
     oj = connect(args)
+    if allowed:
+        oj.limit_languages(allowed)
     print("[step 3/4] 上传", flush=True)
     pid, notes = oj.create(problem, files, content, pid, args.hidden)
     print("[published] " + json.dumps({"pid": pid}, ensure_ascii=False), flush=True)
@@ -124,12 +136,15 @@ def main():
     ap.add_argument("--problem-dir", default=None, help="题目目录")
     ap.add_argument("--problem-id", default=None, help="题目编号，默认取 spec.json 的 pid；UOJ 自己分配，不能填写")
     ap.add_argument("--hidden", action="store_true", help="对选手隐藏；DOMjudge 的题目在加入比赛前总是看不到")
+    oj_languages.add_argument(ap)
     ap.add_argument("--check-login", action="store_true", help="只确认账号能否管理题目")
     ap.add_argument("--print-login", action="store_true", help="与 --check-login 一起使用，输出登录状态，供面板保存；不要在共享的终端中使用")
     ap.add_argument("--dry-run", action="store_true", help="不改动线上内容")
     args = ap.parse_args()
     if not args.check_login and not args.problem_dir:
         ap.error("需要 --problem-dir")
+    if args.languages and not CLIENTS[args.oj].LIMITS_LANGUAGES:
+        ap.error("%s 不能随题目写入允许的语言，不能使用 --languages" % CLIENTS[args.oj].LABEL)
     try:
         if args.check_login:
             client = connect(args)

@@ -77,7 +77,7 @@ Local judging uses [`timeFactors` and `compile.cpp`](spec.md#limits-and-io) in `
 | HUSTOJ, DOMjudge | Decided by the server settings | Decided by the server settings |
 | QDUOJ, Luogu, UOJ, DMOJ | Decided by the judge | Chosen by the judge or the contestant |
 
-By default, HOJ only allows the language named `C++`, which is C++14 without optimization. If you need `-O2`, write `["C++ With O2"]` in `languages`.
+By default, HOJ only allows the language named `C++`, which is C++14 without optimization. If you need `-O2`, write `["C++ With O2"]` in `languages`, or set a [language mapping](panel.md#language-mapping) for the connection in the panel.
 
 When exporting to LemonLime, the compiler configuration is chosen from `compile.cpp`, for example "C++20 O2". LemonLime must have a configuration with the same name in its compiler settings.
 
