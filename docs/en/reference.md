@@ -91,7 +91,7 @@ Mirror and proxy addresses cannot contain an account or password. Put registries
 | `algohone_contest_solutions` | Merge the editorials of a contest into one document |
 | `algohone_inbox` | Receive an [instruction from the panel](panel.md#send-instructions-to-an-agent), waiting if there is none |
 | `algohone_inbox_done` | Report the result of an instruction, shown in the panel |
-| `algohone_propose` | Hand in suggested changes, currently for the difficulty and topics of problems. Only saves the suggestions, which are written after you [confirm](panel.md#confirm-suggestions-from-an-agent) them in the panel |
+| `algohone_propose` | Hand in suggested changes, currently for the difficulty and topics of problems and for tags that are not in the topic list. Only saves the suggestions, which are written after you [confirm](panel.md#confirm-suggestions-from-an-agent) them in the panel |
 | `algohone_oj_test` | Test whether a judge's address can be reached, without sending credentials |
 
 - `algohone_status`, `algohone_check`, `algohone_judge`, and `algohone_build` can show an [interactive card](panel.md#cards-in-the-conversation) in the conversation. Clients without card support only get text.

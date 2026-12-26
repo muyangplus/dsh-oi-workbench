@@ -376,8 +376,8 @@ export type TopicView = 'side' | 'top'
 export type TagChange =
   /** Make it an alias of a topic; the problems get the name of the topic. */
   | { readonly how: 'alias'; readonly into: string }
-  /** Add a topic. The tag becomes an alias when the name differs. */
-  | { readonly how: 'add'; readonly name: string; readonly group: string; readonly difficulty: number }
+  /** Add a topic. The tag becomes an alias when the name differs, and so do `aliases`, which may be other tags outside the list. */
+  | { readonly how: 'add'; readonly name: string; readonly group: string; readonly difficulty: number; readonly aliases: readonly string[] }
   /** Only change the problems: write these topics in its place, or remove it when there are none. */
   | { readonly how: 'replace'; readonly topics: readonly string[] }
 
@@ -1225,8 +1225,8 @@ export interface InboxItem {
   readonly summary?: string
 }
 
-/** Changes an agent can suggest: `problem-facts` is the difficulty and the tags of a problem. */
-export type ProposalKind = 'problem-facts'
+/** Changes an agent can suggest: `problem-facts` is the difficulty and the tags of a problem, `unlisted-tag` a {@link TagChange} with its `tag`. */
+export type ProposalKind = 'problem-facts' | 'unlisted-tag'
 
 /** One suggested change. The texts say all there is to confirm. */
 export interface ProposalItem {

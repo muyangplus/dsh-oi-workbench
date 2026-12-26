@@ -203,6 +203,10 @@ export declare class WorkbenchService {
     private rewriteFacts;
     /** Difficulty and tags of one problem, suggested by an agent. */
     private factProposals;
+    /** Write a change of a tag that is not in the list: first the topic, then the problems. @returns what was done. */
+    private settleTag;
+    /** What to do with tags that are not in the list of topics, suggested by an agent. */
+    private tagProposals;
     /** Write or drop what an agent suggested. */
     private decide;
     /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
