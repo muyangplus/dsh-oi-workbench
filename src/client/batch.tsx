@@ -9,14 +9,15 @@ import type { ReactElement, ReactNode } from 'react'
 
 import { BATCH_STEPS, OJ_LABELS, PACKAGE_LABELS } from '../api/contract.js'
 import type { BatchItem, BatchJob, BatchStep, GitState, PackageKind, ProblemEdit, ProblemEntry, TeamRef, TimeoutRule, WorkbenchState } from '../api/contract.js'
-import { MAX_DIFFICULTY, nextContestId } from '../api/pick.js'
+import { factsText, MAX_DIFFICULTY, nextContestId } from '../api/pick.js'
 import { fetchBatch } from './api.js'
 import { CredentialForm } from './credential.js'
-import { problemStatus, publicationsOn } from './flow.js'
+import { batchPrompt, factsPrompt, problemStatus, publicationsOn } from './flow.js'
 import { CheckIcon, CloseIcon, UploadIcon } from './icons.js'
 import { DetailHead, Dot, Highlight } from './layout.js'
 import type { Tone } from './layout.js'
 import { ProfilePicker } from './publish.js'
+import { SendPrompt } from './send.js'
 import { splitName } from './shared.js'
 import type { RunAction } from './shared.js'
 import { useTopics } from './tags.js'
@@ -118,10 +119,6 @@ function CheckForm({ state, selected, disabled, run }: BatchContext): ReactEleme
   )
 }
 
-function factsOf({ difficulty, tags }: ProblemEdit['before']): string {
-  return `难度 ${difficulty ?? '未填'}，${tags.length === 0 ? '没有知识点' : tags.join('、')}`
-}
-
 function EditForm({ state, selected, disabled, run }: BatchContext): ReactElement {
   const [difficulty, setDifficulty] = useState('')
   const [add, setAdd] = useState<readonly string[]>([])
@@ -157,11 +154,15 @@ function EditForm({ state, selected, disabled, run }: BatchContext): ReactElemen
           预览改动
         </button>
       </div>
+      <div className="aho-row">
+        <span className="aho-hint">也可以让 agent 逐题判断，建议列在面板中，确认后才写入。</span>
+        <SendPrompt {...factsPrompt(selected)} action="让 agent 判断" />
+      </div>
       {valid ? null : <p className="aho-form-error">难度应大于 0，不超过 {MAX_DIFFICULTY}</p>}
       {edits === null ? null : edits.length === 0 ? <p className="aho-hint">所选题目已经是这样，没有需要改的。</p> : (
         <>
           <ul className="aho-rows aho-batch-list">
-            {edits.map((edit) => <li key={edit.name}><strong title={edit.name}>{splitName(edit.name).title}</strong><span className="aho-hint">{factsOf(edit.before)} → {factsOf(edit.after)}</span></li>)}
+            {edits.map((edit) => <li key={edit.name}><strong title={edit.name}>{splitName(edit.name).title}</strong><span className="aho-hint">{factsText(edit.before)} → {factsText(edit.after)}</span></li>)}
           </ul>
           <div className="aho-row">
             <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => void run('problems-edit', '改难度与知识点', { ...change, dryRun: false }).then((ok) => {
@@ -463,6 +464,9 @@ export function BatchDetail(props: JobProps): ReactElement {
               {handle('wide', '全部放宽后重测', '只重跑超时的测试点')}
               {handle('accept', '全部接受超时', '错解与暴力超时只提醒，标程不变')}
             </div>
+          )}
+          {running || failed.length === 0 || !['check', 'build', 'contest-build'].includes(job.op) ? null : (
+            <div className="aho-row"><SendPrompt {...batchPrompt(job.title, failed)} action={`让 agent 处理没有通过的 ${failed.length} ${job.op === 'contest-build' ? '场' : '道'}`} /></div>
           )}
           {running || redo.length === 0 || job.op !== 'check' && job.op !== 'publish' ? null : (
             <div className="aho-row">

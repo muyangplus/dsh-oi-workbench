@@ -44,3 +44,6 @@ export function contestStatus(contest: ContestEntry, problems: readonly ProblemE
   }).length
   return `${names.length} 道题，${packaged} 道已打包`
 }
+
+/** Names in a field, separated by commas or new lines. */
+export const splitNames = (text: string): string[] => text.split(/[,，、\n]/).map((name) => name.trim()).filter((name) => name !== '')

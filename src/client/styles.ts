@@ -1733,6 +1733,64 @@ export const STYLES = `
   overflow-wrap: anywhere;
 }
 
+/* --- suggestions of an agent ----------------------------------------------- */
+.aho-proposals {
+  width: min(760px, calc(100vw - 32px));
+}
+.aho-proposal-note {
+  white-space: pre-line;
+}
+.aho-proposal-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aho-proposal-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--aho-border);
+}
+.aho-proposal-list > li:first-child {
+  border-top: none;
+}
+.aho-proposal-list > li > div {
+  flex: 1;
+  min-width: 0;
+}
+.aho-proposal-list dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 4px 0 0;
+}
+.aho-proposal-list dt {
+  color: var(--aho-text-3);
+}
+.aho-proposal-list dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--aho-text-2);
+  overflow-wrap: anywhere;
+}
+.aho-proposal-list dd.is-after {
+  color: var(--aho-text);
+  font-weight: 550;
+}
+.aho-proposal-actions {
+  position: sticky;
+  bottom: -18px;
+  padding: 10px 0;
+  background: var(--dsw-alias-bg-overlay, var(--aho-base));
+}
+.aho-proposal-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 /* --- first-start guide ------------------------------------------------------ */
 .aho-guide {
   width: min(660px, calc(100vw - 32px));

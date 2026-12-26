@@ -7,7 +7,7 @@ After installing, you can follow the [tutorial](getting-started.md).
 
 | Environment | How to install | Skill | MCP tools | Management panel |
 |---|---|---|---|---|
-| DeepSeek Harness | `dsh plugin add` | Yes | Only the `algohone_status` and `algohone_inbox_done` session tools | Sidebar |
+| DeepSeek Harness | `dsh plugin add` | Yes | Only the `algohone_status`, `algohone_inbox_done`, and `algohone_propose` session tools | Sidebar |
 | Claude Code | Plugin marketplace, or `algohone install` | Yes | Yes | `algohone panel`. With `algohone install`, also a [built-in panel](panel.md#claude-code-built-in-panel) |
 | Gemini CLI | Extension, or `algohone install` | Yes | Yes | `algohone panel` |
 | Codex, Cursor, GitHub Copilot, OpenCode | `algohone install` | Yes | Yes | `algohone panel` |

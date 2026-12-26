@@ -1583,9 +1583,9 @@ test('列表里没有的标签：并入、添加、只改题目，确认前看�
   assert.deepEqual([tagsOf('a'), tagsOf('b')], [['BIT', '贪心'], ['树状数组']], '题目已有这个知识点时不重复写')
   assert.ok((await service.preset('xcpc')).topics.find((topic) => topic.name === '树状数组').aliases.includes('树状数组优化'), '别名由所有预设共用')
 
-  assert.match(await settle('末日算法', { how: 'add', name: '蔡勒公式', group: '数论', difficulty: 4 }), /添加知识点「蔡勒公式」/)
+  assert.match(await settle('末日算法', { how: 'add', name: '蔡勒公式', group: '数论', difficulty: 4, aliases: ['Zeller', '蔡勒公式'] }), /添加知识点「蔡勒公式」/)
   const added = (await service.preset()).topics.find((topic) => topic.name === '蔡勒公式')
-  assert.deepEqual([added.aliases, added.group, added.difficulty], [['末日算法'], '数论', 4])
+  assert.deepEqual([added.aliases, added.group, added.difficulty], [['末日算法', 'Zeller'], '数论', 4])
   await settle('杂题', { how: 'replace', topics: ['模拟', 'BIT'] })
   assert.deepEqual(tagsOf('c'), ['蔡勒公式', '贪心', '模拟', '树状数组'])
   assert.deepEqual(await listed(), [])
@@ -1600,6 +1600,29 @@ test('列表里没有的标签：并入、添加、只改题目，确认前看�
   assert.deepEqual(tagsOf('d'), ['待定', '贪心'])
   await settle('待定', { how: 'replace', topics: [] })
   assert.deepEqual(tagsOf('d'), ['贪心'])
+
+  // agent 的建议：只保存，确认后才写入；几个同义的标签可以一起成为新知识点。
+  bankProblem(home, 'e', { tags: ['蔡勒', '日期换算'] })
+  bankProblem(home, 'f', { tags: ['日期 换算', '历法', '签到'] })
+  const propose = (...items) => service.proposals.add({ kind: 'unlisted-tag', items: items.map((item) => ({ reason: '同义', ...item })) })
+  await assert.rejects(propose({ tag: '签到', how: 'replace', topics: [] }, { tag: '蔡勒', how: 'alias', into: '没有这个' }), /第 2 条：列表里没有知识点/)
+  assert.deepEqual((await service.state()).proposals, [], '有一条不对时都不保存')
+  await propose({ tag: '蔡勒', how: 'alias', into: '蔡勒公式' }, { tag: '日期换算', how: 'add', name: '历法', group: '数论', difficulty: 3 }, { tag: '签到', how: 'replace', topics: ['贪心'] })
+  const waiting = async () => (await service.state()).proposals[0]
+  const { id, items } = await waiting()
+  assert.deepEqual(items.map(({ title, before, details }) => [title, before, details.length]), [['蔡勒', '不在知识点列表中，1 道题在用', 1], ['日期换算', '不在知识点列表中，2 道题在用', 2], ['签到', '不在知识点列表中，1 道题在用', 1]])
+  assert.deepEqual(tagsOf('e'), ['蔡勒', '日期换算'], '确认前不改题目')
+  await service.act({ kind: 'proposal-edit', id, key: items[2].key, data: { tag: '签到', how: 'replace', topics: ['模拟'] } })
+  // 前两条改同一道题，可以一起确认；第三条在用户核对时又改过，与看到的不同，所以不写入。
+  const partly = await service.act({ kind: 'proposal-apply', id, items })
+  assert.match(partly.message, /重新核对/)
+  assert.deepEqual([tagsOf('e'), tagsOf('f')], [['蔡勒公式', '历法'], ['历法', '签到']])
+  const rest = await waiting()
+  assert.deepEqual(rest.items.map((item) => item.details), [['f：签到 → 模拟']])
+  await service.act({ kind: 'proposal-apply', id, items: rest.items })
+  assert.deepEqual([tagsOf('e'), tagsOf('f')], [['蔡勒公式', '历法'], ['历法', '模拟']])
+  assert.deepEqual((await service.state()).proposals, [])
+  assert.deepEqual(await listed(), [])
 })
 
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
@@ -1613,7 +1636,7 @@ test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   const { result } = await client.send('tools/list')
   assert.deepEqual(result.tools.map((tool) => tool.name).sort(), [
     'algohone_build', 'algohone_check', 'algohone_contest_build', 'algohone_contest_pick', 'algohone_contest_save', 'algohone_contest_solutions', 'algohone_doctor', 'algohone_generate', 'algohone_import', 'algohone_inbox', 'algohone_inbox_done', 'algohone_judge',
-    'algohone_oj_test', 'algohone_preset', 'algohone_review', 'algohone_similar', 'algohone_status', 'algohone_stress', 'algohone_validate', 'algohone_verify',
+    'algohone_oj_test', 'algohone_preset', 'algohone_propose', 'algohone_review', 'algohone_similar', 'algohone_status', 'algohone_stress', 'algohone_validate', 'algohone_verify',
   ])
   const status = JSON.parse((await client.call('algohone_status')).text)
   assert.equal(status.root, root)
@@ -1867,6 +1890,91 @@ test('面板发送指令：排队、只被取走一次、报告结果与撤回',
     await stopped.done
     assert.deepEqual(service.inbox.state().listeners, [], '停止等待后不再显示为正在接收')
   }
+})
+
+test('导入后有需要核对的事项时，提供交给 agent 的指令', async (t) => {
+  // 界面源码不单独编译到 lib，这里现场转换；没有安装开发依赖时跳过。
+  const typescript = await import('typescript').then((module) => module.default, () => undefined)
+  if (typescript === undefined) return t.skip('没有安装 typescript')
+  const source = readFileSync(join(ROOT, 'src/client/flow.ts'), 'utf8')
+  const { outputText } = typescript.transpileModule(source, { compilerOptions: { module: typescript.ModuleKind.ESNext, target: typescript.ScriptTarget.ES2022 } })
+  const { outputPrompt } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
+  const entry = (stdout) => ({ kind: 'import', title: '导入 a.zip', ok: true, message: '', imported: ['P1'], command: { stdout, stderr: '' } })
+  // import_package.py 输出的提醒带缩进。
+  const prompt = outputPrompt(entry('[ok] 苹果（Hydro）-> /ws/P1\n     [note] 包里没有可以使用的标程\n[result] 导入 1 道题'))
+  assert.match(prompt.text, /核对刚导入的题目 P1/)
+  assert.match(prompt.text, /包里没有可以使用的标程/)
+  assert.equal(prompt.about, 'P1')
+  assert.equal(outputPrompt(entry('[ok] 苹果（Hydro）-> /ws/P1\n[result] 导入 1 道题')), undefined)
+})
+
+test('agent 的修改建议：先保存，用户确认后才写入，内容变化时拒绝', async (t) => {
+  const { home, env } = sandbox(t)
+  const root = workspace(home)
+  const data = join(home, 'data')
+  const { WorkbenchService } = await import('../lib/api/service.js')
+  const service = new WorkbenchService({ rootDir: root, homeDir: data, python: 'python3' })
+  const file = join(root, 'apple/spec.json')
+  const before = readFileSync(file, 'utf8')
+  const facts = () => { const { difficulty, tags } = json(file); return { difficulty, tags } }
+  const waiting = async () => (await service.state()).proposals
+  const pick = ({ key, before: old, after }) => ({ key, before: old, after })
+  const client = mcpClient(t, { cwd: root, env: { ...env, AHO_HOME: data }, name: 'codex-mcp-client' })
+  await client.open()
+  const propose = (...items) => client.call('algohone_propose', { kind: 'problem-facts', items, note: '只看了一道' })
+
+  for (const [item, message] of [
+    [{ dir: 'apple', difficulty: 7 }, /第 1 条：缺少 reason/],
+    [{ dir: 'apple', reason: 'x' }, /至少写一项/],
+    [{ dir: 'apple', difficulty: 11, reason: 'x' }, /难度应为/],
+    [{ dir: 'apple', tags: ['没有的知识点'], reason: 'x' }, /列表中没有 没有的知识点/],
+    [{ dir: '..', difficulty: 3, reason: 'x' }, /不在工作台根目录内/],
+  ]) {
+    const refused = await propose({ dir: 'apple', difficulty: 7, reason: '好的一条' }, item)
+    const alone = await propose(item)
+    assert.ok(refused.isError && alone.isError && message.test(alone.text), alone.text)
+  }
+  assert.deepEqual(await waiting(), [], '有一条不正确时全部不保存')
+
+  assert.match((await propose({ dir: 'apple', difficulty: 7, tags: ['BIT', '贪心'], reason: '需要数据结构' })).text, /已保存 1 条建议，还没有写入/)
+  assert.equal(readFileSync(file, 'utf8'), before, '确认前不改动题目')
+  const [first] = await waiting()
+  assert.deepEqual([first.agent, first.note, first.items.length, first.items[0].title, first.items[0].reason], ['Codex', '只看了一道', 1, 'apple', '需要数据结构'])
+  assert.match(first.items[0].after, /^难度 7，.*贪心$/)
+
+  // 新的建议代替同一道题的旧建议。
+  await propose({ dir: 'apple', difficulty: 8, reason: '再看了一遍' })
+  const [second, ...rest] = await waiting()
+  assert.equal(rest.length, 0)
+  const { id, items: [item] } = second
+  assert.match((await service.act({ kind: 'proposal-edit', id, key: item.key, data: { dir: 'apple', difficulty: 6 } })).message, /还没有写入/)
+  await assert.rejects(service.act({ kind: 'proposal-edit', id, key: item.key, data: { dir: 'apple', difficulty: 99 } }), /难度应为/)
+  const stale = await service.act({ kind: 'proposal-apply', id, items: [pick(item)] })
+  assert.ok(!stale.ok && /请重新核对/.test(stale.message), '用户看到的内容已经变化')
+  assert.equal(readFileSync(file, 'utf8'), before)
+  const [{ items: [now] }] = await waiting()
+  assert.equal(now.reason, '再看了一遍', '修改后保留理由')
+  const applied = await service.act({ kind: 'proposal-apply', id, items: [pick(now)] })
+  assert.ok(applied.ok, applied.message)
+  assert.deepEqual(facts(), { difficulty: 6, tags: JSON.parse(before).tags }, '没有写的一项不变')
+  assert.deepEqual(applied.state.proposals, [])
+  await assert.rejects(service.act({ kind: 'proposal-apply', id, items: [pick(now)] }), /已经处理过/)
+
+  assert.match((await propose({ dir: 'apple', difficulty: 6, reason: '不变' })).text, /与现状相同/)
+  await propose({ dir: 'apple', difficulty: 9, reason: '更难' })
+  if (process.platform !== 'win32') assert.equal(lstatSync(join(data, 'proposals', readdirSync(join(data, 'proposals'))[0])).mode & 0o077, 0, '只有当前用户能读')
+  const elsewhere = new WorkbenchService({ rootDir: join(home, 'bin'), homeDir: data, python: 'python3' })
+  assert.deepEqual((await elsewhere.state()).proposals, [], '其他工作台看不到')
+  assert.deepEqual((await service.act({ kind: 'proposal-dismiss', id: (await waiting())[0].id })).state.proposals, [])
+  assert.equal(facts().difficulty, 6)
+
+  // 没有 MCP 工具时用命令提交。
+  put(join(home, 'p.json'), JSON.stringify({ kind: 'problem-facts', items: [{ dir: 'apple', difficulty: 5, reason: '偏易' }] }))
+  const cli = (...args) => spawnSync(process.execPath, [CLI, 'propose', ...args, '--root', root], { cwd: home, env: { ...env, AHO_HOME: data }, encoding: 'utf8' })
+  assert.match(cli(join(home, 'p.json')).stdout, /已保存 1 条建议/)
+  assert.equal((await waiting()).length, 1)
+  put(join(home, 'bad.json'), '{"kind":"nope","items":[]}')
+  assert.match(cli(join(home, 'bad.json')).stderr, /未知的建议类型/)
 })
 
 test('MCP：接收面板的指令，Claude Code 改用后台命令等待', async (t) => {

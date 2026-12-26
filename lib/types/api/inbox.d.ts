@@ -6,6 +6,9 @@ export interface Delivery {
     readonly id: string;
     readonly text: string;
 }
+export declare function realPath(path: string): string;
+/** One of the directories is the other one or lies inside it: an agent is often opened a level above or below the workbench. */
+export declare function related(left: string, right: string): boolean;
 export declare class Inbox {
     private readonly dir;
     private readonly listenerDir;

@@ -15,7 +15,7 @@ import { useSavedChecks } from './checks.js'
 import { CreateForm } from './create.js'
 import { DataTools } from './data-tools.js'
 import { FilesView } from './files.js'
-import { agentPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
+import { agentPrompt, editorialPrompt, missingFiles, nextStep, problemStatus, progressOf, publicationsOn, STEP_LINKS } from './flow.js'
 import type { Step } from './flow.js'
 import { changedFiles, GitSection } from './git.js'
 import { BoxIcon, CheckIcon, FolderIcon, PlayIcon, PlusIcon, UploadIcon } from './icons.js'
@@ -441,8 +441,11 @@ function ProblemDetail(props: {
                 )
               })}
             </ul>
+            {step === 'write' || missingFiles(problem).length === 0 ? null : (
+              <div className="aho-row"><SendPrompt label={`写 ${problem.name} 的题解`} about={problem.name} text={editorialPrompt(problem)} action="让 agent 写题解" /></div>
+            )}
           </section>
-          <SimilarSection problem={problem} disabled={disabled} />
+          <SimilarSection problem={problem} state={props.state} disabled={disabled} />
         </div>
 
         <div className="aho-view" hidden={view !== 'data'}>

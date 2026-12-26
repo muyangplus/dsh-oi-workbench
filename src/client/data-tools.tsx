@@ -68,7 +68,7 @@ export function DataTools(props: {
             <CheckIcon size={13} />校验数据
           </button>
         </div>
-        <SavedResult checks={props.checks} kind="validate" />
+        <SavedResult problem={problem} checks={props.checks} kind="validate" />
       </section>
       <section className="aho-section">
         <h3>自动对拍</h3>
@@ -86,7 +86,7 @@ export function DataTools(props: {
           </button>
         </div>
         {error === null ? null : <p className="aho-form-error">{error}</p>}
-        <SavedResult checks={props.checks} kind="stress" />
+        <SavedResult problem={problem} checks={props.checks} kind="stress" />
       </section>
     </>
   )

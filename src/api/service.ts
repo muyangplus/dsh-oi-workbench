@@ -73,10 +73,11 @@ import { publicationsOf, recordPublication, verifiedState } from './flow.js'
 import { GitError, ProblemHistory } from './git.js'
 import { isLegacyCredential, setting, stateFolder } from './legacy.js'
 import { CreateError, problemFiles, readNewProblem, untouchedFiles, writeProblem } from './create.js'
-import { contestsByProblem, describeGroup, MAX_DIFFICULTY, foldTopic, pickProblems, shortageText, topicResolver } from './pick.js'
-import { planTagChange, replaceTag } from './tag-change.js'
+import { contestsByProblem, describeGroup, factsText, MAX_DIFFICULTY, foldTopic, pickProblems, shortageText, topicResolver } from './pick.js'
+import { planTagChange, replaceListed, type TagPlan } from './tag-change.js'
 import { BatchRunner, checkListener, isBatchJobs, readBatchSettings, saveBatchSettings } from './batch.js'
 import { Inbox, TEXT_LIMIT } from './inbox.js'
+import { ProposalError, ProposalStore, type ProposalHandler } from './proposals.js'
 import { fillContest, PresetError, PresetStore, replaceDifficulty, replaceStatement, replaceTags } from './presets.js'
 import { isJudgingNumber, isTimeoutRule, readJudging, saveJudging } from './judging.js'
 import { readGuide, readMachine, saveGuide } from './guide.js'
@@ -226,6 +227,9 @@ export class BadRequestError extends Error {
   }
 }
 
+const DIFFICULTY_RANGE = `难度应为大于 0、不超过 ${MAX_DIFFICULTY} 的数`
+const isDifficulty = (value: unknown): value is number => typeof value === 'number' && value > 0 && value <= MAX_DIFFICULTY
+
 /** Run a change of the presets, turning what the user got wrong into a {@link BadRequestError}. */
 function asBadRequest<T>(work: () => T): T {
   try {
@@ -293,7 +297,9 @@ function requireTagChange(value: unknown): TagChange {
   if (change.how === 'alias') return { how: 'alias', into: requireString(change.into, 'into') }
   if (change.how === 'add') {
     if (typeof change.difficulty !== 'number') throw new BadRequestError('缺少字段或类型错误: difficulty')
-    return { how: 'add', name: requireString(change.name, 'name').trim(), group: requireString(change.group, 'group'), difficulty: change.difficulty }
+    const { aliases = [] } = change
+    if (!Array.isArray(aliases) || !aliases.every((alias) => typeof alias === 'string')) throw new BadRequestError('缺少字段或类型错误: aliases')
+    return { how: 'add', name: requireString(change.name, 'name').trim(), group: requireString(change.group, 'group'), difficulty: change.difficulty, aliases }
   }
   if (change.how === 'replace' && Array.isArray(change.topics) && change.topics.every((name) => typeof name === 'string')) return { how: 'replace', topics: change.topics }
   throw new BadRequestError('change 无效')
@@ -396,6 +402,8 @@ export class WorkbenchService {
   readonly updater: Updater
   /** Instructions from the panel to an agent. */
   readonly inbox: Inbox
+  /** Changes that agents suggest and the user confirms. */
+  readonly proposals: ProposalStore
   private readonly environments: EnvironmentManager
   private readonly history: ProblemHistory
   private readonly scoreStore: ScoreStore
@@ -439,6 +447,7 @@ export class WorkbenchService {
     this.scoreStore = new ScoreStore(this.homeDir)
     this.updater = new Updater({ homeDir: this.homeDir })
     this.inbox = new Inbox(this.homeDir, this.rootDir)
+    this.proposals = new ProposalStore(this.homeDir, this.rootDir, { 'problem-facts': this.factProposals(), 'unlisted-tag': this.tagProposals() })
   }
 
   /**
@@ -469,6 +478,7 @@ export class WorkbenchService {
       machines: this.machines(),
       guide: readGuide(this.homeDir, problems.length > 0 || contests.length > 0 || oj.profiles.length > 0),
       inbox: this.inbox.state(),
+      proposals: await this.proposals.list(),
       ...readBatchSettings(this.homeDir),
       cores: cpus().length || 1,
     }
@@ -692,6 +702,9 @@ export class WorkbenchService {
       case 'inbox-send':
       case 'inbox-remove':
       case 'inbox-confirm': return this.instruct(action)
+      case 'proposal-apply':
+      case 'proposal-edit':
+      case 'proposal-dismiss': return configTurn(() => this.decide(action))
       case 'validate': return this.validate(action)
       case 'stress': return this.stress(action)
       case 'generate': return this.generate(action)
@@ -1065,7 +1078,7 @@ export class WorkbenchService {
   private async editProblems(action: Extract<WorkbenchAction, { kind: 'problems-edit' }>): Promise<ActionOutcome> {
     const names = await this.namedDirs(action.dirs)
     const { difficulty } = action
-    if (difficulty !== undefined && !(typeof difficulty === 'number' && difficulty > 0 && difficulty <= MAX_DIFFICULTY)) throw new BadRequestError(`难度应为大于 0、不超过 ${MAX_DIFFICULTY} 的数`)
+    if (difficulty !== undefined && !isDifficulty(difficulty)) throw new BadRequestError(DIFFICULTY_RANGE)
     const resolveTag = topicResolver((await this.preset()).topics)
     const tagsOf = (value: unknown): string[] => {
       if (value === undefined) return []
@@ -1079,26 +1092,13 @@ export class WorkbenchService {
     const edits: ProblemEdit[] = []
     const failed: string[] = []
     for (const [name, dir] of names) {
-      const file = join(dir, 'spec.json')
       try {
-        const text = await readFile(file, 'utf8')
-        const spec = JSON.parse(text.replace(/^\uFEFF/, '')) as JsonRecord
-        const tags = Array.isArray(spec.tags) ? spec.tags.filter((tag): tag is string => typeof tag === 'string') : []
-        const kept = tags.filter((tag) => !gone.has(foldTopic(resolveTag(tag))))
-        const own = new Set(kept.map((tag) => foldTopic(resolveTag(tag))))
-        const next = [...kept, ...add.filter((tag) => !own.has(foldTopic(tag)))]
-        const before = Number(spec.difficulty) > 0 ? Number(spec.difficulty) : undefined
-        const retagged = JSON.stringify(next) !== JSON.stringify(tags)
-        const regraded = difficulty !== undefined && difficulty !== before
-        if (!retagged && !regraded) continue
-        if (action.dryRun === false) {
-          const tagged = retagged ? replaceTags(text, next) : text
-          const temporary = `${file}.${process.pid}.tmp`
-          await writeFile(temporary, regraded ? replaceDifficulty(tagged, difficulty) : tagged)
-          await rename(temporary, file)
-        }
-        const after = difficulty ?? before
-        edits.push({ name, before: { ...(before === undefined ? {} : { difficulty: before }), tags }, after: { ...(after === undefined ? {} : { difficulty: after }), tags: next } })
+        const edit = await this.rewriteFacts(dir, (before) => {
+          const kept = before.tags.filter((tag) => !gone.has(foldTopic(resolveTag(tag))))
+          const own = new Set(kept.map((tag) => foldTopic(resolveTag(tag))))
+          return { tags: [...kept, ...add.filter((tag) => !own.has(foldTopic(tag)))], difficulty }
+        }, action.dryRun === false)
+        if (edit !== undefined) edits.push({ name, ...edit })
       } catch {
         failed.push(name)
       }
@@ -1114,6 +1114,140 @@ export class WorkbenchService {
     const script = this.requireScript(join(this.skillsDir, 'generator', 'blind_batch.py'))
     const command = await this.runPython(script, ['export', ...dirs, '--root', this.rootDir], { timeoutMs: HEAVY_TIMEOUT_MS })
     return { ok: command.ok, message: command.ok ? /^\[result\] (.+)$/m.exec(command.stdout)?.[1] ?? '已导出盲审题面' : failureText(command, '导出盲审题面失败'), command }
+  }
+
+  /**
+   * Change difficulty and tags in the `spec.json` of one problem, leaving the rest as the user formatted it.
+   * @param change - the new values; an omitted difficulty stays.
+   * @param write - false only works out the change.
+   * @returns undefined when nothing changes.
+   */
+  private async rewriteFacts(
+    dir: string,
+    change: (before: ProblemEdit['before']) => { readonly tags: readonly string[]; readonly difficulty?: number | undefined },
+    write: boolean,
+  ): Promise<Omit<ProblemEdit, 'name'> | undefined> {
+    const file = join(dir, 'spec.json')
+    const text = await readFile(file, 'utf8')
+    const spec = JSON.parse(text.replace(/^\uFEFF/, '')) as JsonRecord
+    const tags = Array.isArray(spec.tags) ? spec.tags.filter((tag): tag is string => typeof tag === 'string') : []
+    const current = Number(spec.difficulty) > 0 ? Number(spec.difficulty) : undefined
+    const before = { ...(current === undefined ? {} : { difficulty: current }), tags }
+    const { tags: next, difficulty = current } = change(before)
+    const retagged = JSON.stringify(next) !== JSON.stringify(tags)
+    const regraded = difficulty !== undefined && difficulty !== current
+    if (!retagged && !regraded) return undefined
+    if (write) {
+      const tagged = retagged ? replaceTags(text, next) : text
+      const temporary = `${file}.${process.pid}.tmp`
+      await writeFile(temporary, regraded ? replaceDifficulty(tagged, difficulty) : tagged)
+      await rename(temporary, file)
+    }
+    return { before, after: { ...(difficulty === undefined ? {} : { difficulty }), tags: next } }
+  }
+
+  /** Difficulty and tags of one problem, suggested by an agent. */
+  private factProposals(): ProposalHandler {
+    interface Facts { readonly dir: string; readonly difficulty?: number; readonly tags?: readonly string[] }
+    const rewrite = async (data: unknown, write: boolean): Promise<Omit<ProblemEdit, 'name'> | undefined> => {
+      const { dir, difficulty, tags } = data as unknown as Facts
+      return this.rewriteFacts(await this.requireProblemDir(dir), (before) => ({ tags: tags ?? before.tags, difficulty }), write)
+    }
+    return {
+      parse: async ({ dir: input, difficulty, tags }) => {
+        const dir = await this.requireProblemDir(input)
+        if (difficulty === undefined && tags === undefined) throw new BadRequestError('difficulty 与 tags 至少写一项')
+        if (difficulty !== undefined && !isDifficulty(difficulty)) throw new BadRequestError(DIFFICULTY_RANGE)
+        if (tags !== undefined && (!Array.isArray(tags) || tags.length === 0 || !tags.every((tag) => typeof tag === 'string' && tag.trim() !== ''))) throw new BadRequestError('tags 应为知识点名称的数组，至少有一个')
+        const { topics } = await this.preset()
+        const resolveTag = topicResolver(topics)
+        const wanted = [...new Set(((tags ?? []) as string[]).map(resolveTag))]
+        // What the problem already has may stay, even if the list does not know it.
+        const known = new Set(topics.map((topic) => topic.name))
+        let own: readonly string[] = []
+        await this.rewriteFacts(dir, (before) => { own = before.tags; return before }, false)
+        const unknown = wanted.filter((tag) => !known.has(tag) && !own.includes(tag))
+        if (unknown.length > 0) throw new BadRequestError(`知识点列表中没有 ${unknown.join('、')}，请换成 algohone_preset 列出的名称`)
+        return { key: dir, data: { dir, ...(difficulty === undefined ? {} : { difficulty }), ...(tags === undefined ? {} : { tags: wanted }) } }
+      },
+      view: async ({ data }) => {
+        const edit = await rewrite(data, false)
+        const { dir } = data as unknown as Facts
+        return edit === undefined ? undefined : { title: relative(await realpath(this.rootDir), dir).split(sep).join('/') || basename(dir), before: factsText(edit.before), after: factsText(edit.after) }
+      },
+      apply: async ({ data }) => { await rewrite(data, true) },
+    }
+  }
+
+  /** Write a change of a tag that is not in the list: first the topic, then the problems. @returns what was done. */
+  private async settleTag(tag: string, change: TagChange): Promise<string> {
+    const [preset, problems] = [await this.preset(), await this.problems()]
+    const plan = planTagChange(tag, change, preset, problems)
+    if ('error' in plan) throw new BadRequestError(plan.error)
+    const dirs = await this.retagDirs(plan.edits.map((edit) => edit.path))
+    const { target } = plan
+    if (target !== undefined) asBadRequest(() => this.presets.saveTopic(preset.id, { ...target, topic: target.id, group: undefined, aliases: [...target.aliases, tag] }))
+    else if (change.how === 'add') {
+      const group = preset.groups.find((entry) => entry.name === change.group)!.id
+      asBadRequest(() => this.presets.saveTopic(preset.id, { ...change, aliases: plan.tags, group }))
+    }
+    const resolve = topicResolver(preset.topics)
+    return `已处理标签「${tag}」：${plan.summary}${await this.rewriteTags(dirs, (tags) => replaceListed(tags, plan.tags, plan.names, resolve))}`
+  }
+
+  /** What to do with tags that are not in the list of topics, suggested by an agent. */
+  private tagProposals(): ProposalHandler {
+    // All suggestions are looked at together, and one reading of the problems serves them all.
+    let reading: Promise<readonly [PresetDetail, readonly ProblemEntry[]]> | undefined
+    const plan = async (tag: string, change: TagChange): Promise<TagPlan | { readonly error: string }> => {
+      reading ??= Promise.all([this.preset(), this.problems()]).finally(() => { reading = undefined })
+      return planTagChange(tag, change, ...await reading)
+    }
+    const read = (data: Readonly<Record<string, unknown>>): readonly [string, TagChange] => [requireString(data.tag, 'tag').trim(), requireTagChange(data)]
+    return {
+      parse: async (raw) => {
+        const [tag, change] = read(raw)
+        const planned = await plan(tag, change)
+        if ('error' in planned) throw new BadRequestError(planned.error)
+        return { key: foldTopic(tag), data: { tag, ...change } }
+      },
+      view: async ({ data }) => {
+        const [tag, change] = read(data)
+        const planned = await plan(tag, change)
+        if ('error' in planned) return undefined
+        // Only what this suggestion changes: the other tags may change with another one that is confirmed at the same time.
+        const without = (tags: readonly string[], others: readonly string[]): string => tags.filter((tag) => !others.includes(tag)).join('、')
+        return {
+          title: tag, before: `不在知识点列表中，${planned.edits.length} 道题在用`, after: planned.summary,
+          details: planned.edits.map(({ name, before, after }) => `${name}：${without(before, after)} → ${without(after, before) || '去掉'}`),
+        }
+      },
+      apply: async ({ data }) => { await this.settleTag(...read(data)) },
+    }
+  }
+
+  /** Write or drop what an agent suggested. */
+  private async decide(action: Extract<WorkbenchAction, { kind: `proposal-${string}` }>): Promise<ActionOutcome> {
+    const id = requireString(action.id, 'id')
+    try {
+      if (action.kind === 'proposal-dismiss') {
+        const { keys } = action
+        if (keys !== undefined && !(Array.isArray(keys) && keys.every((key) => typeof key === 'string'))) throw new BadRequestError('keys 必须是字符串数组')
+        this.proposals.dismiss(id, keys)
+        return { ok: true, message: '没有采纳，内容保持不变', state: await this.state() }
+      }
+      if (action.kind === 'proposal-edit') {
+        if (!isRecord(action.data)) throw new BadRequestError('data 必须是对象')
+        await this.proposals.edit(id, requireString(action.key, 'key'), action.data)
+        return { ok: true, message: '已修改这条建议，还没有写入', state: await this.state() }
+      }
+      const { items } = action
+      if (!Array.isArray(items) || items.length === 0 || !items.every((item: unknown) => isRecord(item) && [item.key, item.before, item.after].every((value) => typeof value === 'string'))) throw new BadRequestError('请选择要采纳的建议')
+      const { done, failed } = await this.proposals.apply(id, items)
+      return { ok: failed.length === 0, message: `采纳了 ${done} 条建议${failed.length === 0 ? '' : `，${failed.length} 条没有写入。${failed.join('；')}`}`, state: await this.state() }
+    } catch (error) {
+      throw error instanceof ProposalError ? new BadRequestError(error.message) : error
+    }
   }
 
   /** Run `generator/find_similar.py`. It only checks the text; the user submits it to a search site. */
@@ -1304,18 +1438,7 @@ export class WorkbenchService {
       }
       case 'tag-settle': {
         const [tag, change] = [requireString(action.tag, 'tag').trim(), requireTagChange(action.change)]
-        const preset = await this.preset()
-        const plan = planTagChange(tag, change, preset, (await this.state()).problems)
-        if ('error' in plan) throw new BadRequestError(plan.error)
-        const dirs = await this.retagDirs(plan.edits.map((edit) => edit.path))
-        const { target } = plan
-        if (target !== undefined) asBadRequest(() => this.presets.saveTopic(preset.id, { ...target, topic: target.id, group: undefined, aliases: [...target.aliases, tag] }))
-        else if (change.how === 'add') {
-          const group = preset.groups.find((entry) => entry.name === change.group)!.id
-          asBadRequest(() => this.presets.saveTopic(preset.id, { ...change, aliases: [tag], group }))
-        }
-        const resolve = topicResolver(preset.topics)
-        return done(`已处理标签「${tag}」：${plan.summary}${await this.rewriteTags(dirs, (tags) => replaceTag(tags, tag, plan.names, resolve))}`, preset.id)
+        return done(await this.settleTag(tag, change), this.presets.current())
       }
       case 'topics-include': {
         const topics = asBadRequest(() => this.presets.includeTopics(action.preset, action.topics, action.included))

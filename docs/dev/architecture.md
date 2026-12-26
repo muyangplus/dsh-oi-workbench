@@ -51,6 +51,7 @@ flowchart LR
 | `src/api/flow.ts`、`src/client/flow.ts` | 验题结果是否过期、发布到过哪里，以及面板的「下一步」 |
 | `src/api/create.ts`、`filter.ts`、`batch.ts` | 新建题目、题目列表的搜索与筛选、批量操作 |
 | `src/api/inbox.ts` | 面板发送给 agent 的指令，用数据目录中的文件在各进程之间传递 |
+| `src/api/proposals.ts`、`src/client/proposals.tsx` | agent 提交的修改建议：保存、核对与确认。增加一种建议时，在前者写格式，在 `service.ts` 写检查与写入，在后者写标题与修改表单 |
 | `src/api/presets.ts`、`pick.ts` | 模板预设与知识点，按条件选题 |
 | `src/api/scores.ts`、`multi.ts` | 每个人的成绩与用户名对照，多场分析的统计 |
 | `src/api/judging.ts`、`retest.ts` | 判断超时与重测的设置，与 `generator/` 中的脚本读同一份文件 |

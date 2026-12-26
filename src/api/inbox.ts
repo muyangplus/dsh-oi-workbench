@@ -56,7 +56,7 @@ function readJson(file: string): Record<string, unknown> | undefined {
   }
 }
 
-function realPath(path: string): string {
+export function realPath(path: string): string {
   try {
     return realpathSync(path)
   } catch {
@@ -65,7 +65,7 @@ function realPath(path: string): string {
 }
 
 /** One of the directories is the other one or lies inside it: an agent is often opened a level above or below the workbench. */
-function related(left: string, right: string): boolean {
+export function related(left: string, right: string): boolean {
   const inside = (parent: string, child: string): boolean => {
     const path = relative(parent, child)
     return path === '' || path !== '..' && !path.startsWith(`..${sep}`) && resolve(parent, path) === child && !/^[A-Za-z]:/.test(path)

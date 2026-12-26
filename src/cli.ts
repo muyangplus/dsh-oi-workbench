@@ -20,6 +20,7 @@ import { isRetestTimes, readRetest, RETEST_TIMES, saveRetest } from './api/retes
 import { parseSource } from './api/update-source.js'
 import { updateSummary, Updater } from './api/update.js'
 import { nextStage, progressLine } from './api/progress.js'
+import { ProposalError, proposalText } from './api/proposals.js'
 import { setting } from './api/legacy.js'
 import { speedText } from './api/speed.js'
 import { BadRequestError, similarText, WorkbenchService } from './api/service.js'
@@ -38,6 +39,7 @@ const HELP = `用法：
   algohone review     <题目目录> [--root <目录>] [--json]          查看上次的题目审查结果，审查由 agent 进行
   algohone inbox      wait [--agent <名称>] [--timeout <秒>] [--root <目录>] [--json]  等待面板发送的指令，收到后输出并结束
   algohone inbox      done <编号> [--summary <结果>] [--failed]    报告一条指令的结果
+  algohone propose    <JSON 文件> [--root <目录>] [--json]         提交修改建议，用户在面板中确认后才写入，由 agent 使用
   algohone doctor     [--json]                                     检查 Python、g++、其他解法语言与 XeLaTeX
   algohone speed      [--share] [--json]                           比对这台电脑与参考环境的速度，判断标程会不会被误判超时
   algohone series     [<系列>] [--dry-run] [--json]                查看或选择赛事系列，新题与比赛的默认值按它来
@@ -275,6 +277,23 @@ async function inbox(service: WorkbenchService, [command, id]: readonly string[]
   }
 }
 
+/** 保存 agent 的修改建议，等用户在面板中确认。文件内容与 `algohone_propose` 的参数相同。 */
+async function propose(service: WorkbenchService, file: string, asJson: boolean): Promise<void> {
+  let input: unknown
+  try {
+    input = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+  } catch (error) {
+    throw new UsageError(`无法读取 ${file}：${(error as Error).message}`)
+  }
+  const { kind, items, note } = (input ?? {}) as Record<string, unknown>
+  try {
+    const result = await service.proposals.add({ kind, items, note })
+    console.log(asJson ? JSON.stringify(result) : proposalText(result))
+  } catch (error) {
+    throw error instanceof ProposalError ? new UsageError(error.message) : error
+  }
+}
+
 /** 查看、设置（给出文件）或恢复（`none`）正在使用的预设中的一份模板。 */
 async function template(service: WorkbenchService, name: string | undefined, file: string | undefined, asJson: boolean): Promise<void> {
   const { id, name: preset, changed, texts } = await service.preset()
@@ -478,7 +497,7 @@ async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parsed
   if (values.version) return console.log(packageVersion())
   if (values.help || positionals.length === 0) return console.log(HELP)
-  const limit = positionals[0] === 'pick' ? Infinity : positionals[0] === 'preset' ? 4 : positionals[0] === 'config' || positionals[0] === 'template' || positionals[0] === 'inbox' ? 3 : isProblemCommand(positionals[0]) || positionals[0] === 'similar' || positionals[0] === 'review' || positionals[0] === 'series' ? 2 : 1
+  const limit = positionals[0] === 'pick' ? Infinity : positionals[0] === 'preset' ? 4 : positionals[0] === 'config' || positionals[0] === 'template' || positionals[0] === 'inbox' ? 3 : isProblemCommand(positionals[0]) || positionals[0] === 'similar' || positionals[0] === 'review' || positionals[0] === 'series' || positionals[0] === 'propose' ? 2 : 1
   if (positionals.length > limit) throw new UsageError(`多余的参数：${positionals.slice(limit).join(' ')}`)
   for (const dir of [values.project, values.root ?? setting('AHO_ROOT')]) {
     if (dir && !existsSync(dir)) throw new UsageError(`目录不存在：${dir}`)
@@ -520,6 +539,10 @@ async function main(argv: string[]): Promise<void> {
       return review(service(), positionals[1], asJson)
     }
     case 'inbox': return inbox(service(), positionals.slice(1), { agent: values.agent, timeout: values.timeout, summary: values.summary, failed: values.failed === true, asJson })
+    case 'propose': {
+      if (positionals[1] === undefined) throw new UsageError('缺少建议文件：algohone propose <JSON 文件>')
+      return propose(service(), positionals[1], asJson)
+    }
     case 'doctor': return runProblemCommand(service(), { kind: 'doctor' }, asJson)
     case 'speed': return speed(service(), { asJson, share: values.share === true })
     case 'series': return series(service(), positionals[1], { asJson, preview: values['dry-run'] === true })

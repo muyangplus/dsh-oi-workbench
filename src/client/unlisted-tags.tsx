@@ -10,6 +10,9 @@ import type { PresetDetail, ProblemEntry, TagChange } from '../api/contract.js'
 import { MAX_DIFFICULTY } from '../api/pick.js'
 import { planTagChange, unlistedTags } from '../api/tag-change.js'
 import type { TagPlan } from '../api/tag-change.js'
+import { tagsPrompt } from './flow.js'
+import { SendPrompt } from './send.js'
+import { splitNames } from './shared.js'
 import type { RunAction } from './shared.js'
 import { TopicPicker } from './topic-picker.js'
 
@@ -22,7 +25,7 @@ const WAYS: Readonly<Record<TagChange['how'], string>> = { alias: '并入已有�
 function startOf(how: TagChange['how'], tag: string, preset: PresetDetail): TagChange {
   if (how === 'alias') return { how, into: '' }
   if (how === 'replace') return { how, topics: [] }
-  return { how, name: tag, group: (preset.groups.find((group) => group.name === '自己添加') ?? preset.groups.find((group) => group.fallback)!).name, difficulty: Number.NaN }
+  return { how, name: tag, group: (preset.groups.find((group) => group.name === '自己添加') ?? preset.groups.find((group) => group.fallback)!).name, difficulty: Number.NaN, aliases: [] }
 }
 
 /** Fields of one change. */
@@ -36,12 +39,13 @@ export function TagChangeForm(props: {
   const { tag, preset, change, disabled, onChange } = props
   // A number cannot hold what is typed on the way to one, such as an empty field.
   const [difficulty, setDifficulty] = useState(change.how === 'add' && !Number.isNaN(change.difficulty) ? String(change.difficulty) : '')
+  const [aliases, setAliases] = useState(change.how === 'add' ? change.aliases.join('、') : '')
   return (
     <>
       <div className="aho-row" role="radiogroup" aria-label={`怎样处理 ${tag}`}>
         {(Object.keys(WAYS) as TagChange['how'][]).map((how) => (
           <label key={how} className="aho-check">
-            <input type="radio" checked={change.how === how} disabled={disabled} onChange={() => { setDifficulty(''); onChange(startOf(how, tag, preset)) }} />{WAYS[how]}
+            <input type="radio" checked={change.how === how} disabled={disabled} onChange={() => { setDifficulty(''); setAliases(''); onChange(startOf(how, tag, preset)) }} />{WAYS[how]}
           </label>
         ))}
       </div>
@@ -52,6 +56,7 @@ export function TagChangeForm(props: {
       ) : (
         <div className="aho-fields">
           <label className="aho-field"><span>名称</span><input className="aho-input" value={change.name} maxLength={40} disabled={disabled} onChange={(event) => onChange({ ...change, name: event.target.value })} /></label>
+          <label className="aho-field"><span>其他别名，用逗号分开</span><input className="aho-input" value={aliases} disabled={disabled} onChange={(event) => { setAliases(event.target.value); onChange({ ...change, aliases: splitNames(event.target.value) }) }} /></label>
           <label className="aho-field is-short">
             <span>大类</span>
             <select className="aho-select" value={change.group} disabled={disabled} onChange={(event) => onChange({ ...change, group: event.target.value })}>
@@ -129,6 +134,7 @@ export function UnlistedTags(props: { readonly preset: PresetDetail; readonly pr
     <section className="aho-section">
       <h3>题目里有、列表里没有的标签（{tags.length}）</h3>
       <p className="aho-hint">它们没有大类和颜色，写法不同的标签在组卷时也选不到一起。确认之前不会改动题目。</p>
+      <div className="aho-row"><SendPrompt {...tagsPrompt(tags)} action="让 agent 给建议" /></div>
       <ul className="aho-rows">
         {(all ? tags : tags.slice(0, FIRST)).map(({ tag, problems: own }) => (
           <li key={tag} className={`aho-preset-item${open === tag ? ' is-open' : ''}`}>

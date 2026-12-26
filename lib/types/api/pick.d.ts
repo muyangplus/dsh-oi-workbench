@@ -3,7 +3,7 @@
  *
  * @module @muyangplus/algohone/api/pick
  */
-import type { ContestEntry, PickedGroup, PickGroup, ProblemEntry, Topic } from './contract.js';
+import type { ContestEntry, PickedGroup, PickGroup, ProblemEdit, ProblemEntry, Topic } from './contract.js';
 /** Highest `difficulty` of `spec.json`. */
 export declare const MAX_DIFFICULTY = 10;
 /** First free generated contest id. */
@@ -15,6 +15,8 @@ export declare function nextContestId(contests: readonly ContestEntry[]): string
 export declare function contestsByProblem(contests: readonly ContestEntry[], except?: string): ReadonlyMap<string, readonly string[]>;
 /** Conditions of one group in words, for example `2 道，难度 3–5，知识点 贪心或堆`. */
 export declare function describeGroup({ count, min, max, level, tags }: PickGroup): string;
+/** Difficulty and tags of a problem in words. */
+export declare function factsText({ difficulty, tags }: ProblemEdit['before']): string;
 /** Names are compared without case and spaces, so that `KMP` and `kmp` are one topic. */
 export declare const foldTopic: (name: string) => string;
 /** Maps every known spelling of a topic to its name; unknown tags stay as they are. */

@@ -17,6 +17,7 @@ import { BatchJobBar, isActive, useBatch } from './batch.js'
 import { fetchPublishJob, fetchState, importPackage, runAction } from './api.js'
 import { ContestsTab } from './contests.js'
 import { EnvironmentsTab, isConnected } from './environments.js'
+import { outputPrompt } from './flow.js'
 import { GitPage, useGit } from './git.js'
 import { Guide } from './guide.js'
 import { HelpTab } from './help.js'
@@ -30,6 +31,7 @@ import { OverviewTab } from './overview.js'
 import { PresetsTab } from './presets.js'
 import { ProblemsTab, viewOf } from './problems.js'
 import type { ProblemView } from './problems.js'
+import { Proposals } from './proposals.js'
 import { CanRemember } from './credential.js'
 import { SendProvider } from './send.js'
 import { toMessage } from './shared.js'
@@ -220,7 +222,7 @@ function Workbench(): ReactElement {
   const run = useCallback<RunAction>(async (key, title, action, onOutcome) => {
     const problem = 'dir' in action && action.dir !== undefined ? { problem: action.dir } : {}
     // The preview shows a changed statement at once, and scrolling to a log would hide the checkboxes.
-    const quiet = ['statement-save', 'batch-stop', 'batch-view', 'knowledge-view', 'batch-jobs'].includes(action.kind) || /^(?:scores|people)-/.test(action.kind)
+    const quiet = ['statement-save', 'batch-stop', 'batch-view', 'knowledge-view', 'batch-jobs'].includes(action.kind) || /^(?:scores|people|proposal)-/.test(action.kind)
     setBusy(key)
     setLog(quiet || action.kind.startsWith('batch-') ? null : { title, tone: 'running', ...problem })
     try {
@@ -250,6 +252,7 @@ function Workbench(): ReactElement {
         message: outcome.message,
         command: outcome.command,
         ...problem,
+        ...promptOf({ kind: action.kind, title, ok: outcome.ok, message: outcome.message, command: outcome.command, ...problem }),
       })
       if (outcome.state !== undefined) {
         setState(outcome.state)
@@ -296,7 +299,7 @@ function Workbench(): ReactElement {
     const { ok, message, command, imported = [], state: next } = result.value
     if (next !== undefined) setState(next)
     if (imported[0] !== undefined) setProblemName(imported[0])
-    setLog({ title, tone: ok ? 'ok' : 'error', message, command })
+    setLog({ title, tone: ok ? 'ok' : 'error', message, command, ...promptOf({ kind: 'import', title, ok, message, command, imported }) })
   }, [])
 
   const git = useGit(state, busy !== null)
@@ -453,6 +456,7 @@ function Workbench(): ReactElement {
                   <button type="button" className="aho-btn" onClick={() => void refresh()}>重试</button>
                 </div>
               ) : null}
+              {state === null ? null : <Proposals state={state} disabled={busy !== null} run={run} />}
               {body}
             </div>
             {inlineLog ? null : logPanel}
@@ -476,6 +480,12 @@ function Workbench(): ReactElement {
       </SendProvider></CanRemember.Provider>
     </section>
   )
+}
+
+/** The instruction of a log entry, when its result needs work. */
+function promptOf(entry: Parameters<typeof outputPrompt>[0]): Pick<LogEntry, 'prompt'> {
+  const prompt = outputPrompt(entry)
+  return prompt === undefined ? {} : { prompt }
 }
 
 /** Tab badge for the data tabs. */

@@ -3,7 +3,7 @@
  *
  * @module @muyangplus/algohone/api/pick
  */
-import type { ContestEntry, PickedGroup, PickGroup, ProblemEntry, Topic } from './contract.js'
+import type { ContestEntry, PickedGroup, PickGroup, ProblemEdit, ProblemEntry, Topic } from './contract.js'
 
 /** Highest `difficulty` of `spec.json`. */
 export const MAX_DIFFICULTY = 10
@@ -37,6 +37,11 @@ export function describeGroup({ count, min, max, level, tags = [] }: PickGroup):
   const range = level !== undefined ? `，难度 ${level}` : min === undefined && max === undefined ? '' : min === max ? `，难度 ${min}`
     : max === undefined ? `，难度 ${min} 以上` : min === undefined ? `，难度 ${max} 以下` : `，难度 ${min}–${max}`
   return `${count} 道${range}${tags.length === 0 ? '' : `，知识点 ${tags.join('或')}`}`
+}
+
+/** Difficulty and tags of a problem in words. */
+export function factsText({ difficulty, tags }: ProblemEdit['before']): string {
+  return `难度 ${difficulty ?? '未填'}，${tags.length === 0 ? '没有知识点' : tags.join('、')}`
 }
 
 const isReady = (problem: ProblemEntry): boolean => problem.stages.every((stage) => stage.done || !REQUIRED_STAGES.includes(stage.label))

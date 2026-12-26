@@ -259,7 +259,7 @@ await checkAsync('apply() wires routes, the skill provider, and the status tool'
     assert(paths.includes(expected), `route ${expected} is not registered (got ${paths.join(', ')})`)
   }
   const tools = registered.tools.map((tool) => tool.name).join(', ')
-  assert(tools === 'algohone_status, algohone_inbox_done', `unexpected tools ${tools}`)
+  assert(tools === 'algohone_status, algohone_inbox_done, algohone_propose', `unexpected tools ${tools}`)
   assert(registered.providers === 1, `expected one skill provider, got ${registered.providers}`)
   return `${paths.length} routes, ${registered.tools.length} tools, 1 provider`
 })
