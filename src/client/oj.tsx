@@ -12,6 +12,7 @@ import { DEFAULT_RULE, ID_VARIABLES, assignIds, ruleProblem } from '../api/numbe
 import { CredentialForm, PASTE_LABEL, RememberCheck, SecretField, SignInModes, signIn, signInHint, usualCredentialName } from './credential.js'
 import type { SignInMode } from './credential.js'
 import { CheckIcon, PlugIcon, PlusIcon, TrashIcon } from './icons.js'
+import { LanguageMap } from './languages.js'
 import { DetailHead, Dot, SplitView } from './layout.js'
 import type { RunAction } from './shared.js'
 
@@ -394,6 +395,7 @@ export function OjTab(props: {
             <dt>连接 id</dt>
             <dd><code className="aho-code">{profile.id}</code></dd>
           </dl>
+          <LanguageMap profile={profile} configured={credential?.configured === true} disabled={disabled} run={props.run} />
           <div className="aho-row">
             <button
               type="button"

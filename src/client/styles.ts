@@ -2347,6 +2347,50 @@ export const STYLES = `
 .aho-section-head > :last-child {
   margin-left: auto;
 }
+.aho-language-map {
+  width: 100%;
+  border-collapse: collapse;
+}
+.aho-language-map :is(th, td) {
+  padding: 8px 14px 8px 0;
+  border-top: 1px solid var(--aho-border);
+  text-align: left;
+  font-weight: 400;
+}
+.aho-language-map thead th {
+  color: var(--aho-text-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.aho-language-map input {
+  display: block;
+}
+.aho-language-map tbody th {
+  font-weight: 600;
+}
+.aho-language-map :is(th, td):last-child {
+  width: 100%;
+  padding-right: 0;
+}
+.aho-language-map .is-off :is(th, .aho-tag) {
+  color: var(--aho-text-2);
+}
+.aho-language-ids {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.aho-language-ids > .aho-tag > span {
+  margin-left: 6px;
+  opacity: 0.7;
+}
+.aho-language-ids > .aho-select {
+  width: 76px;
+  height: 26px;
+  padding-block: 0;
+  font-size: 12.5px;
+}
 .aho-scale {
   display: flex;
   align-items: center;

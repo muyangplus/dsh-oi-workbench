@@ -213,6 +213,35 @@ export interface OjProfile {
   readonly proxy?: string
   /** How new problems are numbered: the first id, such as `P1001`, or text with variables, such as `{{英文名}}`; see `numbering.ts`. Left out, they continue the ids the OJ already has. Not used for UOJ, which assigns ids, and SyncOJ, whose ids belong to a contest. */
   readonly idRule?: string
+  /** Languages of the OJ and which local ones they stand for; see `languages.ts`. Left out, new problems allow what the OJ or the package decides. */
+  readonly languages?: OjLanguages
+}
+
+/** A language contestants can choose on an OJ. */
+export interface OjLanguage {
+  /** What the OJ calls it in problem settings, such as `cc.cc14o2` on Hydro and `C++ With O2` on HOJ. */
+  readonly id: string
+  readonly name: string
+  /** How it is compiled; empty when the OJ does not tell. */
+  readonly command: string
+}
+
+export interface LanguageChoice {
+  /** Local languages that new problems accept. */
+  readonly submit: readonly ContestLanguage[]
+  /** Ids on the OJ, by local language. */
+  readonly ids: Readonly<Partial<Record<ContestLanguage, readonly string[]>>>
+}
+
+export interface OjLanguages extends LanguageChoice {
+  /** What the OJ had when it was last read. */
+  readonly online: readonly OjLanguage[]
+  readonly readAt: string
+}
+
+/** Whether publishing decides the languages of a problem there. DOMjudge and UOJ do not take them with a problem, and SyncOJ has only C and C++. */
+export function mapsLanguages(kind: OjKind): boolean {
+  return kind === 'hydro' || kind === 'hoj' || kind === 'qduoj'
 }
 
 /** A team on an OJ, with problems and contests of its own that only its members see. */
@@ -1400,6 +1429,10 @@ export type WorkbenchAction =
   | { readonly kind: 'oj-delete'; readonly id: string }
   | { readonly kind: 'oj-set-active'; readonly id: string }
   | { readonly kind: 'oj-test'; readonly id: string }
+  /** Read the languages of an OJ into its connection; the first time, a map is suggested. Changes nothing on the OJ. Only where {@link mapsLanguages}. */
+  | { readonly kind: 'oj-languages'; readonly id: string }
+  /** Change which languages stand for the local ones; `null` removes the map. */
+  | { readonly kind: 'oj-languages-save'; readonly id: string; readonly choice: LanguageChoice | null }
   /** Sign in with the stored credential, without changing anything on the OJ. */
   | { readonly kind: 'oj-login'; readonly id: string }
   /** Sign in as the profile's user. Only the cookie or token obtained is kept, unless `remember` asks the operating system to keep the password. DOMjudge sessions end after minutes, so its password stays in memory instead. */
