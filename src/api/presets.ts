@@ -132,17 +132,26 @@ function editSpec(next: JsonRecord, edits: Iterable<string>): string {
 }
 
 /** Every text in which one match of `pattern` has its first group replaced. */
-function* replaceGroup(text: string, pattern: RegExp, value: string): Generator<string> {
+function* replaceGroup(text: string, pattern: RegExp, value: string | ((before: string, indent: string) => string)): Generator<string> {
   for (const match of text.matchAll(pattern)) {
     const at = match.index + match[0].length - match[1]!.length
-    yield text.slice(0, at) + value + text.slice(at + match[1]!.length)
+    const indent = /[ \t]*/.exec(text.slice(text.lastIndexOf('\n', match.index) + 1))![0]
+    yield text.slice(0, at) + (typeof value === 'string' ? value : value(match[1]!, indent)) + text.slice(at + match[1]!.length)
   }
+}
+
+/** A list in the layout it had: on one line, or one entry per line. `indent` is that of the line it starts on. */
+function listLike(before: string, indent: string, entries: readonly string[]): string {
+  const texts = entries.map((entry) => JSON.stringify(entry))
+  const lineBreak = /\r?\n[ \t]*(?=")/.exec(before)?.[0]
+  if (lineBreak === undefined || texts.length === 0) return `[${texts.join(', ')}]`
+  return `[${lineBreak}${texts.join(`,${lineBreak}`)}${lineBreak.startsWith('\r') ? '\r\n' : '\n'}${indent}]`
 }
 
 /** Replace the tags in the text of a `spec.json`, leaving the rest as the user formatted it. */
 export function replaceTags(text: string, tags: readonly string[]): string {
   const spec = JSON.parse(text.replace(/^\uFEFF/, '')) as JsonRecord
-  return editSpec({ ...spec, tags }, replaceGroup(text, /"tags"\s*:\s*(\[[^\]]*\])/g, `[${tags.map((tag) => JSON.stringify(tag)).join(', ')}]`))
+  return editSpec({ ...spec, tags }, replaceGroup(text, /"tags"\s*:\s*(\[[^\]]*\])/g, (before, indent) => listLike(before, indent, tags)))
 }
 
 /** Replace the difficulty in the text of a `spec.json`, leaving the rest as the user formatted it. */

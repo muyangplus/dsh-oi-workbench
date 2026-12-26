@@ -1737,6 +1737,20 @@ test('列表里没有的标签：并入、添加、只改题目，确认前看�
   assert.deepEqual([tagsOf('e'), tagsOf('f')], [['蔡勒公式', '历法'], ['历法', '模拟']])
   assert.deepEqual((await service.state()).proposals, [])
   assert.deepEqual(await listed(), [])
+
+  // 标签原样成为知识点时不用改题目，但仍有题在用；改写标签时保持 spec.json 原来的排版。
+  const specs = Object.fromEntries(['g', 'h'].map((name) => [name, join(home, bankProblem(home, name, { tags: ['圆方树', '仙人掌图'] }), 'spec.json')]))
+  const lines = (first, end) => `${JSON.stringify({ ...JSON.parse(readFileSync(specs.g, 'utf8')), tags: [first, '仙人掌图'] }, null, 4)}\n`.replaceAll('\n', end)
+  writeFileSync(specs.g, lines('圆方树', '\n'))
+  writeFileSync(specs.h, lines('圆方树', '\r\n').replaceAll('    ', '\t'))
+  await propose({ tag: '圆方树', how: 'add', name: '圆方树', group: '数论', difficulty: 8 })
+  const asIs = await waiting()
+  assert.deepEqual([asIs.items[0].before, asIs.items[0].details], ['不在知识点列表中，2 道题在用', []])
+  await service.act({ kind: 'proposal-apply', id: asIs.id, items: asIs.items })
+  assert.equal(readFileSync(specs.g, 'utf8'), lines('圆方树', '\n'))
+  await settle('仙人掌图', { how: 'replace', topics: ['圆方树', '贪心'] })
+  assert.equal(readFileSync(specs.g, 'utf8'), lines('圆方树', '\n').replace('仙人掌图', '贪心'))
+  assert.equal(readFileSync(specs.h, 'utf8'), lines('圆方树', '\r\n').replaceAll('    ', '\t').replace('仙人掌图', '贪心'))
 })
 
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
