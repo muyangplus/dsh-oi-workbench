@@ -223,6 +223,8 @@ export declare class WorkbenchService {
     private retagDirs;
     /** Write the name of a topic over its aliases in the tags of some problems. @returns the end of a message. */
     private retag;
+    /** Change the tags of some problems and nothing else in their files. @returns the end of a message. */
+    private rewriteTags;
     /** Run one heavy task, refusing a second one. No await before the assignment, so two requests cannot both start. */
     private runAlone;
     /** Run `generator/verify_solutions.py`, keeping its progress and report in {@link verifyJobs}. */

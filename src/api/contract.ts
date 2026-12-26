@@ -364,6 +364,15 @@ export type BatchView = 'bar' | 'page'
 /** Where the groups are in the list of knowledge points: in a column beside it, or as tags above it. */
 export type TopicView = 'side' | 'top'
 
+/** What to do with a tag that is not in the list of knowledge points. Topics and groups are given by name. */
+export type TagChange =
+  /** Make it an alias of a topic; the problems get the name of the topic. */
+  | { readonly how: 'alias'; readonly into: string }
+  /** Add a topic. The tag becomes an alias when the name differs. */
+  | { readonly how: 'add'; readonly name: string; readonly group: string; readonly difficulty: number }
+  /** Only change the problems: write these topics in its place, or remove it when there are none. */
+  | { readonly how: 'replace'; readonly topics: readonly string[] }
+
 /** Difficulty and tags of one problem before and after `problems-edit`. */
 export interface ProblemEdit {
   readonly name: string
@@ -1438,6 +1447,8 @@ export type WorkbenchAction =
     /** Problems whose tags are changed to the new name. */
     readonly retag?: readonly string[]
   }
+  /** Settle a tag that problems use but the list does not have. The new topic or alias applies to all presets. */
+  | { readonly kind: 'tag-settle'; readonly tag: string; readonly change: TagChange }
   /** Make topics aliases of another one. */
   | { readonly kind: 'topic-merge'; readonly from: readonly string[]; readonly into: string; readonly retag?: readonly string[] }
   /** Remove a topic the user added; the tags of problems stay. */

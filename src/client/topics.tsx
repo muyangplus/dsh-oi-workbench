@@ -16,6 +16,7 @@ import { DetailHead, useTicks } from './layout.js'
 import { PAGE_SIZES, Pager } from './pager.js'
 import type { RunAction } from './shared.js'
 import { Choice, groupColor, levelClass, LevelChoices, toggled } from './tags.js'
+import { UnlistedTags } from './unlisted-tags.js'
 
 /** The topic being edited, or the start of a new one. */
 type Editing = { readonly topic: Topic } | { readonly name: string }
@@ -45,12 +46,11 @@ export function KnowledgeView(props: ViewProps & { readonly view: TopicView; rea
   const top = useRef<HTMLDivElement>(null)
   const ticks = useTicks()
 
-  const { byTopic, used, unknown } = useMemo(() => {
+  const { byTopic, used } = useMemo(() => {
     const resolve = topicResolver(topics)
-    const names = new Set(topics.map((topic) => topic.name))
     const found = new Map<string, ProblemEntry[]>()
     for (const problem of problems) for (const name of new Set(problem.badges.tags.map(resolve))) found.set(name, [...found.get(name) ?? [], problem])
-    return { byTopic: found, used: new Map([...found].map(([name, list]) => [name, list.length])), unknown: [...found.keys()].filter((name) => !names.has(name)) }
+    return { byTopic: found, used: new Map([...found].map(([name, list]) => [name, list.length])) }
   }, [topics, problems])
 
   // Renaming or deleting a group or a level must not leave the list narrowed to something that is gone.
@@ -122,14 +122,7 @@ export function KnowledgeView(props: ViewProps & { readonly view: TopicView; rea
       ) : null}
       {managing === 'groups' ? <GroupsSection preset={preset} disabled={disabled} run={run} /> : null}
       {editing !== null && 'name' in editing ? form(undefined, editing.name) : null}
-      {unknown.length === 0 ? null : (
-        <section className="aho-section">
-          <h3>题目中有、列表里没有的标签</h3>
-          <div className="aho-row">
-            {unknown.map((name) => <button type="button" className="aho-btn small" key={name} title="添加为知识点" onClick={() => setEditing({ name })}><PlusIcon size={11} />{name}</button>)}
-          </div>
-        </section>
-      )}
+      <UnlistedTags preset={preset} problems={problems} disabled={disabled} run={run} />
       <section className="aho-section aho-topics">
         <div className={`aho-topics-split${side ? '' : ' is-top'}`} ref={top}>
           {!side ? null : (
