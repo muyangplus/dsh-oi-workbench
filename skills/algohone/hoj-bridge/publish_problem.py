@@ -35,12 +35,15 @@ import sys
 import tempfile
 import zipfile
 
+from remote_problem import oj_languages  # 同时把 generator/ 加入模块路径
 from team import add_team_argument, print_teams
+import spec_support
+from build_hoj_package import cpp_language
+from solutions import main_std
+from spec_support import run_captured
 
 
 def build_hoj_zip(problem_dir, out_zip, problem_id=None):
-    import remote_problem  # noqa: F401  把 generator/ 加入模块路径
-    from spec_support import run_captured
     script = os.path.join(os.path.dirname(__file__), "..", "generator", "build_hoj_package.py")
     cmd = [sys.executable, script, problem_dir, "--out", out_zip]
     if problem_id:
@@ -78,11 +81,22 @@ def direct_publish(oj, problem_dir, args):
 
     pdir = os.path.normpath(problem_dir)
     # 用外部指定 ID（例如整卷批量上传时统一编号）覆盖 spec 里的 pid
-    _, payload, ordered = load_local(pdir, args.problem_id)
+    spec, payload, ordered = load_local(pdir, args.problem_id)
+    if args.languages:
+        own = spec.get("languages")
+        std, options = main_std(pdir), spec_support.resolve_compile(spec)
+        payload["languages"] = args.languages.translate(own) if own else args.languages.allowed(std)
+        if not payload["languages"]:
+            sys.exit("[error] 语言映射中没有允许提交的语言，未创建题目")
+        for note in args.languages.notes(payload["languages"], std, options, cpp_language(options)):
+            print("[warn] " + note)
+        if own:
+            print("[note] 题目在 spec.json 的 languages 中写明了 %s，不使用连接中「允许提交」的选择" % "、".join(own))
     if args.hidden:
         payload["problem"]["auth"] = 2  # 1 公开 / 2 私有 / 3 比赛
     if args.dry_run:
         print("[dry-run] 将直接创建题目（admin API）")
+        print("[plan] 允许提交: %s" % "、".join(payload["languages"]))
         print(json.dumps({"problemId": payload["problem"]["problemId"],
                           "title": payload["problem"]["title"],
                           "type": "OI" if payload["problem"]["type"] == 1 else "ACM",
@@ -110,7 +124,8 @@ def direct_publish(oj, problem_dir, args):
         names = payload.get("languages") or ["C++"]
         unknown = [name for name in names if name not in known]
         if unknown:
-            sys.exit("[error] HOJ 没有这些语言，未创建题目: %s。可用: %s" % ("、".join(unknown), "、".join(known)))
+            sys.exit("[error] HOJ 没有这些语言，未创建题目: %s。可用: %s%s" % (
+                "、".join(unknown), "、".join(known), "。请重新读取语言列表，修改映射" if args.languages else ""))
 
         problem = dict(payload["problem"])
         problem.pop("id", None)
@@ -173,6 +188,7 @@ def main():
     add_team_argument(ap)
     ap.add_argument("--list-teams", action="store_true", help="列出当前账号可以管理的团队，不发布")
     ap.add_argument("--hidden", action="store_true", help="创建为私有题目（仅 --direct）")
+    oj_languages.add_argument(ap)
     ap.add_argument("--check-login", action="store_true", help="只确认能否登录，不发布")
     ap.add_argument("--print-login", action="store_true", help="与 --check-login 一起使用，输出登录状态，供面板保存；不要在共享的终端中使用")
     ap.add_argument("--dry-run", action="store_true")
@@ -186,6 +202,8 @@ def main():
         sys.exit("--gid 需要与 --problem-dir --direct 一起使用")
     if args.hidden and not (args.problem_dir and args.direct):
         sys.exit("--hidden 需要与 --problem-dir --direct 一起使用")
+    if args.languages and not (args.problem_dir and args.direct):
+        sys.exit("--languages 需要与 --problem-dir --direct 一起使用")
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from hoj_api import HojError

@@ -18,6 +18,7 @@ from hoj_api import HojError
 from team import open_place
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator"))
+import oj_languages  # noqa: E402,F401
 import problem_diff  # noqa: E402
 from build_hoj_package import (build_case_list, build_hoj_payload, data_pairs,  # noqa: E402
                                load_spec, validate_spec)
