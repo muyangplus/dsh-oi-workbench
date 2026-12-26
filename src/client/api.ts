@@ -26,6 +26,7 @@ import type {
   ScoreBook, ProblemStatement,
   PublishJob,
   SavedCheck,
+  SharedProgram,
   VerifyJob,
   WorkbenchAction,
   WorkbenchState,
@@ -160,6 +161,11 @@ export function fetchFiles(dir: string): Promise<ApiResult<ProblemFiles>> {
 /** Read one file of a problem. */
 export function fetchFileText(dir: string, path: string): Promise<ApiResult<ProblemFileText>> {
   return request<ProblemFileText>(`/file?${new URLSearchParams({ dir, path }).toString()}`, { method: 'GET' }, STATE_TIMEOUT_MS)
+}
+
+/** Read the source of a program that is submitted to an OJ to measure its speed. */
+export function fetchProgram(name: SharedProgram): Promise<ApiResult<string>> {
+  return request<string>(`/program?${new URLSearchParams({ name }).toString()}`, { method: 'GET' }, STATE_TIMEOUT_MS)
 }
 
 /** Read the texts and topics of one template preset. */

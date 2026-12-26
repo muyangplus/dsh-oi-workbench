@@ -120,6 +120,10 @@ export interface ProblemFileText {
   readonly html?: string
 }
 
+/** Programs of the skill that are submitted to an OJ to measure its speed. */
+export const SHARED_PROGRAMS = ['benchmark.cpp', 'speed_check.cpp'] as const
+export type SharedProgram = (typeof SHARED_PROGRAMS)[number]
+
 /** One step of the authoring workflow, judged by the files present. */
 export interface ProblemStage {
   readonly label: string

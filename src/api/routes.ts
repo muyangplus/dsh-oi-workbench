@@ -343,6 +343,7 @@ export function createRoutes(service: WorkbenchService): WebRoute[] {
     readRoute<BatchJob | null>('batch', '读取批量操作的进度失败', async () => service.batch.job),
     readRoute<ProblemFiles>('files', '读取题目文件失败', (query) => service.files(query.get('dir'))),
     readRoute<ProblemFileText>('file', '读取文件失败', (query) => service.fileText(query.get('dir'), query.get('path'))),
+    readRoute<string>('program', '读取程序失败', (query) => service.program(query.get('name'))),
     readRoute<ScoreBook>('scores', '读取成绩失败', () => service.scores()),
     readRoute<InboxState>('inbox', '读取指令失败', async () => service.inbox.state()),
     readRoute<GitState>('git', '读取 git 仓库失败', () => service.git()),

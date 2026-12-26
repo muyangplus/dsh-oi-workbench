@@ -115,6 +115,9 @@ export interface ProblemFileText {
     /** Rendered Markdown, safe to insert as is. */
     readonly html?: string;
 }
+/** Programs of the skill that are submitted to an OJ to measure its speed. */
+export declare const SHARED_PROGRAMS: readonly ["benchmark.cpp", "speed_check.cpp"];
+export type SharedProgram = (typeof SHARED_PROGRAMS)[number];
 /** One step of the authoring workflow, judged by the files present. */
 export interface ProblemStage {
     readonly label: string;

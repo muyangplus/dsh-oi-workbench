@@ -121,6 +121,8 @@ export declare class WorkbenchService {
      * @throws {BadRequestError} when it is not a file inside the problem directory.
      */
     fileText(dir: unknown, name: unknown): Promise<ProblemFileText>;
+    /** Source of a program that is submitted to an OJ to measure its speed. */
+    program(name: unknown): Promise<string>;
     /** Choose what the statement of a problem shows. */
     private saveStatement;
     /** Create the directory and the first files of a problem. */

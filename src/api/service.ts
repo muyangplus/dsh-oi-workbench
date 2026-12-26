@@ -60,7 +60,7 @@ import type {
   PresetItem,
   Topic,
 } from './contract.js'
-import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, STATEMENT_PARTS, TEMPLATE_LABELS, isBasicOj } from './contract.js'
+import { CONTEST_RULES, OJ_LABELS, PACKAGE_LABELS, BATCH_STEPS, CONTEST_LANGUAGES, SERIES, SHARED_PROGRAMS, STATEMENT_PARTS, TEMPLATE_LABELS, isBasicOj } from './contract.js'
 import { ProcessCredentials, type CredentialStore } from './credentials.js'
 import { COMMAND_TIMEOUT_MS, runCommand, type RunOptions } from './command.js'
 import { openDirectory } from './desktop.js'
@@ -539,6 +539,13 @@ export class WorkbenchService {
     const content = await readProblemFile(file)
     if (content.text === null || content.truncated || extname(file).toLowerCase() !== '.md') return content
     return { ...content, html: (await renderStatement(content.text, path)).html }
+  }
+
+  /** Source of a program that is submitted to an OJ to measure its speed. */
+  async program(name: unknown): Promise<string> {
+    const known = SHARED_PROGRAMS.find((entry) => entry === name)
+    if (known === undefined) throw new BadRequestError(`没有这个程序：${String(name)}`)
+    return await readFile(join(this.skillsDir, 'generator', known), 'utf8')
   }
 
   /** Choose what the statement of a problem shows. */
