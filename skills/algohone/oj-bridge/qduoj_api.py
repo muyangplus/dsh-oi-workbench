@@ -15,6 +15,7 @@ from html.parser import HTMLParser
 from oj_session import EXPIRED, OjError, Session
 from remote_problem import Online, Side  # 同时把 generator/ 加入模块路径
 import markdown_html
+import oj_languages
 
 PAGE = 100
 ENDED = "-1"
@@ -57,6 +58,9 @@ class Qduoj:
     LABEL = "QDUOJ"
     ASSIGNS_ID = False
     CONTEST_TEXT = True
+    LIMITS_LANGUAGES = True
+    # 新题目允许提交的语言，None 表示全部
+    allowed = None
 
     def __init__(self, base, user, password, cookie=""):
         self.http = Session(self.LABEL, base)
@@ -202,10 +206,22 @@ class Qduoj:
             "spj": False, "spj_language": None, "spj_code": None, "spj_compile_ok": False,
         }
 
+    def languages(self):
+        """返回 [{id, name, command}]。QDUOJ 用名称区分语言，说明里是编译器版本。"""
+        rows = (self.call("GET", "/languages") or {}).get("languages") or []
+        return [{"id": row["name"], "name": row["name"],
+                 "command": ((row.get("config") or {}).get("compile") or {}).get("compile_command") or ""} for row in rows]
+
+    def limit_languages(self, allowed):
+        gone = oj_languages.missing(allowed, self.languages())
+        if gone:
+            raise OjError("QDUOJ 上没有这些语言，没有发布: %s。请重新读取语言列表，修改映射" % "、".join(gone))
+        self.allowed = allowed
+
     def create(self, problem, files, content, pid, hidden):
         if self.find(pid):
             raise OjError("编号 %s 已存在，没有发布。请换一个编号，或核对线上题目后更新" % pid)
-        languages = [entry["name"] for entry in (self.call("GET", "/languages") or {}).get("languages") or []]
+        languages = self.allowed or [entry["id"] for entry in self.languages()]
         payload = {
             **self._payload(problem, files, pid), "languages": languages, "template": {}, "difficulty": "Mid",
             "io_mode": {"io_mode": "Standard IO", "input": "input.txt", "output": "output.txt"},

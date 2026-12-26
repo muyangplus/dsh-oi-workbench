@@ -39,6 +39,10 @@ import zipfile
 
 from hydro_api import HydroClient, HydroError
 from remote_problem import examine, problem_diff, split_top_level  # 同时把 generator/ 加入模块路径
+import oj_languages
+import spec_support
+from build_package import load_spec
+from solutions import main_std
 from spec_support import ZIP_LEVEL, run_captured
 
 GENERATOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "generator")
@@ -139,12 +143,36 @@ def package_problem(args, tmp, overrides):
     source = args.zip_path
     if args.problem_dir:
         source = os.path.join(tmp, "source.zip")
-        built = run_captured([sys.executable, os.path.join(GENERATOR, "build_package.py"), args.problem_dir, "--out", source])
+        command = [sys.executable, os.path.join(GENERATOR, "build_package.py"), args.problem_dir, "--out", source]
+        if args.languages:
+            command += ["--languages", json.dumps({"submit": args.languages.submit, "ids": args.languages.ids})]
+        built = run_captured(command)
         if built.returncode != 0:
             sys.exit(f"[error] 打包失败\n{built.stdout}{built.stderr}".rstrip())
     package = os.path.join(tmp, "problem.zip")
     title, pid = prepare_package(source, package, overrides)
     return package, title, pid
+
+
+def plan_languages(args):
+    """显示并返回新题目允许提交的语言；没有语言映射时为空，由 Hydro 决定。"""
+    if not args.languages:
+        return []
+    std = main_std(args.problem_dir)
+    options = spec_support.resolve_compile(load_spec(args.problem_dir))
+    allowed = args.languages.allowed(std)
+    print("[plan] 允许提交: %s" % ("、".join(allowed) or "不限制"))
+    expected = {"O0": "", "O2": "o2"}.get(options.optimize)
+    for note in args.languages.notes(allowed, std, options, None if expected is None else "cc.cc" + options.standard[-2:] + expected):
+        print("[warn] " + note)
+    return allowed
+
+
+def check_languages(oj, allowed):
+    """Hydro 不检查 langs 中的编号，写错时选手会无法提交，所以在导入之前核对。"""
+    gone = oj_languages.missing(allowed, oj.list_languages())
+    if gone:
+        sys.exit("[error] Hydro 上没有这些语言，未发布: %s。请重新读取语言列表，修改映射" % "、".join(gone))
 
 
 def publish(args, tmp):
@@ -159,6 +187,7 @@ def publish(args, tmp):
     if pid and not re.fullmatch(r"(?:[A-Za-z0-9]{1,10}-)?[A-Za-z][A-Za-z0-9]*", pid):
         sys.exit(f"[error] 编号 {pid} 不符合 Hydro 规则：需以字母开头，只含字母与数字")
     print(f"[plan] 题目: {title or '未命名'}  编号={pid or '(自动编号)'}  隐藏={'是' if args.hidden else '以题目包为准'}")
+    allowed = plan_languages(args)
     print(f"[plan] 目标: {args.base}  题目包 {os.path.getsize(package) / 1024:.0f} KiB")
     if args.dry_run:
         print("[dry-run] 未发送任何请求")
@@ -168,6 +197,9 @@ def publish(args, tmp):
     oj = connect(args)
     if pid and oj.get_problem(pid):
         sys.exit(f"[error] 编号 {pid} 已存在，未发布。请换一个编号，或用 update_problem.py 更新原题")
+
+    if allowed:
+        check_languages(oj, allowed)
 
     print("[step 3/5] 上传并导入")
     oj.import_problem(wrap_package(package, os.path.join(tmp, "upload.zip")), hidden=args.hidden)
@@ -205,6 +237,7 @@ def main():
     ap.add_argument("--pid", default=None, help="覆盖题目编号")
     ap.add_argument("--title", default=None, help="覆盖标题")
     ap.add_argument("--hidden", action="store_true", help="导入为隐藏题目")
+    oj_languages.add_argument(ap)
     ap.add_argument("--difficulty", type=int, default=0)
     ap.add_argument("--tag", default="", help="逗号分隔标签")
     ap.add_argument("--check-login", action="store_true", help="只确认能否登录，不发布")
@@ -213,6 +246,8 @@ def main():
     args = ap.parse_args()
     if not args.check_login and bool(args.zip_path) == bool(args.problem_dir):
         ap.error("需要题目包路径或 --problem-dir，二选一")
+    if args.languages and not args.problem_dir:
+        ap.error("--languages 需要与 --problem-dir 一起使用")
 
     try:
         if args.check_login:

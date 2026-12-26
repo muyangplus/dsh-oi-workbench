@@ -77,7 +77,7 @@ python <技能目录>/generator/build_oj_package.py apple pear plum --target syn
 | HUSTOJ、DOMjudge | 由服务器的设置决定 | 由服务器的设置决定 |
 | QDUOJ、洛谷、UOJ、DMOJ | 由 OJ 决定 | 由 OJ 或选手选择 |
 
-HOJ 默认只允许名为 `C++` 的语言，它是不开优化的 C++14。需要 `-O2` 时，在 `languages` 中写 `["C++ With O2"]`。
+HOJ 默认只允许名为 `C++` 的语言，它是不开优化的 C++14。需要 `-O2` 时，在 `languages` 中写 `["C++ With O2"]`，或在面板中给连接设置[语言映射](panel.md#语言映射)。
 
 导出到 LemonLime 时按 `compile.cpp` 选择编译配置，例如「C++20 O2」。LemonLime 的编译器设置中要有同名的配置。
 
