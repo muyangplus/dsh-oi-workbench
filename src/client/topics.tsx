@@ -3,16 +3,19 @@
  *
  * @module @muyangplus/algohone/client/topics
  */
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 
-import type { DifficultyLevel, PresetDetail, ProblemEntry, Topic } from '../api/contract.js'
+import type { DifficultyLevel, PresetDetail, ProblemEntry, Topic, TopicView } from '../api/contract.js'
+import { findTopics, levelOf, UNLEVELED } from '../api/filter.js'
+import type { TopicQuery, TopicStatus } from '../api/filter.js'
 import { foldTopic, MAX_DIFFICULTY, topicResolver } from '../api/pick.js'
 import { GroupsSection } from './groups.js'
 import { BackIcon, PlusIcon } from './icons.js'
 import { DetailHead, useTicks } from './layout.js'
+import { PAGE_SIZES, Pager } from './pager.js'
 import type { RunAction } from './shared.js'
-import { groupColor } from './tags.js'
+import { Choice, groupColor, levelClass, LevelChoices, toggled } from './tags.js'
 
 /** The topic being edited, or the start of a new one. */
 type Editing = { readonly topic: Topic } | { readonly name: string }
@@ -24,36 +27,85 @@ interface ViewProps {
   readonly run: RunAction
 }
 
-function levelName(levels: readonly DifficultyLevel[], difficulty: number): string {
-  return levels.find((level) => difficulty >= level.min && difficulty <= level.max)?.name ?? '未分级'
-}
-
 const splitNames = (text: string): string[] => text.split(/[,，、\n]/).map((name) => name.trim()).filter((name) => name !== '')
 
-export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }): ReactElement {
+const STATUS_LABELS: Readonly<Record<TopicStatus, string>> = { all: '全部状态', included: '新题可用', excluded: '已停用', custom: '自己添加的' }
+/** Value for several groups in the field that offers one; no group can have a blank name. */
+const MANY = ' '
+const NO_QUERY: TopicQuery = { text: '', levels: new Set(), groups: new Set(), status: 'all', sort: undefined }
+
+export function KnowledgeView(props: ViewProps & { readonly view: TopicView; readonly onBack: () => void }): ReactElement {
   const { preset, problems, disabled, run } = props
-  const { topics, levels, builtin } = preset
-  const [filter, setFilter] = useState('')
+  const { topics, levels, groups, builtin } = preset
+  const [query, setQuery] = useState(NO_QUERY)
+  const [page, setPage] = useState(0)
+  const [size, setSize] = useState<number>(PAGE_SIZES[0])
   const [editing, setEditing] = useState<Editing | null>(null)
-  const [adjusting, setAdjusting] = useState(false)
+  const [managing, setManaging] = useState<'levels' | 'groups' | null>(null)
+  const top = useRef<HTMLDivElement>(null)
   const ticks = useTicks()
 
-  const { byTopic, unknown } = useMemo(() => {
+  const { byTopic, used, unknown } = useMemo(() => {
     const resolve = topicResolver(topics)
     const names = new Set(topics.map((topic) => topic.name))
     const found = new Map<string, ProblemEntry[]>()
     for (const problem of problems) for (const name of new Set(problem.badges.tags.map(resolve))) found.set(name, [...found.get(name) ?? [], problem])
-    return { byTopic: found, unknown: [...found.keys()].filter((name) => !names.has(name)) }
+    return { byTopic: found, used: new Map([...found].map(([name, list]) => [name, list.length])), unknown: [...found.keys()].filter((name) => !names.has(name)) }
   }, [topics, problems])
 
-  const wanted = foldTopic(filter)
-  const visible = topics.filter((topic) => wanted === '' || [topic.name, ...topic.aliases, topic.group, levelName(levels, topic.difficulty)].some((text) => foldTopic(text).includes(wanted)))
-  const groups = preset.groups.filter((group) => visible.some((topic) => topic.group === group.name))
-  const listed = groups.flatMap((group) => visible.filter((topic) => topic.group === group.name).map((topic) => topic.id))
+  // Renaming or deleting a group or a level must not leave the list narrowed to something that is gone.
+  const chosen = useMemo(() => new Set([...query.groups].filter((name) => groups.some((group) => group.name === name))), [query.groups, groups])
+  const wantedLevels = useMemo(() => new Set([...query.levels].filter((name) => name === UNLEVELED || levels.some((level) => level.name === name))), [query.levels, levels])
+  const result = useMemo(() => findTopics(topics, levels, groups, used, { ...query, groups: chosen, levels: wantedLevels }), [topics, levels, groups, used, query, chosen, wantedLevels])
+  const listed = result.topics.map((topic) => topic.id)
+  const current = Math.min(page, Math.max(0, Math.ceil(listed.length / size) - 1))
+  const rows = result.topics.slice(current * size, (current + 1) * size)
+  const ticked = rows.filter((topic) => ticks.picked.has(topic.id)).length
   const picked = topics.filter((topic) => ticks.picked.has(topic.id))
-  const form = (topic: Topic | undefined, name: string): ReactElement => (
-    <TopicForm key={topic?.id ?? name} {...props} topic={topic} initialName={name} related={topic === undefined ? [] : byTopic.get(topic.name) ?? []} onClose={() => setEditing(null)} />
+  const inGroups = [...result.byGroup.values()].reduce((sum, count) => sum + count, 0)
+  const narrowed = query.text.trim() !== '' || wantedLevels.size > 0 || chosen.size > 0 || query.status !== 'all'
+
+  const change = (part: Partial<TopicQuery>): void => { setQuery({ ...query, ...part }); setPage(0) }
+  const turn = (to: number): void => { setPage(to); top.current?.scrollIntoView({ block: 'nearest' }) }
+  const tickPage = (): void => {
+    const own = new Set(rows.map((topic) => topic.id))
+    const others = [...ticks.picked].filter((id) => !own.has(id))
+    ticks.set(ticked === rows.length ? others : [...others, ...own])
+  }
+  const manage = (what: 'levels' | 'groups'): void => setManaging(managing === what ? null : what)
+  const pick = (names: readonly string[]): void => change({ groups: new Set(names) })
+  const side = props.view === 'side'
+  // With one group every row would say the same.
+  const grouped = chosen.size !== 1
+  const groupTools = (
+    <>
+      <button type="button" className="aho-btn small" aria-expanded={managing === 'groups'} onClick={() => manage('groups')}>{managing === 'groups' ? '收起大类管理' : '管理大类'}</button>
+      <button type="button" className="aho-btn ghost small" disabled={disabled} title="换一种样子，下次打开时保持" onClick={() => void run('knowledge-view', '保存大类的位置', { kind: 'knowledge-view', view: side ? 'top' : 'side' })}>{side ? '大类放到上方' : '大类放到左侧'}</button>
+    </>
   )
+  const form = (topic: Topic | undefined, name: string): ReactElement => (
+    <TopicForm
+      key={topic?.id ?? name}
+      {...props}
+      topic={topic}
+      initialName={name}
+      related={topic === undefined ? [] : byTopic.get(topic.name) ?? []}
+      onClose={() => setEditing(null)}
+      // A new topic may be on any page, so it is searched for.
+      onSaved={(saved) => { if (topic === undefined) { setQuery({ ...NO_QUERY, text: saved }); setPage(0) } }}
+    />
+  )
+  const sortHead = (by: 'difficulty' | 'count', label: string, first: boolean): ReactElement => {
+    const active = query.sort?.by === by ? query.sort : undefined
+    const next = active === undefined ? { by, descending: first } : active.descending === first ? { by, descending: !first } : undefined
+    return (
+      <th scope="col" className={`is-${by}`} aria-sort={active === undefined ? 'none' : active.descending ? 'descending' : 'ascending'}>
+        <button type="button" className={active === undefined ? undefined : 'is-active'} title={next === undefined ? '恢复默认顺序' : `按${label}从${next.descending ? '大到小' : '小到大'}排列`} onClick={() => change({ sort: next })}>
+          {label}<span aria-hidden="true">{active === undefined ? '↕' : active.descending ? '↓' : '↑'}</span>
+        </button>
+      </th>
+    )
+  }
 
   return (
     <>
@@ -61,16 +113,14 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
         <button type="button" className="aho-btn" onClick={props.onBack}><BackIcon size={13} />返回预设</button>
         <button type="button" className="aho-btn primary" disabled={disabled} onClick={() => setEditing({ name: '' })}><PlusIcon size={13} />添加知识点</button>
       </DetailHead>
-      <section className="aho-section">
-        <h3>难度等级</h3>
-        <div className="aho-row">
-          {levels.map((level) => <span className="aho-level" key={level.name}>{level.name}<span>{level.min === level.max ? level.min : `${level.min}–${level.max}`}</span></span>)}
-          {builtin ? null : <button type="button" className="aho-btn small" onClick={() => setAdjusting(!adjusting)}>{adjusting ? '收起' : '调整'}</button>}
-        </div>
-        <p className="aho-hint">等级只是给 0–{MAX_DIFFICULTY} 的区间起名，题目保存的始终是数字。调整后，按等级组卷立即使用新的范围。</p>
-        {adjusting ? <LevelsForm preset={preset} disabled={disabled} run={run} onClose={() => setAdjusting(false)} /> : null}
-      </section>
-      <GroupsSection preset={preset} disabled={disabled} run={run} />
+      {managing === 'levels' ? (
+        <section className="aho-section">
+          <h3>难度等级</h3>
+          <p className="aho-hint">等级只是给 0–{MAX_DIFFICULTY} 的区间起名，题目保存的始终是数字。调整后，按等级组卷立即使用新的范围。</p>
+          <LevelsForm preset={preset} disabled={disabled} run={run} onClose={() => setManaging(null)} />
+        </section>
+      ) : null}
+      {managing === 'groups' ? <GroupsSection preset={preset} disabled={disabled} run={run} /> : null}
       {editing !== null && 'name' in editing ? form(undefined, editing.name) : null}
       {unknown.length === 0 ? null : (
         <section className="aho-section">
@@ -80,38 +130,102 @@ export function KnowledgeView(props: ViewProps & { readonly onBack: () => void }
           </div>
         </section>
       )}
-      <section className="aho-section">
-        <input className="aho-input" type="search" aria-label="查找知识点" placeholder="按名称、别名、分类或等级查找" value={filter} onChange={(event) => setFilter(event.target.value)} />
-        {visible.length === 0 ? <p className="aho-hint">没有找到，可以添加一个。</p> : null}
-        {groups.map((group) => (
-          <div key={group.id}>
-            <h4 className="aho-topic-group"><span {...groupColor(group.color)}>{group.name}</span></h4>
-            <ul className="aho-rows aho-topic-ticks">
-              {visible.filter((topic) => topic.group === group.name).map((topic) => {
-                const open = editing !== null && 'topic' in editing && editing.topic.id === topic.id
-                const count = byTopic.get(topic.name)?.length ?? 0
-                return (
-                  <li key={topic.id} className={`aho-preset-item${open ? ' is-open' : ''}${topic.included ? '' : ' is-off'}`}>
-                    <input type="checkbox" aria-label={`选择 ${topic.name}`} checked={ticks.picked.has(topic.id)} onChange={(event) => ticks.toggle(topic.id, (event.nativeEvent as MouseEvent).shiftKey ? listed : undefined)} />
-                    <strong title={topic.name}>{topic.name}</strong>
-                    <span className="aho-hint" title={topic.aliases.join('、')}>{topic.aliases.length === 0 ? '' : `别名：${topic.aliases.join('、')}`}</span>
-                    <span className="aho-preset-state">{topic.included ? '' : '已停用，'}{count === 0 ? '' : `${count} 道题，`}{levelName(levels, topic.difficulty)} {topic.difficulty}</span>
-                    <button type="button" className="aho-btn small" aria-label={`编辑${topic.name}`} aria-expanded={open} onClick={() => setEditing(open ? null : { topic })}>{open ? '收起' : '编辑'}</button>
-                    {open ? form(topic, topic.name) : null}
-                  </li>
-                )
-              })}
-            </ul>
+      <section className="aho-section aho-topics">
+        <div className={`aho-topics-split${side ? '' : ' is-top'}`} ref={top}>
+          {!side ? null : (
+            <div className="aho-topics-rail" role="group" aria-label="按大类筛选">
+              <button type="button" aria-pressed={chosen.size === 0} onClick={() => pick([])}>全部<small>{inGroups}</small></button>
+              {groups.map(({ id, name, color }) => (
+                <button type="button" key={id} aria-pressed={chosen.has(name)} title={name} onClick={() => pick([name])}>
+                  <i {...groupColor(color)} /><span>{name}</span><small>{result.byGroup.get(name) ?? 0}</small>
+                </button>
+              ))}
+              <div>{groupTools}</div>
+            </div>
+          )}
+          <div className="aho-topics-main">
+            <div className="aho-search-row">
+              <input className="aho-input" type="search" aria-label="查找知识点" placeholder="按名称、别名或大类查找" value={query.text} onChange={(event) => change({ text: event.target.value })} />
+              {!side ? null : (
+                <select className="aho-select aho-topics-narrow" aria-label="大类" value={chosen.size > 1 ? MANY : [...chosen][0] ?? ''} onChange={(event) => pick(event.target.value === '' ? [] : [event.target.value])}>
+                  <option value="">全部大类</option>
+                  {chosen.size > 1 ? <option value={MANY} disabled>已选 {chosen.size} 个大类</option> : null}
+                  {groups.map(({ id, name }) => <option key={id} value={name}>{name}（{result.byGroup.get(name) ?? 0}）</option>)}
+                </select>
+              )}
+              <select className="aho-select" aria-label="状态" value={query.status} onChange={(event) => change({ status: event.target.value as TopicStatus })}>
+                {Object.entries(STATUS_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </div>
+            <div className="aho-topics-levels">
+              <LevelChoices levels={levels} counts={result.byLevel} chosen={wantedLevels} onChange={(chosen) => change({ levels: chosen })} />
+              {builtin ? null : <button type="button" className="aho-btn small" aria-expanded={managing === 'levels'} onClick={() => manage('levels')}>{managing === 'levels' ? '收起等级' : '调整等级'}</button>}
+              {side ? <div className="aho-topics-tools aho-topics-narrow">{groupTools}</div> : null}
+            </div>
+            {side ? null : (
+              <div className="aho-topics-tags" role="group" aria-label="按大类筛选">
+                <div className="aho-tag-choices">
+                  {groups.map(({ id, name, color }) => (
+                    <Choice key={id} active={chosen.has(name)} look={groupColor(color)} onToggle={() => pick([...toggled(chosen, name)])}>{name}<small>{result.byGroup.get(name) ?? 0}</small></Choice>
+                  ))}
+                </div>
+                <div className="aho-topics-tools">{groupTools}</div>
+              </div>
+            )}
+            {rows.length === 0 ? (
+              <div className="aho-row">
+                <span className="aho-hint">没有符合条件的知识点。</span>
+                {narrowed ? <button type="button" className="aho-btn small" onClick={() => change({ ...NO_QUERY, sort: query.sort })}>清除筛选</button> : null}
+              </div>
+            ) : (
+              <>
+                <table className="aho-topics-table">
+                  <thead>
+                    <tr>
+                      <th className="is-tick"><input type="checkbox" aria-label="选择本页全部知识点" checked={ticked === rows.length} ref={(box) => { if (box !== null) box.indeterminate = ticked > 0 && ticked < rows.length }} onChange={tickPage} /></th>
+                      <th scope="col">名称</th>
+                      <th scope="col" className="is-alias">别名</th>
+                      {grouped ? <th scope="col" className="is-group">大类</th> : null}
+                      {sortHead('difficulty', '难度', false)}
+                      {sortHead('count', '题数', true)}
+                      <th className="is-edit"><span className="aho-sr">操作</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((topic) => {
+                      const open = editing !== null && 'topic' in editing && editing.topic.id === topic.id
+                      const level = levelOf(topic.difficulty, levels)
+                      const aliases = topic.aliases.join('、')
+                      return (
+                        <Fragment key={topic.id}>
+                          <tr className={`${open ? 'is-open' : ''}${topic.included ? '' : ' is-off'}`}>
+                            <td><input type="checkbox" aria-label={`选择 ${topic.name}`} checked={ticks.picked.has(topic.id)} onChange={(event) => ticks.toggle(topic.id, (event.nativeEvent as MouseEvent).shiftKey ? listed : undefined)} /></td>
+                            <td title={aliases === '' ? topic.name : `${topic.name}（${aliases}）`}><strong>{topic.name}</strong>{topic.included ? null : <small>已停用</small>}</td>
+                            <td className="is-alias" title={aliases}>{aliases}</td>
+                            {grouped ? <td className="is-group"><span {...groupColor(groups.find((entry) => entry.name === topic.group)?.color)} title={topic.group}>{topic.group}</span></td> : null}
+                            <td><span className={levelClass(level, levels)}>{level === UNLEVELED ? '未分级' : level} {topic.difficulty}</span></td>
+                            <td className="is-count">{used.get(topic.name) ?? ''}</td>
+                            <td><button type="button" className="aho-btn small" aria-label={`编辑${topic.name}`} aria-expanded={open} onClick={() => setEditing(open ? null : { topic })}>{open ? '收起' : '编辑'}</button></td>
+                          </tr>
+                          {open ? <tr className="is-form"><td colSpan={grouped ? 7 : 6}>{form(topic, topic.name)}</td></tr> : null}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </table>
+                <Pager page={current} size={size} total={listed.length} onPage={turn} onSize={(next) => { setSize(next); turn(Math.floor((current * size) / next)) }} />
+              </>
+            )}
           </div>
-        ))}
+        </div>
       </section>
-      {picked.length === 0 ? null : <TopicBar key={picked.map((topic) => topic.id).join()} {...props} picked={picked} byTopic={byTopic} onClear={() => ticks.set([])} />}
+      {picked.length === 0 ? null : <TopicBar key={picked.map((topic) => topic.id).join()} {...props} picked={picked} hidden={picked.length - ticked} byTopic={byTopic} onClear={() => ticks.set([])} />}
     </>
   )
 }
 
 /** Operations on the ticked topics. Merging says which problems it retags before it does. */
-function TopicBar(props: ViewProps & { readonly picked: readonly Topic[]; readonly byTopic: ReadonlyMap<string, readonly ProblemEntry[]>; readonly onClear: () => void }): ReactElement {
+function TopicBar(props: ViewProps & { readonly picked: readonly Topic[]; /** How many of them are not on the page. */ readonly hidden: number; readonly byTopic: ReadonlyMap<string, readonly ProblemEntry[]>; readonly onClear: () => void }): ReactElement {
   const { preset, picked, disabled, run } = props
   const [into, setInto] = useState<string | null>(null)
   const target = picked.find((topic) => topic.id === into)
@@ -142,7 +256,7 @@ function TopicBar(props: ViewProps & { readonly picked: readonly Topic[]; readon
         </div>
       )}
       <div className="aho-dock-bar">
-        <strong>已选 {picked.length} 个知识点</strong>
+        <strong>已选 {picked.length} 个知识点{props.hidden === 0 ? '' : `，${props.hidden} 个不在本页`}</strong>
         <button type="button" className="aho-btn" disabled={disabled || preset.builtin || picked.every((topic) => topic.included)} title={preset.builtin ? '内置预设不能改，请先复制一份' : undefined} onClick={() => include(true)}>启用</button>
         <button type="button" className="aho-btn" disabled={disabled || preset.builtin || picked.every((topic) => !topic.included)} title={preset.builtin ? '内置预设不能改，请先复制一份' : undefined} onClick={() => include(false)}>停用</button>
         <button type="button" className="aho-btn" disabled={disabled || picked.length < 2} onClick={() => setInto(target === undefined ? picked[0]!.id : null)}>合并</button>
@@ -184,6 +298,8 @@ function TopicForm(props: ViewProps & {
   readonly initialName: string
   readonly related: readonly ProblemEntry[]
   readonly onClose: () => void
+  /** The name it was saved with. */
+  readonly onSaved: (name: string) => void
 }): ReactElement {
   const { preset, topic, related, disabled, run } = props
   const [name, setName] = useState(props.initialName)
@@ -215,7 +331,9 @@ function TopicForm(props: ViewProps & {
       : await run('topic-save', `保存知识点 ${name}`, {
         kind: 'topic-save', preset: preset.id, ...(topic === undefined ? {} : { topic: topic.id }), name, aliases: splitNames(aliases), difficulty: value, included, group, retag,
       })
-    if (done) props.onClose()
+    if (!done) return
+    props.onClose()
+    props.onSaved(finalName)
   }
 
   return (

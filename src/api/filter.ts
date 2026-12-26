@@ -1,5 +1,5 @@
 /**
- * Search and filter of the problem list by name, title, difficulty and knowledge points. Pure and dependency-free.
+ * Search and filter of the problem list and of the knowledge points. Pure and dependency-free.
  *
  * @module @muyangplus/algohone/api/filter
  */
@@ -130,6 +130,73 @@ export function chosenTopics(counts: readonly GroupCount[], groups: ReadonlySet<
     const chosen = group.topics.filter((topic) => topics.has(topic.name))
     return (chosen.length === 0 ? group.topics : chosen).map((topic) => topic.name)
   }))
+}
+
+/** Which knowledge points of a preset to show. */
+export type TopicStatus = 'all' | 'included' | 'excluded' | 'custom'
+
+/** What the list of knowledge points is narrowed to and how it is ordered. */
+export interface TopicQuery {
+  readonly text: string
+  /** Names of levels or {@link UNLEVELED}; one of them is enough, an empty set does not narrow the list. */
+  readonly levels: ReadonlySet<string>
+  /** Names of groups; one of them is enough, an empty set does not narrow the list. */
+  readonly groups: ReadonlySet<string>
+  readonly status: TopicStatus
+  /** Undefined keeps the order of the groups. */
+  readonly sort: { readonly by: 'difficulty' | 'count'; readonly descending: boolean } | undefined
+}
+
+/** Knowledge points that fit, with the counts to show beside each choice. */
+export interface TopicResult {
+  readonly topics: readonly Topic[]
+  /** Topics of each level that fit everything but the levels. */
+  readonly byLevel: ReadonlyMap<string, number>
+  /** Topics of each group that fit everything but the groups. */
+  readonly byGroup: ReadonlyMap<string, number>
+}
+
+/**
+ * Search, filter and order the knowledge points of a preset.
+ * @param used - number of problems by the name of a topic.
+ */
+export function findTopics(
+  topics: readonly Topic[],
+  levels: readonly DifficultyLevel[],
+  groups: readonly TopicGroup[],
+  used: ReadonlyMap<string, number>,
+  query: TopicQuery,
+): TopicResult {
+  const { sort, status } = query
+  const wanted = foldTopic(query.text)
+  const byLevel = new Map<string, number>()
+  const byGroup = new Map<string, number>()
+  const found: Topic[] = []
+  for (const topic of groups.flatMap((entry) => topics.filter((other) => other.group === entry.name))) {
+    if (status === 'custom' ? !topic.custom : status !== 'all' && topic.included !== (status === 'included')) continue
+    const level = levelOf(topic.difficulty, levels)
+    if (wanted !== '' && ![topic.name, ...topic.aliases, topic.group, level].some((text) => foldTopic(text).includes(wanted))) continue
+    const inLevel = query.levels.size === 0 || query.levels.has(level)
+    const inGroup = query.groups.size === 0 || query.groups.has(topic.group)
+    if (inGroup) byLevel.set(level, (byLevel.get(level) ?? 0) + 1)
+    if (inLevel) byGroup.set(topic.group, (byGroup.get(topic.group) ?? 0) + 1)
+    if (inLevel && inGroup) found.push(topic)
+  }
+  if (sort !== undefined) {
+    const value = (topic: Topic): number => (sort.by === 'count' ? used.get(topic.name) ?? 0 : topic.difficulty)
+    found.sort((a, b) => (value(a) - value(b)) * (sort.descending ? -1 : 1))
+  }
+  return { topics: found, byLevel, byGroup }
+}
+
+/** Page numbers to offer, from 0: the first, the last and those around the current one; `null` is a gap. */
+export function pageNumbers(page: number, pages: number): (number | null)[] {
+  const near = Array.from({ length: pages }, (_, at) => at).filter((at) => at === 0 || at === pages - 1 || Math.abs(at - page) <= 1)
+  return near.flatMap((at, index) => {
+    const skipped = index === 0 ? 0 : at - near[index - 1]! - 1
+    // A gap takes as much room as the single page it would hide.
+    return skipped === 0 ? [at] : [skipped === 1 ? at - 1 : null, at]
+  })
 }
 
 /** Width of a tag in the list, in pixels: 11.5px text with its padding and the gap after it. */
