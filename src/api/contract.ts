@@ -332,6 +332,9 @@ export interface BatchJob {
 /** Where the panel shows what can be done with the selected problems. */
 export type BatchView = 'bar' | 'page'
 
+/** Where the groups are in the list of knowledge points: in a column beside it, or as tags above it. */
+export type TopicView = 'side' | 'top'
+
 /** Difficulty and tags of one problem before and after `problems-edit`. */
 export interface ProblemEdit {
   readonly name: string
@@ -1125,6 +1128,7 @@ export interface WorkbenchState {
   /** Judge machines to compare this computer with, and the one that is chosen. */
   readonly machines: { readonly current: string; readonly list: readonly ReferenceMachine[] }
   readonly batchView: BatchView
+  readonly topicView: TopicView
   /** Problems a batch check handles at once; `null` for one per processor core. */
   readonly batchJobs: number | null
   /** Processor cores of this computer. */
@@ -1322,6 +1326,7 @@ export type WorkbenchAction =
   /** Stop after the current problem; a check stops at once and keeps its finished results. */
   | { readonly kind: 'batch-stop' }
   | { readonly kind: 'batch-view'; readonly view: BatchView }
+  | { readonly kind: 'knowledge-view'; readonly view: TopicView }
   /** Change how many problems a batch check handles at once; `null` for one per processor core. */
   | { readonly kind: 'batch-jobs'; readonly jobs: number | null }
   /** Change difficulty and tags of several problems. */

@@ -1,5 +1,5 @@
 /**
- * Search and filter of the problem list by name, title, difficulty and knowledge points. Pure and dependency-free.
+ * Search and filter of the problem list and of the knowledge points. Pure and dependency-free.
  *
  * @module @muyangplus/algohone/api/filter
  */
@@ -65,6 +65,37 @@ export interface GroupCount {
 export declare function countGroups(index: readonly IndexedProblem[], groups: readonly TopicGroup[]): GroupCount[];
 /** Topics that the chosen groups and topics stand for: a group means all of its topics until some of them are chosen. */
 export declare function chosenTopics(counts: readonly GroupCount[], groups: ReadonlySet<string>, topics: ReadonlySet<string>): ReadonlySet<string>;
+/** Which knowledge points of a preset to show. */
+export type TopicStatus = 'all' | 'included' | 'excluded' | 'custom';
+/** What the list of knowledge points is narrowed to and how it is ordered. */
+export interface TopicQuery {
+    readonly text: string;
+    /** Names of levels or {@link UNLEVELED}; one of them is enough, an empty set does not narrow the list. */
+    readonly levels: ReadonlySet<string>;
+    /** Names of groups; one of them is enough, an empty set does not narrow the list. */
+    readonly groups: ReadonlySet<string>;
+    readonly status: TopicStatus;
+    /** Undefined keeps the order of the groups. */
+    readonly sort: {
+        readonly by: 'difficulty' | 'count';
+        readonly descending: boolean;
+    } | undefined;
+}
+/** Knowledge points that fit, with the counts to show beside each choice. */
+export interface TopicResult {
+    readonly topics: readonly Topic[];
+    /** Topics of each level that fit everything but the levels. */
+    readonly byLevel: ReadonlyMap<string, number>;
+    /** Topics of each group that fit everything but the groups. */
+    readonly byGroup: ReadonlyMap<string, number>;
+}
+/**
+ * Search, filter and order the knowledge points of a preset.
+ * @param used - number of problems by the name of a topic.
+ */
+export declare function findTopics(topics: readonly Topic[], levels: readonly DifficultyLevel[], groups: readonly TopicGroup[], used: ReadonlyMap<string, number>, query: TopicQuery): TopicResult;
+/** Page numbers to offer, from 0: the first, the last and those around the current one; `null` is a gap. */
+export declare function pageNumbers(page: number, pages: number): (number | null)[];
 /**
  * How many tags fit in one line. Estimated from the text, because measuring every row would slow down a long list.
  * @returns at least 1 when there are tags; a single one that is too long is cut off by the style.
