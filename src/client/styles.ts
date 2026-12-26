@@ -1731,6 +1731,17 @@ export const STYLES = `
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.aho-update-notes {
+  min-height: 60px;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--aho-border);
+  border-radius: 9px;
+}
+.aho-update-notes:focus-visible {
+  outline: 2px solid var(--aho-brand);
+}
 .aho-inbox {
   display: flex;
   flex-direction: column;

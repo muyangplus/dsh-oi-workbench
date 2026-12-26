@@ -11,7 +11,7 @@
  *
  * @module @muyangplus/algohone/client/api
  */
-import type { ActionOutcome, AnalysisJob, BatchJob, GitDiff, GitState, GitVersion, InboxState, PresetDetail, ProblemFiles, ProblemFileText, ScoreBook, ProblemStatement, PublishJob, RenderedMarkdown, SavedCheck, SharedProgram, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
+import type { ActionOutcome, AnalysisJob, BatchJob, GitDiff, GitState, GitVersion, InboxState, PanelUpdate, PresetDetail, ProblemFiles, ProblemFileText, ScoreBook, ProblemStatement, PublishJob, RenderedMarkdown, SavedCheck, SharedProgram, VerifyJob, WorkbenchAction, WorkbenchState } from '../api/contract.ts';
 /** Stylesheet of the formulas in a rendered statement. */
 export declare const KATEX_STYLESHEET = "/algohone/api/katex/katex.css";
 /** Readable success/failure result; never throws. */
@@ -27,6 +27,8 @@ export type ApiResult<T> = {
  * @returns the state, or a readable error string.
  */
 export declare function fetchState(): Promise<ApiResult<WorkbenchState>>;
+/** Read the update status; much cheaper than the whole state. */
+export declare function fetchUpdate(): Promise<ApiResult<PanelUpdate>>;
 /** Read the rendered statement of one problem. */
 export declare function fetchStatement(dir: string): Promise<ApiResult<ProblemStatement>>;
 /** List the files of one problem. */

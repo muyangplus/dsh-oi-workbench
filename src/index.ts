@@ -87,6 +87,7 @@ export function apply(ctx: Context, config: Config): void {
 
   // ── Self-update ──
   ctx.effect(() => service.updater.start(), 'algohone: updater')
+  ctx.effect(() => () => service.closePanel(), 'algohone: panel')
 
   // ── Skill provider ──
   ctx.effect(() => registerWorkbenchSkill(ctx), 'algohone: skill')

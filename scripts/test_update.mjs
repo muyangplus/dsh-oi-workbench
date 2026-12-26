@@ -568,6 +568,104 @@ test('MCP 服务启动后在后台自动更新；关闭自动更新时只检查'
   }
 })
 
+/** 从已接入的程序副本启动面板，返回访问它的方法。 */
+async function openPanel(t, { home, env, app }) {
+  const child = spawn(process.execPath, [join(app, 'lib/cli.js'), 'panel', '--no-open', '--root', home], { cwd: home, env, stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => child.kill('SIGKILL'))
+  let output = ''
+  child.stdout.on('data', (chunk) => { output += chunk })
+  assert.ok(await until(() => /http:\/\/\S+/.test(output)))
+  const url = new URL(/http:\/\/\S+/.exec(output)[0])
+  const cookie = (await fetch(url, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0]
+  const read = async (path, init = {}) => (await fetch(new URL(`/algohone/api/${path}`, url), { ...init, headers: { cookie, origin: url.origin, 'content-type': 'application/json' } })).json()
+  return {
+    child, url, cookie, output: () => output,
+    status: async () => (await read('update')).value,
+    act: async (kind) => (await read('action', { method: 'POST', body: JSON.stringify({ kind }) })).value,
+  }
+}
+
+test('面板打开时先询问再更新，更新后用同一个地址重启', async (t) => {
+  const box = sandbox(t)
+  const { home, env, run, app, version } = box
+  await run('install', '-a', 'cursor')
+  await run('config', 'update-source', base)
+  const panel = await openPanel(t, box)
+  // 面板打开期间，MCP 服务只检查，不替换程序。
+  const mcp = spawn(process.execPath, [join(app, 'lib/cli.js'), 'mcp', '--root', home], { cwd: home, env, stdio: ['pipe', 'ignore', 'inherit'] })
+  t.after(() => mcp.kill())
+  const saved = join(home, '.algohone/cache/update.json')
+  const lock = join(home, '.algohone/cache/update.lock')
+  assert.ok(await until(() => existsSync(saved) && json(saved).latest === '99.1.0' && !existsSync(lock)))
+  await new Promise((done) => setTimeout(done, 2_500))
+  assert.equal(version(app), manifest.version)
+  const before = await panel.status()
+  assert.deepEqual([before.ask, before.replaces, before.restartable, before.restart, before.tasks], [true, true, true, false, []])
+
+  // 选择稍后，一天内不再询问，仍可以手动更新。
+  assert.equal((await panel.act('update-later')).state.update.ask, false)
+  assert.equal((await panel.status()).installable, true)
+  writeFileSync(saved, JSON.stringify({ ...json(saved), later: { ...json(saved).later, until: Date.now() - 1 } }))
+  assert.equal((await panel.status()).ask, true)
+
+  // 任何进程有任务在运行时都不更新；已经结束的进程留下的登记不算。
+  const running = join(home, '.algohone/cache/running')
+  const task = join(running, `${process.pid}.json`)
+  writeFileSync(task, JSON.stringify({ panel: false, work: ['批量检查'] }))
+  writeFileSync(join(running, '999999999.json'), JSON.stringify({ panel: true, work: ['遗留的任务'] }))
+  assert.deepEqual((await panel.status()).tasks, ['批量检查'])
+  const refused = await panel.act('update-install')
+  assert.deepEqual([refused.ok, refused.message], [false, '正在进行：批量检查。完成后才能更新'])
+  assert.match((await box.runApp('update')).err, /正在进行：批量检查/)
+  assert.equal(version(app), manifest.version)
+  rmSync(task)
+
+  const installed = await panel.act('update-install')
+  assert.ok(installed.ok, installed.message)
+  assert.deepEqual([version(app), installed.state.update.restart, installed.state.update.running, installed.state.update.ask], ['99.1.0', true, manifest.version, true])
+  assert.equal((await panel.act('update-restart')).ok, true)
+  const back = async () => {
+    for (const end = Date.now() + 30_000; Date.now() < end;) {
+      const status = await panel.status().catch(() => undefined)
+      if (status?.running === '99.1.0') return status
+      await new Promise((done) => setTimeout(done, 100))
+    }
+    return undefined
+  }
+  const after = await back()
+  assert.deepEqual([after?.running, after?.restart, after?.ask], ['99.1.0', false, false])
+  assert.match(panel.output(), /面板已重新启动，正在运行 v99\.1\.0/)
+  assert.equal(panel.child.exitCode, null, '启动面板的进程要留到面板结束')
+
+  // 重启过的面板可以再重启，进程不会越叠越多。
+  assert.equal((await panel.act('update-restart')).ok, true)
+  assert.ok(await until(() => panel.output().match(/面板已重新启动/g).length === 2))
+  assert.ok(await back())
+
+  // 结束原来的进程，新的面板一起退出。
+  panel.child.kill('SIGKILL')
+  let stopped = false
+  for (const end = Date.now() + 10_000; !stopped && Date.now() < end;) {
+    stopped = await fetch(panel.url).then(() => false, () => true)
+    if (!stopped) await new Promise((done) => setTimeout(done, 100))
+  }
+  assert.ok(stopped, '面板没有随启动它的进程退出')
+  mcp.stdin.end()
+})
+
+test('在命令行更新时，打开着的面板提示重启', async (t) => {
+  const box = sandbox(t)
+  await box.run('install', '-a', 'cursor')
+  await box.run('config', 'update-source', base)
+  await box.run('config', 'check-update', 'off')
+  const panel = await openPanel(t, box)
+  const { code, out, err } = await box.run('update')
+  assert.equal(code, 0, err)
+  assert.match(out, /打开着的面板会提示重启/)
+  const status = await panel.status()
+  assert.deepEqual([status.restart, status.ask], [true, true])
+})
+
 test('更新来源不可用时保留现有内容，并说明原因', async (t) => {
   const { home, run, app, version } = sandbox(t)
   await run('install', '-a', 'cursor')
