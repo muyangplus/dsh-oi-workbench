@@ -91,7 +91,7 @@ agent 名称为 `claude`、`codex`、`cursor`、`gemini`、`copilot`、`opencode
 | `algohone_contest_solutions` | 把整场各题的题解合并成一份 |
 | `algohone_inbox` | 接收[面板发送的指令](panel.md#把指令发送给-agent)，没有时等待 |
 | `algohone_inbox_done` | 报告一条指令的结果，显示在面板中 |
-| `algohone_propose` | 提交修改建议，目前用于题目的难度与知识点；只保存建议，在面板中[确认](panel.md#确认-agent-的建议)后才写入 |
+| `algohone_propose` | 提交修改建议，目前用于题目的难度与知识点，以及列表里没有的标签；只保存建议，在面板中[确认](panel.md#确认-agent-的建议)后才写入 |
 | `algohone_oj_test` | 测试 OJ 地址是否可达，不发送凭据 |
 
 - `algohone_status`、`algohone_check`、`algohone_judge` 与 `algohone_build` 可以在对话中显示[交互卡片](panel.md#对话内卡片)，不支持卡片的客户端只收到文本结果。

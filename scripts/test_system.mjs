@@ -1697,9 +1697,9 @@ test('列表里没有的标签：并入、添加、只改题目，确认前看�
   assert.deepEqual([tagsOf('a'), tagsOf('b')], [['BIT', '贪心'], ['树状数组']], '题目已有这个知识点时不重复写')
   assert.ok((await service.preset('xcpc')).topics.find((topic) => topic.name === '树状数组').aliases.includes('树状数组优化'), '别名由所有预设共用')
 
-  assert.match(await settle('末日算法', { how: 'add', name: '蔡勒公式', group: '数论', difficulty: 4 }), /添加知识点「蔡勒公式」/)
+  assert.match(await settle('末日算法', { how: 'add', name: '蔡勒公式', group: '数论', difficulty: 4, aliases: ['Zeller', '蔡勒公式'] }), /添加知识点「蔡勒公式」/)
   const added = (await service.preset()).topics.find((topic) => topic.name === '蔡勒公式')
-  assert.deepEqual([added.aliases, added.group, added.difficulty], [['末日算法'], '数论', 4])
+  assert.deepEqual([added.aliases, added.group, added.difficulty], [['末日算法', 'Zeller'], '数论', 4])
   await settle('杂题', { how: 'replace', topics: ['模拟', 'BIT'] })
   assert.deepEqual(tagsOf('c'), ['蔡勒公式', '贪心', '模拟', '树状数组'])
   assert.deepEqual(await listed(), [])
@@ -1714,6 +1714,29 @@ test('列表里没有的标签：并入、添加、只改题目，确认前看�
   assert.deepEqual(tagsOf('d'), ['待定', '贪心'])
   await settle('待定', { how: 'replace', topics: [] })
   assert.deepEqual(tagsOf('d'), ['贪心'])
+
+  // agent 的建议：只保存，确认后才写入；几个同义的标签可以一起成为新知识点。
+  bankProblem(home, 'e', { tags: ['蔡勒', '日期换算'] })
+  bankProblem(home, 'f', { tags: ['日期 换算', '历法', '签到'] })
+  const propose = (...items) => service.proposals.add({ kind: 'unlisted-tag', items: items.map((item) => ({ reason: '同义', ...item })) })
+  await assert.rejects(propose({ tag: '签到', how: 'replace', topics: [] }, { tag: '蔡勒', how: 'alias', into: '没有这个' }), /第 2 条：列表里没有知识点/)
+  assert.deepEqual((await service.state()).proposals, [], '有一条不对时都不保存')
+  await propose({ tag: '蔡勒', how: 'alias', into: '蔡勒公式' }, { tag: '日期换算', how: 'add', name: '历法', group: '数论', difficulty: 3 }, { tag: '签到', how: 'replace', topics: ['贪心'] })
+  const waiting = async () => (await service.state()).proposals[0]
+  const { id, items } = await waiting()
+  assert.deepEqual(items.map(({ title, before, details }) => [title, before, details.length]), [['蔡勒', '不在知识点列表中，1 道题在用', 1], ['日期换算', '不在知识点列表中，2 道题在用', 2], ['签到', '不在知识点列表中，1 道题在用', 1]])
+  assert.deepEqual(tagsOf('e'), ['蔡勒', '日期换算'], '确认前不改题目')
+  await service.act({ kind: 'proposal-edit', id, key: items[2].key, data: { tag: '签到', how: 'replace', topics: ['模拟'] } })
+  // 前两条改同一道题，可以一起确认；第三条在用户核对时又改过，与看到的不同，所以不写入。
+  const partly = await service.act({ kind: 'proposal-apply', id, items })
+  assert.match(partly.message, /重新核对/)
+  assert.deepEqual([tagsOf('e'), tagsOf('f')], [['蔡勒公式', '历法'], ['历法', '签到']])
+  const rest = await waiting()
+  assert.deepEqual(rest.items.map((item) => item.details), [['f：签到 → 模拟']])
+  await service.act({ kind: 'proposal-apply', id, items: rest.items })
+  assert.deepEqual([tagsOf('e'), tagsOf('f')], [['蔡勒公式', '历法'], ['历法', '模拟']])
+  assert.deepEqual((await service.state()).proposals, [])
+  assert.deepEqual(await listed(), [])
 })
 
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {

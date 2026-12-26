@@ -21,5 +21,7 @@ export declare function splitName(name: string): {
 export declare function localTitle(problem: ProblemEntry): string | undefined;
 /** Problem count of a contest and how many of them are packaged. */
 export declare function contestStatus(contest: ContestEntry, problems: readonly ProblemEntry[]): string;
+/** Names in a field, separated by commas or new lines. */
+export declare const splitNames: (text: string) => string[];
 /** Copy a text; false when the browser refuses, for example over plain HTTP from another machine. */
 export declare function copyText(text: string): Promise<boolean>;
