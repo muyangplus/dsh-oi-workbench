@@ -1529,6 +1529,39 @@ test('题目列表：按题名、难度与知识点搜索和筛选', async () =>
   assert.equal(fittingTags(['单调队列优化动态规划', '贪心'], 60), 1)
 })
 
+test('知识点列表：搜索、筛选、计数、排序与页码', async () => {
+  const { findTopics, pageNumbers, UNLEVELED } = await import(pathToFileURL(join(ROOT, 'lib/api/filter.js')))
+  const levels = [{ name: '入门级', min: 0, max: 5 }, { name: '提高级', min: 6, max: 8 }]
+  const groups = ['图论', '搜索'].map((name) => ({ id: name, name, color: 'blue', custom: false, fallback: false }))
+  const topic = (name, group, difficulty, rest = {}) => ({ id: name, name, group, difficulty, aliases: [], included: true, custom: false, ...rest })
+  const topics = [
+    topic('深搜', '搜索', 3, { aliases: ['DFS'] }), topic('最短路', '图论', 6, { aliases: ['Dijkstra'] }),
+    topic('网络流', '图论', 8, { included: false }), topic('双向搜索', '搜索', 6, { custom: true }), topic('带花树', '图论', 9),
+  ]
+  const find = (query) => findTopics(topics, levels, groups, new Map([['深搜', 4], ['最短路', 9]]), { text: '', levels: new Set(), groups: new Set(), status: 'all', sort: undefined, ...query })
+  const names = (query) => find(query).topics.map((entry) => entry.name)
+
+  assert.deepEqual(names({}), ['最短路', '网络流', '带花树', '深搜', '双向搜索'], '默认按大类的顺序')
+  assert.deepEqual(names({ text: 'dijk STRA' }), ['最短路'], '别名不区分大小写与空格')
+  assert.deepEqual(names({ text: '搜索' }), ['深搜', '双向搜索'], '大类也能搜到')
+  assert.deepEqual(names({ status: 'excluded' }), ['网络流'])
+  assert.deepEqual(names({ status: 'included', groups: new Set(['图论']) }), ['最短路', '带花树'])
+  assert.deepEqual(names({ status: 'custom' }), ['双向搜索'])
+  assert.deepEqual(names({ groups: new Set(['图论', '搜索']), levels: new Set(['提高级']) }), ['最短路', '网络流', '双向搜索'], '选了多个大类时符合一个即可')
+  assert.deepEqual(names({ sort: { by: 'difficulty', descending: false } }), ['深搜', '最短路', '双向搜索', '网络流', '带花树'], '难度相同的保持原来的顺序')
+  assert.deepEqual(names({ sort: { by: 'count', descending: true } }).slice(0, 2), ['最短路', '深搜'])
+
+  // 每个选项后面的数量不受同一类其他选项影响，但受另一类影响。
+  const counts = find({ groups: new Set(['图论']), levels: new Set(['提高级']) })
+  assert.deepEqual([...counts.byLevel], [['提高级', 2], [UNLEVELED, 1]])
+  assert.deepEqual([...counts.byGroup], [['图论', 2], ['搜索', 1]])
+
+  const pages = (page, count) => pageNumbers(page, count).map((at) => (at === null ? '…' : at + 1)).join(' ')
+  assert.deepEqual([pages(0, 1), pages(0, 10), pages(4, 10), pages(9, 10)], ['1', '1 2 … 10', '1 … 4 5 6 … 10', '1 … 9 10'])
+  assert.equal(pages(2, 5), '1 2 3 4 5')
+  assert.equal(pages(3, 6), '1 2 3 4 5 6', '只隔一页时直接写出页码')
+})
+
 test('MCP：列出、检查、评测、打包与比赛计划', async (t) => {
   const { home, env } = sandbox(t)
   const root = workspace(home)
