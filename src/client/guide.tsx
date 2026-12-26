@@ -16,6 +16,7 @@ import { Dot } from './layout.js'
 import { presetOf } from './presets.js'
 import { toMessage } from './shared.js'
 import type { TabKey } from './shared.js'
+import { ProgramSource } from './source.js'
 import { StandardForm } from './verify.js'
 
 const STEPS = ['赛事系列', '检查环境', '这台电脑的速度', '开始使用'] as const
@@ -225,8 +226,9 @@ function MachineChoice(props: { readonly state: WorkbenchState; readonly task: T
       {!adding && machine?.kind !== 'own' ? null : (
         <form className="aho-stack" onSubmit={(event) => { event.preventDefault(); void add() }}>
           <span className="aho-hint">
-            在那台机器上运行 <code className="aho-code">npx @muyangplus/algohone speed --share</code>，或把技能目录中的 generator/speed_check.cpp 提交到 OJ 的在线运行，不用输入。把输出的一行粘贴到这里。
+            在那台机器上运行 <code className="aho-code">npx @muyangplus/algohone speed --share</code>，或把下面的测速程序提交到 OJ 的在线运行，不用输入。把输出的一行粘贴到这里。
           </span>
+          <ProgramSource name="speed_check.cpp" />
           <div className="aho-row">
             <input className="aho-input" required maxLength={40} aria-label="机器名称" placeholder="名称，例如 学校 OJ" value={name} onChange={(event) => setName(event.target.value)} />
             <input className="aho-input" required spellCheck={false} aria-label="测速结果" placeholder="aho-speed/1 compute=…" value={result} onChange={(event) => setResult(event.target.value)} />

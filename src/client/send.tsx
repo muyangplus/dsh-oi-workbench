@@ -15,7 +15,7 @@ import type { Conversation } from './conversations.js'
 import { SendIcon, TerminalIcon } from './icons.js'
 import { Dot } from './layout.js'
 import type { Tone } from './layout.js'
-import { formatTime, toMessage } from './shared.js'
+import { copyText, formatTime, toMessage } from './shared.js'
 
 /** What the user says once in the conversation of an agent. */
 const START = '开始接收算砚的指令'
@@ -47,11 +47,6 @@ interface Sender {
 }
 
 const SenderContext = createContext<Sender | null>(null)
-
-/** Copy a text; false when the browser refuses, for example over plain HTTP from another machine. */
-async function copyText(text: string): Promise<boolean> {
-  return await Promise.resolve(navigator.clipboard?.writeText(text).then(() => true)).catch(() => false) === true
-}
 
 function targetsOf(root: string, inbox: InboxState): Target[] {
   return [

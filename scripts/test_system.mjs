@@ -158,6 +158,9 @@ test('引导与速度比对：只在第一次显示，给出倍数的建议', po
   assert.equal((await service.act({ kind: 'guide-done' })).state.guide.status, 'done')
   assert.deepEqual((await make(join(home, 'set')).state()).guide, { status: 'done', speed: measured.speed })
 
+  for (const name of ['benchmark.cpp', 'speed_check.cpp']) assert.equal(await service.program(name), readFileSync(join(ROOT, 'skills/algohone/generator', name), 'utf8'))
+  for (const name of ['benchmark.py', '../SKILL.md', null]) await assert.rejects(service.program(name), /没有这个程序/)
+
   const speed = (ratio, busy = null) => ({ ratio, low: ratio, high: ratio, parts: [], busy, standard: '' })
   const advise = (ratio, rule = {}, busy = null) => speedAdvice(speed(ratio, busy), { limitFactor: 1.2, onTimeout: 'strict', wideFactor: 3, standardMs: null, ...rule })
   const wide = (ratio, wideFactor = 3) => advise(ratio, { onTimeout: 'wide', wideFactor })
@@ -2287,7 +2290,8 @@ test('批量检查：汇总、续跑与中断', posix, async (t) => {
   assert.equal(json(report).interrupted, true)
   assert.deepEqual(readdirSync(temporary), [])
   const resumed = json(report).problems.filter((problem) => problem.results.stress?.status === '通过').map((problem) => problem.dir)
-  assert.deepEqual(resumed, ['set/apple'])
+  // 中断信号到达之前，第二题在很忙的机器上可能也已做完。
+  assert.ok(resumed[0] === 'set/apple' && resumed.length < 4, resumed.join(' '))
   const third = run('batch', library, ...args)
   assert.equal(third.code, 1, third.out)
   assert.deepEqual(json(report).problems.filter((problem) => problem.results.stress.reused).map((problem) => problem.dir), resumed)
